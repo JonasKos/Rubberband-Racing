@@ -1,0 +1,106 @@
+using RubberbandRacing.UI;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace RubberbandRacing.Band
+{
+    /// <summary>
+    /// Pinch-and-pull tugs on the local band: press on the band to pinch the nearest point, drag to pull it,
+    /// release to let it spring back. A pair of fingertips follows the cursor (open on hover, closed while pinching).
+    /// </summary>
+    public class BandTugController : MonoBehaviour
+    {
+        public Camera cam;
+        public Material fingerMaterial;
+        public Color fingerColor = new Color(0.96f, 0.80f, 0.68f);
+        [Tooltip("Pick radius in screen pixels.")]
+        public float pickPixels = 28f;
+        [Tooltip("Smallest pick radius in metres.")]
+        public float minPickRadius = 0.006f;
+
+        Transform _fingerA, _fingerB;
+        float _closed; // 0 open … 1 closed
+        bool _ownsPinch;
+        BandToyManager Manager => BandToyManager.Instance;
+
+        void Awake()
+        {
+            if (!cam) cam = Camera.main;
+            _fingerA = MakeFinger("FingerA");
+            _fingerB = MakeFinger("FingerB");
+            ShowFingers(false);
+        }
+
+        Transform MakeFinger(string n)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = n;
+            Destroy(go.GetComponent<Collider>());
+            go.transform.SetParent(transform, false);
+            go.transform.localScale = new Vector3(0.009f, 0.007f, 0.011f);
+            var mr = go.GetComponent<MeshRenderer>();
+            if (fingerMaterial) mr.sharedMaterial = fingerMaterial;
+            var mpb = new MaterialPropertyBlock();
+            mpb.SetColor("_BaseColor", fingerColor);
+            mr.SetPropertyBlock(mpb);
+            return go.transform;
+        }
+
+        void ShowFingers(bool v)
+        {
+            _fingerA.gameObject.SetActive(v);
+            _fingerB.gameObject.SetActive(v);
+        }
+
+        void Update()
+        {
+            var band = Manager ? Manager.LocalBand : null;
+            var mouse = Mouse.current;
+            if (band == null || mouse == null || cam == null) return;
+
+            bool active = band.CanTug || band.State == BandState.Pinching || band.State == BandState.Recovering;
+            Vector2 screen = mouse.position.ReadValue();
+            if (!active || !PlayArea.RaycastFloor(cam.ScreenPointToRay(screen), out Vector3 point))
+            {
+                ShowFingers(false);
+                Cursor.visible = true;
+                return;
+            }
+
+            float pickRadius = Mathf.Max(minPickRadius, WorldPerPixel(point) * pickPixels);
+            bool hover = band.CanTug && band.Sim.FindNearestNode(point, pickRadius) >= 0;
+
+            if (band.CanTug && mouse.leftButton.wasPressedThisFrame && !BandToyUI.IsPointerOverUI(screen))
+                _ownsPinch = band.TryBeginPinch(point, pickRadius);
+
+            // Only drive pinches this controller started (bots/tests may pinch too).
+            if (_ownsPinch && band.State == BandState.Pinching)
+            {
+                band.UpdatePinch(point);
+                if (!mouse.leftButton.isPressed) band.EndPinch();
+            }
+            if (band.State != BandState.Pinching) _ownsPinch = false;
+            bool pinching = band.State == BandState.Pinching && band.Sim.IsPinched;
+
+            // Fingertips
+            _closed = Mathf.MoveTowards(_closed, pinching ? 1f : 0f, Time.deltaTime * 10f);
+            Vector3 at = pinching ? band.Sim.Positions[band.Sim.PinchedNode] : point;
+            float gap = Mathf.Lerp(0.016f, 0.004f, _closed);
+            float lift = pinching ? 0.004f : (hover ? 0.012f : 0.02f);
+            Vector3 side = Vector3.Cross(Vector3.up, (at - cam.transform.position).normalized).normalized;
+            _fingerA.position = at + Vector3.up * lift + side * gap;
+            _fingerB.position = at + Vector3.up * lift - side * gap;
+            _fingerA.rotation = _fingerB.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up), Vector3.up);
+            ShowFingers(true);
+            Cursor.visible = !(pinching || hover);
+        }
+
+        float WorldPerPixel(Vector3 at)
+        {
+            float dist = Vector3.Distance(cam.transform.position, at);
+            return 2f * dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Screen.height;
+        }
+
+        void OnDisable() => Cursor.visible = true;
+    }
+}

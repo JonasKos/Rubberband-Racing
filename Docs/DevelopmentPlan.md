@@ -129,8 +129,8 @@ Assets/_Game/
 
 | # | Milestone | Done when |
 |---|---|---|
-| **M0** | Setup | Packages added (NGO, Multiplayer Services, Splines, Cinemachine); folder structure; Boot/Floor/Race scenes; .gitignore checked |
-| **M1** | **Band toy (offline)** | Throwing feels fun and gives varied shapes; pinch-and-pull tugs with slip-out; tension visuals/audio; several local test bands on one floor; live tiles (Painter2D); shapes can be saved to JSON |
+| **M0** ✅ | Setup | Packages added (NGO, Multiplayer Services, Splines, Cinemachine); folder structure; Boot/Floor/Race scenes; .gitignore checked |
+| **M1** 🟡 | **Band toy (offline)** | Throwing feels fun and gives varied shapes; pinch-and-pull tugs with slip-out; tension visuals/audio; several local test bands on one floor; live tiles (Painter2D); shapes can be saved to JSON |
 | **M2** | Track generator (offline) | Saved shapes → valid, smooth full-size tracks with bridges and separated near-misses; start-point picking + grid placement; debug gizmos; EditMode tests |
 | **M3** | Driving (offline) | Arcade F1 car with chase cam, reset and lap timer; time trial on generated tracks |
 | **M4** | Net: lobby | Sessions/Relay join code; simultaneous throws with streamed bands + tiles; vote + reroll; start pick; phase timers |
@@ -145,5 +145,47 @@ Assets/_Game/
 4. **Mesh building where sections run close or overlap** → near-miss separation and bridges.
 5. **Hitches during the scale swap** → build the track before the dive.
 
-## 7. Next step
-**Start M0 + M1.**
+## 7. Status & next step
+- **M0 done.** Packages: Splines 2.9.2, Cinemachine 3.1.8, Netcode for GameObjects 2.14.0, Multiplayer Services 2.5.0. Scenes `Boot` → `Floor` → `Race` (placeholder) in `Assets/_Game/Scenes/`, in that build order. Runtime assembly `RubberbandRacing` (`Assets/_Game/Scripts/`), tests `RubberbandRacing.Tests.EditMode`.
+- **M1 implemented, needs hands-on tuning.** Everything in the M1 "done when" list exists and works when driven from code. Throw and tug feel still need playtesting with a real mouse.
+- **Next:** play the Floor scene, tune `BandSimSettings` (on the `BandToy` object) by feel, save a library of real throws (F5), then start M2 with those shapes as test inputs.
+
+## 8. M1 implementation notes & decisions
+**Scale.** Real tabletop units (metres). The band's relaxed circumference is 0.24 m with 64 nodes. The play mat is 2.4 × 3 m on a wooden floor. Throws start from a hand point above the mat's near edge. The band renders as a flat 4.5 × 0.8 mm strip. It rolls up onto its edge in tight bends: roll grows with in-plane curvature, follows the bend direction (so it passes through flat where a curve reverses), plus a little noise so it never lies perfectly flat. The rolled cross-section is lifted to rest on the floor. This is render-only; the physics is unchanged. Settings are on `BandRenderer`. The look gets a proper art pass in M6.
+
+**Simulation** (`BandSimulation`, pure C#, fixed 300 Hz step, 6 iterations):
+- Stretch/compress distance constraints.
+- Bending as min-chord limits over 2 and 4 segments (max 60° turn per node), plus a weak "straighten" for rubbery springiness.
+- Floor contact with static and kinetic friction, applied as position-level clamps.
+- O(n²) node self-collision.
+- It sleeps after 0.5 s at rest (= settled).
+
+**Throw** = natural fling (replaced the first slingshot version after playtest feedback). Hold LMB to grab the band, which hangs from your hand and follows the cursor (relative to where you clicked, within reach of the hand point). Swing the mouse forward and let go:
+- The mouse velocity over the last ~70 ms becomes the throw's speed and direction.
+- A curved swing adds spin.
+- Letting go with the hand nearly still just puts the band back.
+- No aiming arc.
+
+At release the band is a stretched (by throw speed), slightly wobbly ellipse with a random twist about its long axis:
+- ~20 % half twist → figure-8 when it lands
+- ~4 % full twist
+- otherwise a small twist
+
+**Tuning findings** (measured with headless sweeps):
+- *Smooth curves.* With a 60° max bend per node, landed shapes looked wiggly, like string. It is now 32° (min radius ≈ 7 mm at band scale, ≈ 130 m at track scale), with a stronger straighten (0.05) and less release wobble.
+- *Scene values override code defaults.* `BandSimSettings` is serialized on the `BandToy` object, so values in the Floor scene override the code defaults. After changing defaults in code, reset them in the inspector.
+- *Bounce makes thin loops.* Nodes leave the floor at different times while friction brakes others, which shears the loop. Restitution 0.3 gave a mean aspect of ~3.8; it is now 0.05. Current mean aspect is ~2.5, ~25 % of shapes are thin (aspect > 3), ~30 % have a crossing.
+- *Grip mode.* After the first landing the band switches to `GripMode`: sliding is heavily damped (`tugGrip`) so tugs stay local and don't drag the whole band.
+- *Pinched node is kinematic.* No inertia, speed-capped at 0.3 m/s. With inertia it accelerated without bound.
+- *Tension uses horizontal strain only.* Lifting the pinched point 5 mm must not count as pulling.
+- *Slip-out* needs tension ≥ 1 for 0.12 s, or ≥ 1.6× at once, so quick wiggles are tolerated.
+- Current feel: slip-out around 7–9 cm of pull. A 2 cm outward tug leaves ~1 cm of lasting change, a 4 cm tug ~2.5 cm. Inward tugs mostly stay, because the band is slack that way.
+
+**Audio** is synthesised procedurally (creak whose pitch rises with tension, a thwip on slip, a tap on landing) until the M6 audio pass.
+
+**Offline test harness** (`BandToyManager`):
+- Starts with your band plus 3 bot bands. Bots throw and tug randomly (`BandBot`); they stand in for remote players until M4.
+- Keys: Tab = control another band, B = add a bot band (max 8), R = rethrow, Space = new round, F5 = save all landed shapes, Esc = back to own view.
+- Clicking a tile spectates that band once your own is done.
+
+**Saved shapes** are `BandShape` JSON: a closed XZ polyline in metres, plus seed and circumference. In the Editor they go to `Assets/_Game/Data/BandShapes/` so M2 tests can load them; builds save to `persistentDataPath`.

@@ -1,0 +1,133 @@
+.band-hud {
+    flex-grow: 1;
+    -unity-font-style: normal;
+}
+
+.hint {
+    position: absolute;
+    left: 16px;
+    top: 12px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.75);
+    -unity-text-outline-width: 0.5px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.8);
+    white-space: normal;
+    max-width: 900px;
+}
+
+.toast {
+    position: absolute;
+    top: 90px;
+    left: 0;
+    right: 0;
+    -unity-text-align: middle-center;
+    font-size: 22px;
+    color: white;
+    -unity-text-outline-width: 0.6px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.9);
+    opacity: 0;
+}
+
+.bottom {
+    position: absolute;
+    bottom: 28px;
+    left: 0;
+    right: 0;
+    align-items: center;
+}
+
+.status {
+    font-size: 20px;
+    margin-top: 8px;
+    -unity-font-style: bold;
+    -unity-text-outline-width: 0.6px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.9);
+}
+
+.dots {
+    flex-direction: row;
+    align-items: center;
+}
+
+.dot {
+    width: 16px;
+    height: 16px;
+    margin: 0 5px;
+    border-radius: 8px;
+    background-color: rgb(255, 255, 255);
+    border-width: 1.5px;
+    border-color: rgba(0, 0, 0, 0.6);
+}
+
+.dot-used {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.5);
+}
+
+.dot-small {
+    width: 9px;
+    height: 9px;
+    margin: 0 2px;
+    border-radius: 4.5px;
+    border-width: 1px;
+}
+
+.tiles {
+    position: absolute;
+    right: 14px;
+    top: 14px;
+    bottom: 14px;
+    flex-direction: column;
+    flex-wrap: wrap-reverse;
+    align-content: flex-end;
+}
+
+.tile {
+    width: 150px;
+    margin-bottom: 8px;
+    margin-left: 8px;
+    padding: 4px;
+    border-radius: 6px;
+    background-color: rgba(10, 14, 18, 0.72);
+    border-width: 2px;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.tile:hover {
+    border-color: rgba(255, 255, 255, 0.35);
+}
+
+.tile-viewed {
+    border-color: rgb(255, 255, 255);
+}
+
+.tile-graphic {
+    height: 110px;
+    background-color: rgba(30, 60, 45, 0.55);
+    border-radius: 4px;
+}
+
+.tile-row {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 3px;
+}
+
+.tile-name {
+    font-size: 13px;
+    -unity-font-style: bold;
+    padding: 0;
+    margin: 0;
+}
+
+.tile-status {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.65);
+    padding: 0;
+    margin: 0;
+}
+
+.status-done {
+    color: rgb(120, 230, 120);
+}
