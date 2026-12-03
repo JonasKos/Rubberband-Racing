@@ -130,6 +130,7 @@ GameObject:
   - component: {fileID: 393899039}
   - component: {fileID: 393899038}
   - component: {fileID: 393899037}
+  - component: {fileID: 393899040}
   m_Layer: 0
   m_Name: TrackLab
   m_TagString: Untagged
@@ -184,10 +185,12 @@ MonoBehaviour:
     bridgeClearance: 8
     bridgeRampLength: 160
     gridLength: 200
+    gridAheadLength: 40
     gridMaxHeadingChange: 12
     gridMaxHeightChange: 1.5
   cam: {fileID: 469730534}
   picker: {fileID: 393899037}
+  timeTrial: {fileID: 393899040}
   roadMaterial: {fileID: 2100000, guid: 5fb234b784f4728418c9e8460409a17f, type: 2}
   skirtMaterial: {fileID: 2100000, guid: ce29b2f7e7b1d664bbb505bce034982b, type: 2}
   kerbRedMaterial: {fileID: 2100000, guid: 135bc8ac9e056d64d9fb27ca8d706be0, type: 2}
@@ -210,6 +213,24 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &393899040
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 393899036}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aee6a04428ca363469d9290477e0fe23, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Race.TimeTrial
+  carPrefab: {fileID: 8473706020379534186, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+  chaseCamera: {fileID: 469730537}
+  startLineMaterial: {fileID: 2100000, guid: 5bef79b84424ee34ca73bae6b183bc6f, type: 2}
+  trackLimitMargin: 1
+  flippedResetDelay: 1.5
+  stuckResetDelay: 3
 --- !u!1 &469730533
 GameObject:
   m_ObjectHideFlags: 0
@@ -221,6 +242,7 @@ GameObject:
   - component: {fileID: 469730536}
   - component: {fileID: 469730534}
   - component: {fileID: 469730535}
+  - component: {fileID: 469730537}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -302,6 +324,28 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &469730537
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 469730533}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ca2f8c7f19119b041bd769fbdb0f646d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Vehicle.CarCamera
+  target: {fileID: 0}
+  distance: 7.5
+  height: 2.4
+  lookAhead: 6
+  lookHeight: 1
+  yawLag: 0.15
+  heightLag: 0.25
+  baseFov: 62
+  fastFov: 76
+  fastSpeed: 90
 --- !u!1 &1390142804
 GameObject:
   m_ObjectHideFlags: 0
@@ -313,6 +357,7 @@ GameObject:
   - component: {fileID: 1390142807}
   - component: {fileID: 1390142806}
   - component: {fileID: 1390142805}
+  - component: {fileID: 1390142808}
   m_Layer: 0
   m_Name: Ground
   m_TagString: Untagged
@@ -392,6 +437,28 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!64 &1390142808
+MeshCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1390142804}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 5
+  m_Convex: 0
+  m_CookingOptions: 30
+  m_Mesh: {fileID: 10209, guid: 0000000000000000e000000000000000, type: 0}
 --- !u!1 &1999607631
 GameObject:
   m_ObjectHideFlags: 0

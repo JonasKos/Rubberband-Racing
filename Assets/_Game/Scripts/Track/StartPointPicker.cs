@@ -122,6 +122,12 @@ namespace RubberbandRacing.Track
             if (mouse.leftButton.wasPressedThisFrame) Confirm(snapped, reversed);
         }
 
+        /// <summary>Hide/show the ghost (e.g. while driving) without touching the pick.</summary>
+        public void SetGhostVisible(bool visible)
+        {
+            if (_ghostRoot) _ghostRoot.gameObject.SetActive(visible && HasPick);
+        }
+
         void HideGhost()
         {
             if (_ghostRoot) _ghostRoot.gameObject.SetActive(false);

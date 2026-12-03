@@ -132,7 +132,7 @@ Assets/_Game/
 | **M0** ✅ | Setup | Packages added (NGO, Multiplayer Services, Splines, Cinemachine); folder structure; Boot/Floor/Race scenes; .gitignore checked |
 | **M1** ✅ | **Band toy (offline)** | Throwing feels fun and gives varied shapes; pinch-and-pull tugs with slip-out; tension visuals/audio; several local test bands on one floor; live tiles (Painter2D); shapes can be saved to JSON |
 | **M2** ✅ | Track generator (offline) | Saved shapes → valid, smooth full-size tracks with bridges and separated near-misses; start-point picking + grid placement; debug gizmos; EditMode tests |
-| **M3** | Driving (offline) | Arcade F1 car with chase cam, reset and lap timer; time trial on generated tracks |
+| **M3** ✅ | Driving (offline) | Arcade F1 car with chase cam, reset and lap timer; time trial on generated tracks |
 | **M4** | Net: lobby | Sessions/Relay join code; simultaneous throws with streamed bands + tiles; vote + reroll; start pick; phase timers |
 | **M5** | Net: race + dive transition | Scale-swap dive into the start point; grid; lights; laps; positions; results; back to lobby. **First full playable loop.** |
 | **M6** | Feel & polish | Engine/tyre audio, VFX, HUD, minimap, art pass, trackside dressing |
@@ -149,7 +149,8 @@ Assets/_Game/
 - **M0 done.** Packages: Splines 2.9.2, Cinemachine 3.1.8, Netcode for GameObjects 2.14.0, Multiplayer Services 2.5.0. Scenes `Boot` → `Floor` → `Race` (placeholder) in `Assets/_Game/Scenes/`, in that build order. Runtime assembly `RubberbandRacing` (`Assets/_Game/Scripts/`), tests `RubberbandRacing.Tests.EditMode`.
 - **M1 done** (signed off after playtesting). Throw changed to a natural fling. The band renders as a flat strip that rolls onto its edge in bends. Tuning can continue by feel in M6.
 - **M2 done** (pending a hands-on playtest of the start picker in `TrackLab`). All 8 saved throws become valid tracks. 21 EditMode tests pass. See section 9.
-- **Next: M3 (driving, offline).** Arcade F1 car (3.7) on `TrackLab`-generated tracks: raycast wheels, `CarSpec`, chase cam, reset to the nearest spline point, and a lap timer that uses `TrackSamples.NearestDistance` for progress. Add road colliders (a `MeshCollider` from `TrackMeshBuilder.BuildRoad`, submesh 0) and spawn on `StartGrid.Slots`.
+- **M3 done** (signed off as a proof of concept after playtesting; fine-tune the feel in M6). The autopilot laps all 8 saved tracks in 57–81 s with no resets. 28 EditMode tests pass. See section 10.
+- **Next: M4 (net: lobby).** Sessions/Relay host + join code (`SessionService`), host phase state machine (`GamePhaseManager`), `NetworkBand` streaming node positions at ~20 Hz into the existing tiles, vote + reroll (`VoteManager`), and the start pick driven over the network. The car prefab (`Prefabs/Car.prefab`) gets a `NetworkObject` in M5.
 
 ## 8. M1 implementation notes & decisions
 **Scale.** Real tabletop units (metres). The band's relaxed circumference is 0.24 m with 64 nodes. The play mat is 2.4 × 3 m on a wooden floor. Throws start from a hand point above the mat's near edge. The band renders as a flat 4.5 × 0.8 mm strip. It rolls up onto its edge in tight bends: roll grows with in-plane curvature, follows the bend direction (so it passes through flat where a curve reverses), plus a little noise so it never lies perfectly flat. The rolled cross-section is lifted to rest on the floor. This is render-only; the physics is unchanged. Settings are on `BandRenderer`. The look gets a proper art pass in M6.
@@ -228,5 +229,41 @@ At release the band is a stretched (by throw speed), slightly wobbly ellipse wit
 
 **Notes for later milestones.**
 - Relaxing and straightening move the track away from the exact band shape (by tens of metres, sometimes more after untangling). The M5 dive should morph band → track, or draw the processed shape at band scale; `TrackLayout.scale`/`bandCentroid` map between the two.
-- `NearestDistance` is 2D, so at a bridge it can pick the wrong level. Lap progress in M3 should search near the previous distance instead.
+- `NearestDistance` is 2D, so at a bridge it can pick the wrong level. Lap progress in M3 should search near the previous distance instead (done: `LapTracker`).
+
+## 10. M3 implementation notes & decisions
+**Physics step** is now 100 Hz (`Fixed Timestep` 0.01) for the stiff suspension. The band sim keeps its own 300 Hz step.
+
+**Car** (`Scripts/Vehicle/`). `CarController` is a Rigidbody on 4 raycast wheels; all tuning is in `CarSpec` (`Data/Cars/CarSpec_F1.asset`).
+- The root sits at ground level, halfway along the wheelbase. Wheel order is FL, FR, RL, RR. The car is on layer 2 (Ignore Raycast), so wheels never stand on car bodies.
+- Suspension is a spring-damper per wheel plus anti-roll bars.
+- Lateral tyre force comes from the slip angle through `lateralCurve` × grip × load. It is clamped so it never more than stops the sideways motion in one step, which keeps parking speeds calm.
+- Longitudinal force: power-limited rear drive, brakes with front bias, engine braking, rolling resistance.
+- Friction circle: with TC/ABS on, the longitudinal force gives way and cornering grip is kept. Without them, the whole tyre slides at 85 %.
+- Downforce k·v² is split front/rear; drag is c·v².
+- Assists: steering that gets less sensitive with speed, counter-steer past a 5° body-slip deadzone (without the deadzone it ate normal cornering), and yaw damping.
+- Measured: ~315–330 km/h top speed, 0.8 g on grass, 2.4 g at 150 km/h and ~3.6 g at 240 km/h. A full-lock yank at 240 km/h stays planted.
+- *Grass* = any wheel hit that isn't the road `MeshCollider`. It has less grip, plus drag applied to the body. The drag first ran through the tyre friction circle, which wiped out cornering on grass.
+- The gearbox (8 speeds by top speed per gear) only drives the HUD and later the sound.
+- `CarInput` (throttle/brake/steer) is filled by `CarPlayerInput` (WASD/arrows, gamepad triggers + stick), by `CarAutopilot`, or in M5 by the network. Holding brake at a standstill reverses.
+- The placeholder car is built from primitives by `PlaceholderCarBuilder` and saved as `Prefabs/Car.prefab`.
+
+**Chase cam** (`CarCamera`) has lagged yaw and smoothed height (for bridges), its FOV widens with speed, and it looks backwards when reversing. It is a placeholder for the Cinemachine rig in M5/M6.
+
+**Road collider.** `TrackMeshBuilder.BuildRoadCollider` builds the road surface only. Bridge skirts are now left out where the road passes over another section, so the lower road isn't walled off.
+
+**Lap progress** (`Race/LapTracker`, pure, one per car; the host runs these in M5):
+- It searches only ±60 m around the last progress, in 3D, so it stays on the right level at bridges.
+- More than 35 m from the centreline makes it *lost*: progress freezes. It re-acquires only where the change in progress (either way) is ≤ the distance driven since, plus 40 m. Cutting across the infield gains nothing, and this replaces discrete checkpoints.
+- `RaceDistance` runs from the start line (negative on the grid). The line and 2 sector boundaries fire once each with an interpolated time; backing over the line doesn't count again.
+- `WrongWay` = velocity against the race direction.
+
+**Time trial** (`Race/TimeTrial`, in `TrackLab`). Pick a start (or not), press **Enter** to drive from pole; **Esc** goes back to the lab.
+- The clock starts at the first line crossing. The HUD shows last/best lap and sector deltas to the best lap.
+- A lap is invalidated by track limits (car centre > half width + 1 m, i.e. all four wheels off), getting lost, or a reset.
+- Reset puts the car on the centreline at the current progress, facing the race direction. It happens on **R**, or automatically when flipped for 1.5 s, stuck with throttle for 3 s, or fallen below −30 m.
+- **Backspace** goes back to the grid; **P** toggles the autopilot.
+- The HUD is OnGUI, a placeholder until M6.
+
+**Autopilot** (`Race/CarAutopilot`, dev tool and the seed of the M7 bots): pure-pursuit steering toward a point 8 m + 0.35 s·v ahead. Its target speed is the slowest corner within braking reach, using grip with downforce at 80 % of the theoretical limit.
 

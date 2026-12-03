@@ -41,11 +41,14 @@ namespace RubberbandRacing.Track
                 road.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
             }
 
-            // Skirts: vertical walls from each road edge down to the ground where the road is raised.
+            // Skirts: vertical walls from each road edge down to the ground where the road is raised,
+            // except right above another (lower) section, so the road underneath stays open.
+            var overRoad = OverLowerRoad(t, width);
             for (int i = 0; i < n; i++)
             {
                 int j = i + 1, kI = i % n, kJ = j % n;
                 if (t.positions[kI].y < 0.3f && t.positions[kJ].y < 0.3f) continue;
+                if (overRoad[kI] || overRoad[kJ]) continue;
                 for (int side = -1; side <= 1; side += 2)
                 {
                     Vector3 eI = t.positions[kI] + t.rights[kI] * half * side;
@@ -69,6 +72,39 @@ namespace RubberbandRacing.Track
             mesh.SetTriangles(skirts, 1);
             mesh.RecalculateBounds();
             return mesh;
+        }
+
+        /// <summary>Road surface only (no skirts), for the MeshCollider the wheels drive on.</summary>
+        public static Mesh BuildRoadCollider(TrackSamples t, float width)
+        {
+            var full = BuildRoad(t, width);
+            var mesh = new Mesh { name = "TrackRoadCollider", indexFormat = IndexFormat.UInt32 };
+            mesh.SetVertices(full.vertices);
+            mesh.SetTriangles(full.GetTriangles(0), 0);
+            mesh.RecalculateBounds();
+            if (Application.isPlaying) Object.Destroy(full); else Object.DestroyImmediate(full);
+            return mesh;
+        }
+
+        /// <summary>Samples that pass over another, lower section of road (within its width plus a little).</summary>
+        static bool[] OverLowerRoad(TrackSamples t, float width)
+        {
+            int n = t.Count;
+            var over = new bool[n];
+            float reach = width + 4f, reachSq = reach * reach;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 p = t.positions[i];
+                if (p.y < 3f) continue;
+                for (int j = 0; j < n; j++)
+                {
+                    Vector3 q = t.positions[j];
+                    if (q.y > p.y - 3f) continue;
+                    float dx = p.x - q.x, dz = p.z - q.z;
+                    if (dx * dx + dz * dz < reachSq) { over[i] = true; break; }
+                }
+            }
+            return over;
         }
 
         /// <summary>Kerbs along both edges where the bend is tighter than <paramref name="kerbRadius"/>; submesh 0 red, 1 white.</summary>

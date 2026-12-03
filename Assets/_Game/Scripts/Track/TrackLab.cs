@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using RubberbandRacing.Band;
+using RubberbandRacing.Race;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -11,12 +12,14 @@ namespace RubberbandRacing.Track
     /// builds placeholder meshes, shows the validation report and lets you pick a start point.
     /// Keys: ←/→ (or P/N) previous/next shape, G regenerate (after inspector tweaks), B band overlay,
     /// C pick the start again, F fallback start, V top/3D view, Q/E rotate 3D view. Wheel zoom, MMB drag pan.
+    /// Enter drives the track (M3 time trial) from the picked start, or the longest straight; Esc comes back.
     /// </summary>
     public class TrackLab : MonoBehaviour
     {
         public TrackGenSettings settings = new TrackGenSettings();
         public Camera cam;
         public StartPointPicker picker;
+        public TimeTrial timeTrial;
         public Material roadMaterial, skirtMaterial, kerbRedMaterial, kerbWhiteMaterial, overlayMaterial;
         public Color bandOverlayColor = new Color(1f, 0.25f, 0.6f);
         public Color centrelineColor = new Color(1f, 1f, 1f, 0.6f);
@@ -26,6 +29,7 @@ namespace RubberbandRacing.Track
         TrackGenResult _result;
         StartGrid _grid;
         GameObject _trackRoot;
+        MeshCollider _roadCollider;
         LineRenderer _bandLine;
         bool _showBand = true, _perspective;
         float _genMs;
@@ -48,6 +52,7 @@ namespace RubberbandRacing.Track
 
         void Load(int index)
         {
+            if (timeTrial && timeTrial.Active) StopDriving();
             if (_files.Length == 0) { Debug.LogWarning($"[TrackLab] No band shapes in {BandShape.DefaultFolder}. Save some in the Floor scene (F5)."); return; }
             _index = (index % _files.Length + _files.Length) % _files.Length;
             var shape = BandShape.Load(_files[_index]);
@@ -73,6 +78,8 @@ namespace RubberbandRacing.Track
             road.transform.SetParent(_trackRoot.transform, false);
             road.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildRoad(_result.samples, settings.trackWidth);
             road.GetComponent<MeshRenderer>().sharedMaterials = new[] { roadMaterial, skirtMaterial ? skirtMaterial : roadMaterial };
+            _roadCollider = road.AddComponent<MeshCollider>();
+            _roadCollider.sharedMesh = TrackMeshBuilder.BuildRoadCollider(_result.samples, settings.trackWidth);
 
             var kerbs = new GameObject("Kerbs", typeof(MeshFilter), typeof(MeshRenderer));
             kerbs.transform.SetParent(_trackRoot.transform, false);
@@ -124,11 +131,42 @@ namespace RubberbandRacing.Track
             _zoom = Mathf.Max(b.extents.z, b.extents.x / aspect) * 1.15f + 50f;
         }
 
+        void StartDriving()
+        {
+            if (!timeTrial || _grid == null || !picker) return;
+            if (!picker.HasPick) picker.ConfirmFallback();
+            if (!picker.HasPick) { Debug.LogWarning("[TrackLab] No valid start on this track."); return; }
+            picker.SetGhostVisible(false);
+            SetOverlaysVisible(false);
+            timeTrial.Begin(_result.samples, _grid, picker.PickedDistance, picker.PickedReversed, settings.trackWidth, _roadCollider);
+        }
+
+        void StopDriving()
+        {
+            timeTrial.End();
+            if (picker) picker.SetGhostVisible(true);
+            SetOverlaysVisible(true);
+        }
+
+        /// <summary>Band overlay and issue markers are lab-only; hide them while driving.</summary>
+        void SetOverlaysVisible(bool visible)
+        {
+            if (!_trackRoot) return;
+            foreach (var lr in _trackRoot.GetComponentsInChildren<LineRenderer>(true))
+                lr.gameObject.SetActive(visible && (lr != _bandLine || _showBand));
+        }
+
         void Update()
         {
             var kb = Keyboard.current;
+            if (timeTrial && timeTrial.Active)
+            {
+                if (kb != null && kb.escapeKey.wasPressedThisFrame) StopDriving();
+                return;
+            }
             if (kb != null)
             {
+                if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) { StartDriving(); return; }
                 if (kb.rightArrowKey.wasPressedThisFrame || kb.nKey.wasPressedThisFrame) Load(_index + 1);
                 if (kb.leftArrowKey.wasPressedThisFrame || kb.pKey.wasPressedThisFrame) Load(_index - 1);
                 if (kb.gKey.wasPressedThisFrame) Load(_index);
@@ -180,6 +218,7 @@ namespace RubberbandRacing.Track
 
         void OnGUI()
         {
+            if (timeTrial && timeTrial.Active) return;
             var style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, wordWrap = true, fontSize = 13, richText = true };
             string file = _files.Length > 0 ? Path.GetFileNameWithoutExtension(_files[_index]) : "(no shapes)";
             string text = $"<b>{file}</b>  [{_index + 1}/{_files.Length}]  generated in {_genMs:0} ms\n";
@@ -188,8 +227,9 @@ namespace RubberbandRacing.Track
                 text += picker.HasPick
                     ? $"\nStart: {picker.PickedDistance:0} m, {(picker.PickedReversed ? "reversed" : "native")} direction (C to pick again)"
                     : "\nPick start: hover the track, sweep along it to set direction, right-click flips, click confirms (F = longest straight)";
+            text += "\n<b>Enter: drive (time trial)</b>, WASD/arrows or gamepad";
             text += "\n←/→ shape · G regenerate · B band overlay · V top/3D · Q/E rotate · wheel zoom · MMB pan";
-            GUI.Box(new Rect(10, 10, 560, 200), text, style);
+            GUI.Box(new Rect(10, 10, 560, 220), text, style);
         }
 
         void OnDrawGizmos()
