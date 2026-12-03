@@ -130,7 +130,7 @@ Assets/_Game/
 | # | Milestone | Done when |
 |---|---|---|
 | **M0** ✅ | Setup | Packages added (NGO, Multiplayer Services, Splines, Cinemachine); folder structure; Boot/Floor/Race scenes; .gitignore checked |
-| **M1** 🟡 | **Band toy (offline)** | Throwing feels fun and gives varied shapes; pinch-and-pull tugs with slip-out; tension visuals/audio; several local test bands on one floor; live tiles (Painter2D); shapes can be saved to JSON |
+| **M1** ✅ | **Band toy (offline)** | Throwing feels fun and gives varied shapes; pinch-and-pull tugs with slip-out; tension visuals/audio; several local test bands on one floor; live tiles (Painter2D); shapes can be saved to JSON |
 | **M2** | Track generator (offline) | Saved shapes → valid, smooth full-size tracks with bridges and separated near-misses; start-point picking + grid placement; debug gizmos; EditMode tests |
 | **M3** | Driving (offline) | Arcade F1 car with chase cam, reset and lap timer; time trial on generated tracks |
 | **M4** | Net: lobby | Sessions/Relay join code; simultaneous throws with streamed bands + tiles; vote + reroll; start pick; phase timers |
@@ -147,8 +147,11 @@ Assets/_Game/
 
 ## 7. Status & next step
 - **M0 done.** Packages: Splines 2.9.2, Cinemachine 3.1.8, Netcode for GameObjects 2.14.0, Multiplayer Services 2.5.0. Scenes `Boot` → `Floor` → `Race` (placeholder) in `Assets/_Game/Scenes/`, in that build order. Runtime assembly `RubberbandRacing` (`Assets/_Game/Scripts/`), tests `RubberbandRacing.Tests.EditMode`.
-- **M1 implemented, needs hands-on tuning.** Everything in the M1 "done when" list exists and works when driven from code. Throw and tug feel still need playtesting with a real mouse.
-- **Next:** play the Floor scene, tune `BandSimSettings` (on the `BandToy` object) by feel, save a library of real throws (F5), then start M2 with those shapes as test inputs.
+- **M1 done** (signed off after playtesting). Throw changed to a natural fling. The band renders as a flat strip that rolls onto its edge in bends. Tuning can continue by feel in M6.
+- **Next: M2 (track generator, offline).**
+  - First, save a library of real throws (play Floor, F5). They land in `Assets/_Game/Data/BandShapes/` and are the generator's test inputs.
+  - Build the pure pipeline from 3.4 in `Assets/_Game/Scripts/Track/`, with EditMode tests: resample → scale → smooth/min radius → crossings → near-miss separation → validate → spline.
+  - Use the `BandShape` JSON (closed XZ polyline in metres).
 
 ## 8. M1 implementation notes & decisions
 **Scale.** Real tabletop units (metres). The band's relaxed circumference is 0.24 m with 64 nodes. The play mat is 2.4 × 3 m on a wooden floor. Throws start from a hand point above the mat's near edge. The band renders as a flat 4.5 × 0.8 mm strip. It rolls up onto its edge in tight bends: roll grows with in-plane curvature, follows the bend direction (so it passes through flat where a curve reverses), plus a little noise so it never lies perfectly flat. The rolled cross-section is lifted to rest on the floor. This is render-only; the physics is unchanged. Settings are on `BandRenderer`. The look gets a proper art pass in M6.
