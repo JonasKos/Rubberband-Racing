@@ -67,13 +67,13 @@ Packages to add: `com.unity.netcode.gameobjects`, `com.unity.services.multiplaye
 ### 3.4 Track generator (polyline → raceable circuit)
 Pure, testable pipeline:
 1. **Resample** to evenly spaced points.
-2. **Scale** to realistic size: ~15,000–25,000× (≈20 cm band → 3–5 km lap; factor picked per track to hit the target length). Centre near the world origin.
+2. **Scale** to realistic size: the factor is picked per track to hit the target lap length (4 km; saved throws land at ~14,000–16,500×). Centre near the world origin.
 3. **Smooth** (Chaikin/Laplacian) and **enforce a minimum corner radius** (~15–20 m).
 4. **Self-intersections:** a crossing at a good angle becomes a **bridge/overpass** with ramps (Suzuka-style). Shallow crossings or more than ~2 crossings → auto-untangle, or flag the band as invalid.
 5. **Near-miss separation:** non-adjacent sections closer than track width plus a margin get pushed apart with a few relaxation passes, or get a shared wall.
 6. **Validate** (length, straights, overlaps).
 7. **Build:** closed `Spline` → extruded road (~12–15 m wide), kerbs on high curvature, run-off, barriers, checkpoints, sampled racing line, minimap.
-- **Sync:** send the processed control points (~64) plus a seed; every client builds the meshes locally.
+- **Sync:** send the processed control points (`TrackLayout`: ~400 points at 10 m, x/height/z, ≈5 KB) plus width; every client builds the spline and meshes locally.
 
 ### 3.5 Start point pick (vote winner)
 - After the vote, the camera frames the winning band and a track overlay (outline plus kerbs) fades in on top of it.
@@ -122,7 +122,7 @@ Assets/_Game/
     Camera/   ScaleSwapTransition, FlyoverController
     UI/       Lobby, BandTiles (Painter2D), VoteScreen, HUD, Results
   Tests/EditMode/  track geometry tests
-  Scenes/   Boot, Floor (lobby/throw), Race
+  Scenes/   Boot, Floor (lobby/throw), Race, TrackLab (dev test bench, not in build)
 ```
 
 ## 5. Milestones (do in order)
@@ -131,7 +131,7 @@ Assets/_Game/
 |---|---|---|
 | **M0** ✅ | Setup | Packages added (NGO, Multiplayer Services, Splines, Cinemachine); folder structure; Boot/Floor/Race scenes; .gitignore checked |
 | **M1** ✅ | **Band toy (offline)** | Throwing feels fun and gives varied shapes; pinch-and-pull tugs with slip-out; tension visuals/audio; several local test bands on one floor; live tiles (Painter2D); shapes can be saved to JSON |
-| **M2** | Track generator (offline) | Saved shapes → valid, smooth full-size tracks with bridges and separated near-misses; start-point picking + grid placement; debug gizmos; EditMode tests |
+| **M2** ✅ | Track generator (offline) | Saved shapes → valid, smooth full-size tracks with bridges and separated near-misses; start-point picking + grid placement; debug gizmos; EditMode tests |
 | **M3** | Driving (offline) | Arcade F1 car with chase cam, reset and lap timer; time trial on generated tracks |
 | **M4** | Net: lobby | Sessions/Relay join code; simultaneous throws with streamed bands + tiles; vote + reroll; start pick; phase timers |
 | **M5** | Net: race + dive transition | Scale-swap dive into the start point; grid; lights; laps; positions; results; back to lobby. **First full playable loop.** |
@@ -148,10 +148,8 @@ Assets/_Game/
 ## 7. Status & next step
 - **M0 done.** Packages: Splines 2.9.2, Cinemachine 3.1.8, Netcode for GameObjects 2.14.0, Multiplayer Services 2.5.0. Scenes `Boot` → `Floor` → `Race` (placeholder) in `Assets/_Game/Scenes/`, in that build order. Runtime assembly `RubberbandRacing` (`Assets/_Game/Scripts/`), tests `RubberbandRacing.Tests.EditMode`.
 - **M1 done** (signed off after playtesting). Throw changed to a natural fling. The band renders as a flat strip that rolls onto its edge in bends. Tuning can continue by feel in M6.
-- **Next: M2 (track generator, offline).**
-  - First, save a library of real throws (play Floor, F5). They land in `Assets/_Game/Data/BandShapes/` and are the generator's test inputs.
-  - Build the pure pipeline from 3.4 in `Assets/_Game/Scripts/Track/`, with EditMode tests: resample → scale → smooth/min radius → crossings → near-miss separation → validate → spline.
-  - Use the `BandShape` JSON (closed XZ polyline in metres).
+- **M2 done** (pending a hands-on playtest of the start picker in `TrackLab`). All 8 saved throws become valid tracks. 21 EditMode tests pass. See section 9.
+- **Next: M3 (driving, offline).** Arcade F1 car (3.7) on `TrackLab`-generated tracks: raycast wheels, `CarSpec`, chase cam, reset to the nearest spline point, and a lap timer that uses `TrackSamples.NearestDistance` for progress. Add road colliders (a `MeshCollider` from `TrackMeshBuilder.BuildRoad`, submesh 0) and spawn on `StartGrid.Slots`.
 
 ## 8. M1 implementation notes & decisions
 **Scale.** Real tabletop units (metres). The band's relaxed circumference is 0.24 m with 64 nodes. The play mat is 2.4 × 3 m on a wooden floor. Throws start from a hand point above the mat's near edge. The band renders as a flat 4.5 × 0.8 mm strip. It rolls up onto its edge in tight bends: roll grows with in-plane curvature, follows the bend direction (so it passes through flat where a curve reverses), plus a little noise so it never lies perfectly flat. The rolled cross-section is lifted to rest on the floor. This is render-only; the physics is unchanged. Settings are on `BandRenderer`. The look gets a proper art pass in M6.
@@ -192,3 +190,43 @@ At release the band is a stretched (by throw speed), slightly wobbly ellipse wit
 - Clicking a tile spectates that band once your own is done.
 
 **Saved shapes** are `BandShape` JSON: a closed XZ polyline in metres, plus seed and circumference. In the Editor they go to `Assets/_Game/Data/BandShapes/` so M2 tests can load them; builds save to `persistentDataPath`.
+
+## 9. M2 implementation notes & decisions
+**Pipeline** (`Scripts/Track/`, pure C#, deterministic, ~50–110 ms per track):
+`TrackGenerator.Generate(bandPoints, TrackGenSettings)` → `TrackGenResult { layout, samples, report }`.
+1. Clean the band, then scale it so the lap is `targetLength` (4 km), centred on the origin.
+2. Resample at 8 m and smooth with Laplacian passes, which removes the band's 64-node polygon.
+3. **Crossings** (`ResolveCrossings`). A crossing at ≥ 35° becomes a bridge, at most 2 per track. Otherwise it is untangled with a **2-opt move**: the sub-path between the two crossing segments is reversed. That always keeps one closed loop, and the touching point that remains is pushed apart in step 4. The worst (shallowest) crossing is untangled first, and this repeats until the remaining crossings can all be bridges. The upper/lower pass of each bridge is chosen (all combinations tried) so every crossing gets the full 8 m clearance.
+4. **Relax** (`Relax`, up to 80 iterations). This uses pairwise distance constraints with true arc length along the lap:
+   - Points far apart along the lap must be ≥ track width + margin (14 + 10 m) apart. This is the near-miss separation.
+   - Points close together along the lap must be ≥ the chord of a min-radius arc apart. This is a bending constraint like the band sim's, and it widens hairpins whose sides are too close to round.
+   - After a hairpin the required distance tapers back down over 150 m, so there is no sharp "keyhole" neck.
+   - The two passes of a bridge are exempt near the crossing (flat-top zone = separation / sin(angle) + 10 m).
+   - Corners are relaxed to 1.15 × the min radius, because the spline through the knots rounds a little tighter. Validation allows 0.8×.
+   - Relaxing can move crossings. They are re-matched to their bridges, and the whole step repeats if a new crossing appears.
+5. **Heights.** Each bridge gets a flat top plus 160 m smoothstep ramps (max grade ≈ 7.5 %).
+6. **Knots** every 10 m → closed `Spline` (AutoSmooth) → `TrackSamples` every 2 m: positions, tangents, right vectors, signed curvature. Everything downstream (validation, start grid, meshes, later lap progress) runs on the samples.
+7. **Start straight.** If no grid fits, the least-curvy flat stretch of grid length + 120 m is pulled onto its chord, blended at the ends. Then steps 3–6 run again. Curvy throws need this (1 of 8 so far), and a plain circle becomes a D shape.
+8. **Validate** (`TrackValidator` → `TrackReport`): length 2.5–6 km, corner radius, grade ≤ 12 %, overlaps/near misses/low bridges between non-adjacent sections, and that a start grid exists.
+
+**Start point** (`StartGrid`, pure): a start distance is valid when the 200 m behind it and the 40 m ahead of it turn ≤ 12° in total and change height ≤ 1.5 m. "Reversed" = racing against the samples' native order.
+- `NearestValid` slides a click to the closest valid spot.
+- `Fallback` (timer runs out) puts the line 35 % into the longest valid run, so there is grid behind it and straight ahead of it.
+- `Slots` = staggered two-wide grid: 8 m between slots, ±3.5 m lateral, pole on the left.
+
+`StartPointPicker` (MonoBehaviour) does the interaction:
+- A ghost line, direction arrow and 8 slot boxes. Green = valid at the cursor, amber = slid to the nearest valid spot.
+- The direction follows the cursor's sweep speed along the track (> 60 m/s). Right-click flips it, left-click confirms.
+
+**Meshes** (`TrackMeshBuilder`, placeholder until M6):
+- Road ribbon (submesh 0), plus skirts under raised road (submesh 1) so bridges read as bridges.
+- Red/white kerbs where the radius is < 150 m.
+
+**TrackLab scene** (dev bench) cycles through the saved shapes and shows the band overlay, the report and issue markers, and has start picking.
+- Keys: ←/→ shape, G regenerate after inspector tweaks, B band overlay, V top/3D view, Q/E rotate, C re-pick, F fallback start.
+- Wheel zooms, MMB pans.
+
+**Notes for later milestones.**
+- Relaxing and straightening move the track away from the exact band shape (by tens of metres, sometimes more after untangling). The M5 dive should morph band → track, or draw the processed shape at band scale; `TrackLayout.scale`/`bandCentroid` map between the two.
+- `NearestDistance` is 2D, so at a bridge it can pick the wrong level. Lap progress in M3 should search near the previous distance instead.
+
