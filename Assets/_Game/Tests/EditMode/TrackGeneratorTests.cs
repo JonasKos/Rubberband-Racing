@@ -233,5 +233,15 @@ namespace RubberbandRacing.Tests
             Assert.Less(grid.Fallback(false), 0f);
             Assert.Less(grid.NearestValid(0f, true), 0f);
         }
+
+        [Test]
+        public void Clockwise_IsDetectedFromWinding()
+        {
+            var ccw = new List<Vector3>();
+            for (int i = 0; i < 100; i++) { float a = i * Mathf.PI * 2f / 100; ccw.Add(new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 600f); }
+            Assert.IsTrue(StartGrid.ClockwiseIsReversed(TrackSamples.FromPolyline(ccw, 4f)), "counter-clockwise lap must be reversed");
+            ccw.Reverse();
+            Assert.IsFalse(StartGrid.ClockwiseIsReversed(TrackSamples.FromPolyline(ccw, 4f)), "clockwise lap runs native");
+        }
     }
 }

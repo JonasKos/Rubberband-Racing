@@ -52,8 +52,16 @@ namespace RubberbandRacing.Band
         public event Action<BandController> Slipped;
         public event Action<BandController, float> Landed;
 
+        /// <summary>
+        /// Remote puppet: the simulation is not stepped; positions and state come from the network
+        /// (<see cref="ApplyRemote"/>) and are smoothed toward the latest snapshot.
+        /// </summary>
+        public bool IsRemote { get; private set; }
+
         BandRenderer _renderer;
         bool _hasTouchedFloor;
+        Vector3[] _remoteTarget;
+        bool _remoteSnap;
 
         void Awake()
         {
@@ -87,6 +95,7 @@ namespace RubberbandRacing.Band
         /// <summary>Puts the band back in the hand (start of a round, or a free rethrow).</summary>
         public void ResetToHand()
         {
+            if (IsRemote) return;
             TugsLeft = maxTugs;
             _hasTouchedFloor = false;
             ShowInHand(0f, Vector3.forward);
@@ -168,10 +177,65 @@ namespace RubberbandRacing.Band
             Slipped?.Invoke(this);
         }
 
+        /// <summary>
+        /// Ends this band's turn now (phase timer ran out): a pinch is released, motion stops, and a band that has
+        /// a shape on the mat becomes Done. Returns true if the band has a usable shape.
+        /// </summary>
+        public bool ForceFinish()
+        {
+            if (IsRemote) return State == BandState.Done;
+            if (State == BandState.Pinching) Sim.EndPinch();
+            if (State == BandState.InHand || State == BandState.OffFloor) return false;
+            if (State == BandState.InAir && !_hasTouchedFloor) return false;
+            Sim.ForceSleep();
+            var area = PlayArea.Instance;
+            if (area != null && !area.ContainsAll(Sim.GetFlatShape())) return false;
+            if (State != BandState.Done) SetState(BandState.Done);
+            return true;
+        }
+
+        // ── Remote puppet ──────────────────────────────────────────────────────────────────
+        public void MakeRemote()
+        {
+            IsRemote = true;
+            _remoteTarget = (Vector3[])Sim.Positions.Clone();
+        }
+
+        /// <summary>Latest streamed node positions and state for a remote band.</summary>
+        public void ApplyRemote(Vector3[] positions, BandState state, int tugsLeft, bool snap)
+        {
+            if (!IsRemote || positions == null || positions.Length != Sim.NodeCount) return;
+            Array.Copy(positions, _remoteTarget, positions.Length);
+            _remoteSnap |= snap;
+            SetRemoteState(state, tugsLeft);
+        }
+
+        public void SetRemoteState(BandState state, int tugsLeft)
+        {
+            if (!IsRemote) return;
+            TugsLeft = tugsLeft;
+            if (state != State) SetState(state);
+        }
+
+        void UpdateRemote()
+        {
+            var pos = Sim.Positions;
+            float k = _remoteSnap ? 1f : 1f - Mathf.Exp(-18f * Time.deltaTime);
+            for (int i = 0; i < pos.Length; i++)
+            {
+                // Big jumps (back to the hand, a new throw) snap instead of sliding across the mat.
+                if ((pos[i] - _remoteTarget[i]).sqrMagnitude > 0.04f) pos[i] = _remoteTarget[i];
+                else pos[i] = Vector3.Lerp(pos[i], _remoteTarget[i], k);
+            }
+            _remoteSnap = false;
+            _renderer.UpdateMesh(pos, Sim.RestSegmentLength);
+        }
+
         // ── Update ─────────────────────────────────────────────────────────────────────────
         void Update()
         {
             StateTime += Time.deltaTime;
+            if (IsRemote) { UpdateRemote(); return; }
             if (State != BandState.InHand)
                 Sim.Advance(Time.deltaTime);
 

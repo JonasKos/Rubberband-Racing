@@ -17,6 +17,15 @@ namespace RubberbandRacing.UI
         public float tileRate = 20f;
 
         static BandToyUI s_instance;
+        /// <summary>Hides the throw/tug HUD (tiles, dots, status) while the round flow shows its own screens.</summary>
+        public static bool HudHidden { get; set; }
+        static readonly System.Collections.Generic.List<VisualElement> s_extraRoots = new System.Collections.Generic.List<VisualElement>();
+
+        /// <summary>Other UI documents on the same panel register their (non-interactive) roots here.</summary>
+        public static void RegisterRoot(VisualElement root)
+        {
+            if (!s_extraRoots.Contains(root)) s_extraRoots.Add(root);
+        }
         UIDocument _doc;
         VisualElement _root, _tiles;
         Label _status, _toast, _hint;
@@ -24,6 +33,11 @@ namespace RubberbandRacing.UI
         readonly List<BandTileElement> _tileElements = new List<BandTileElement>();
         float _tileTimer, _toastTimer;
         BandToyManager _mgr;
+
+        const string NetHint =
+            "THROW  hold LMB to grab, swing the mouse forward and let go · curve the swing for spin\n" +
+            "TUG  press on your band, pull, release\n" +
+            "Wheel zoom · MMB pan · click a tile to watch (when done) · Esc back to your band · F5 save shapes";
 
         const string Hint =
             "THROW  hold LMB to grab, swing the mouse forward and let go · curve the swing for spin\n" +
@@ -37,7 +51,7 @@ namespace RubberbandRacing.UI
             var panel = s_instance._root.panel;
             Vector2 p = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screenPos.x, Screen.height - screenPos.y));
             var picked = panel.Pick(p);
-            return picked != null && picked != s_instance._root;
+            return picked != null && picked != s_instance._root && !s_extraRoots.Contains(picked);
         }
 
         void OnEnable()
@@ -129,9 +143,10 @@ namespace RubberbandRacing.UI
         void OnTileClicked(BandController band)
         {
             var local = _mgr.LocalBand;
+            if (local == null) return;
             if (local.State != BandState.Done)
             {
-                ShowToast("Finish your own band first (or Tab to take control of another)");
+                ShowToast(_mgr.NetMode ? "Finish your own band first" : "Finish your own band first (or Tab to take control of another)");
                 return;
             }
             _mgr.SetViewedBand(_mgr.ViewedBand == band ? local : band);
@@ -147,6 +162,12 @@ namespace RubberbandRacing.UI
         void Update()
         {
             if (_mgr == null) return;
+
+            _hint.text = _mgr.NetMode ? NetHint : Hint;
+            var show = HudHidden ? DisplayStyle.None : DisplayStyle.Flex;
+            _tiles.style.display = show;
+            _hint.style.display = show;
+            _status.parent.style.display = show;
 
             _toastTimer -= Time.deltaTime;
             if (_toastTimer < 0.5f) _toast.style.opacity = Mathf.Clamp01(_toastTimer / 0.5f);
@@ -171,7 +192,7 @@ namespace RubberbandRacing.UI
 
         string LocalStatus(BandController band)
         {
-            if (_mgr.ViewedBand != band) return $"Watching {_mgr.ViewedBand.displayName} · Esc to return";
+            if (_mgr.ViewedBand != null && _mgr.ViewedBand != band) return $"Watching {_mgr.ViewedBand.displayName} · Esc to return";
             return band.State switch
             {
                 BandState.InHand => "Grab (hold LMB), swing forward and let go",

@@ -31,14 +31,15 @@ namespace RubberbandRacing.Band
             };
         }
 
-        public float Perimeter
+        public float Perimeter => PerimeterOf(points);
+
+        /// <summary>Length of a closed polyline.</summary>
+        public static float PerimeterOf(IReadOnlyList<Vector2> pts)
         {
-            get
-            {
-                float l = 0f;
-                for (int i = 0; i < points.Count; i++) l += Vector2.Distance(points[i], points[(i + 1) % points.Count]);
-                return l;
-            }
+            if (pts == null) return 0f;
+            float l = 0f;
+            for (int i = 0; i < pts.Count; i++) l += Vector2.Distance(pts[i], pts[(i + 1) % pts.Count]);
+            return l;
         }
 
         public Vector2 Centroid

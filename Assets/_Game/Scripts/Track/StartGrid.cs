@@ -95,6 +95,22 @@ namespace RubberbandRacing.Track
         }
 
         /// <summary>Start on the longest straight (used when the picker's timer runs out). -1 if none.</summary>
+        /// <summary>
+        /// Races always run clockwise seen from above. Returns true when that is against the lap's native direction.
+        /// Uses the net signed area, so a figure-8 goes the way its bigger loop turns clockwise.
+        /// </summary>
+        public static bool ClockwiseIsReversed(TrackSamples t)
+        {
+            double area = 0;
+            for (int i = 0, n = t.Count; i < n; i++)
+            {
+                Vector3 a = t.positions[i], b = t.positions[(i + 1) % n];
+                area += (double)a.x * b.z - (double)b.x * a.z;
+            }
+            // x right, z up the screen: positive area = counter-clockwise.
+            return area > 0;
+        }
+
         public float Fallback(bool reversed)
         {
             var valid = reversed ? validReversed : validForward;

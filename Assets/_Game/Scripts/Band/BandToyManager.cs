@@ -6,9 +6,9 @@ using UnityEngine.InputSystem;
 namespace RubberbandRacing.Band
 {
     /// <summary>
-    /// Offline band toy (M1): spawns the local band plus test/bot bands on one shared floor, tracks which
-    /// band the local player controls and which one the main view shows, and handles debug keys.
-    /// In M4 the network layer replaces the bots with real players' streamed bands.
+    /// Registry of the bands on the shared floor: which band the local player controls and which one the main
+    /// view shows. Offline (M1 toy) it spawns the local band plus bot bands and handles debug keys. In net mode
+    /// (M4) it starts empty and <c>NetworkBand</c>s create their bands through <see cref="CreateBand"/>.
     /// </summary>
     public class BandToyManager : MonoBehaviour
     {
@@ -40,6 +40,15 @@ namespace RubberbandRacing.Band
         public event Action BandsChanged;
         public event Action<string> Message;
 
+        /// <summary>True while a network session drives the bands (no offline bots or debug keys).</summary>
+        public bool NetMode { get; private set; }
+        /// <summary>Whether the local player may throw/tug right now (false during vote, start pick, …).</summary>
+        public bool LocalInputEnabled { get; set; } = true;
+        /// <summary>Dev (<c>-rbr-autoplay</c>): a bot plays this client's band, votes and picks the start, for multi-instance tests.</summary>
+        public static bool Autoplay { get; set; } = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-rbr-autoplay") >= 0;
+        /// <summary>Whether bot bands act right now.</summary>
+        public bool BotsEnabled { get; set; } = true;
+
         void Awake()
         {
             Instance = this;
@@ -47,23 +56,87 @@ namespace RubberbandRacing.Band
 
         void Start()
         {
-            LocalBand = SpawnBand("You", false);
+            if (!NetMode) SpawnOfflineBands();
+        }
+
+        void SpawnOfflineBands()
+        {
+            LocalBand = SpawnBand("You", Palette[0], false, true);
             ViewedBand = LocalBand;
             for (int i = 0; i < botCount; i++) AddBot();
             BandsChanged?.Invoke();
         }
 
-        public BandController AddBot()
+        /// <summary>Switches to net mode: clears the offline bands; network bands register themselves.</summary>
+        public void EnterNetMode()
         {
-            if (_bands.Count >= MaxBands) return null;
-            var band = SpawnBand(BotNames[(_bands.Count - 1 + BotNames.Length) % BotNames.Length], true);
+            if (NetMode) return;
+            NetMode = true;
+            ClearBands();
+            BandsChanged?.Invoke();
+        }
+
+        /// <summary>Back to the offline toy after leaving a session.</summary>
+        public void ExitNetMode()
+        {
+            if (!NetMode) return;
+            NetMode = false;
+            LocalInputEnabled = true;
+            BotsEnabled = true;
+            ClearBands();
+            SpawnOfflineBands();
+        }
+
+        void ClearBands()
+        {
+            foreach (var b in _bands) if (b) Destroy(b.gameObject);
+            _bands.Clear();
+            LocalBand = null;
+            ViewedBand = null;
+        }
+
+        /// <summary>
+        /// Creates a band on the floor (used by the network layer). A remote band is a puppet fed by the stream;
+        /// a bot band is driven by <see cref="BandBot"/>; the local player's band becomes <see cref="LocalBand"/>.
+        /// </summary>
+        public BandController CreateBand(string name, Color color, bool remote, bool bot, bool localPlayer)
+        {
+            var band = SpawnBand(name, color, bot, localPlayer);
+            if (remote) band.MakeRemote();
+            if (localPlayer)
+            {
+                LocalBand = band;
+                ViewedBand = band;
+            }
             BandsChanged?.Invoke();
             return band;
         }
 
-        BandController SpawnBand(string name, bool bot)
+        public void RemoveBand(BandController band)
         {
-            int index = _bands.Count;
+            if (band == null) return;
+            _bands.Remove(band);
+            if (LocalBand == band) LocalBand = null;
+            if (ViewedBand == band) ViewedBand = LocalBand;
+            Destroy(band.gameObject);
+            BandsChanged?.Invoke();
+        }
+
+        /// <summary>Name or colour changed (network identity arrived).</summary>
+        public void NotifyBandsChanged() => BandsChanged?.Invoke();
+
+        public void ShowMessage(string msg) => Message?.Invoke(msg);
+
+        public BandController AddBot()
+        {
+            if (_bands.Count >= MaxBands) return null;
+            var band = SpawnBand(BotNames[(_bands.Count - 1 + BotNames.Length) % BotNames.Length], Palette[_bands.Count % Palette.Length], true, false);
+            BandsChanged?.Invoke();
+            return band;
+        }
+
+        BandController SpawnBand(string name, Color color, bool bot, bool localPlayer)
+        {
             var go = new GameObject($"Band_{name}");
             go.SetActive(false); // configure before Awake runs
             go.transform.SetParent(transform, false);
@@ -73,10 +146,11 @@ namespace RubberbandRacing.Band
             go.AddComponent<BandRenderer>();
             var band = go.AddComponent<BandController>();
             band.settings = settings;
-            band.SetIdentity(name, Palette[index % Palette.Length]);
+            band.SetIdentity(name, color);
             var audio = go.AddComponent<BandAudio>();
-            audio.creakEnabled = !bot;
-            go.AddComponent<BandBot>();
+            audio.creakEnabled = localPlayer;
+            // Offline, every band can be a bot (Tab hands control to the player); online only real bots are.
+            if (bot || !NetMode || (localPlayer && Autoplay)) go.AddComponent<BandBot>().autoplay = localPlayer && Autoplay;
             go.SetActive(true);
             band.Slipped += b => { if (b == LocalBand) Message?.Invoke("Slipped!"); };
             _bands.Add(band);
@@ -97,6 +171,7 @@ namespace RubberbandRacing.Band
         /// <summary>Swaps which band the main view shows (spectating once your own band is done).</summary>
         public void SetViewedBand(BandController band)
         {
+            if (band == null) band = LocalBand;
             if (band == null) return;
             ViewedBand = band;
             BandsChanged?.Invoke();
@@ -104,7 +179,7 @@ namespace RubberbandRacing.Band
 
         public void NewRound()
         {
-            foreach (var b in _bands) b.ResetToHand();
+            foreach (var b in _bands) if (!b.IsRemote) b.ResetToHand();
             ViewedBand = LocalBand;
             BandsChanged?.Invoke();
         }
@@ -129,6 +204,9 @@ namespace RubberbandRacing.Band
         {
             var kb = Keyboard.current;
             if (kb == null) return;
+            if (kb.f5Key.wasPressedThisFrame) SaveShapes();
+            if (kb.escapeKey.wasPressedThisFrame && LocalBand != null) SetViewedBand(LocalBand);
+            if (NetMode || LocalBand == null) return;
 
             if (kb.tabKey.wasPressedThisFrame && _bands.Count > 1)
             {
@@ -142,8 +220,6 @@ namespace RubberbandRacing.Band
             }
             if (kb.rKey.wasPressedThisFrame && LocalBand.State != BandState.Pinching) LocalBand.ResetToHand();
             if (kb.spaceKey.wasPressedThisFrame) NewRound();
-            if (kb.f5Key.wasPressedThisFrame) SaveShapes();
-            if (kb.escapeKey.wasPressedThisFrame) ViewedBand = LocalBand;
         }
     }
 }

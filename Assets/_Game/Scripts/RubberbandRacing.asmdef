@@ -6,7 +6,12 @@
         "Unity.Splines",
         "Unity.Cinemachine",
         "Unity.Netcode.Runtime",
-        "Unity.Mathematics"
+        "Unity.Mathematics",
+        "Unity.Services.Core",
+        "Unity.Services.Authentication",
+        "Unity.Services.Multiplayer",
+        "Unity.Networking.Transport",
+        "Unity.Collections"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

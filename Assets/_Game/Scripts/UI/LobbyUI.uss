@@ -1,0 +1,212 @@
+.lobby-root {
+    flex-grow: 1;
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+}
+
+.panel {
+    position: absolute;
+    left: 16px;
+    top: 84px;
+    width: 400px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background-color: rgba(10, 14, 18, 0.86);
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.12);
+    color: white;
+}
+
+.panel-title {
+    font-size: 22px;
+    -unity-font-style: bold;
+    margin-bottom: 8px;
+    color: rgb(255, 200, 90);
+}
+
+.panel Label {
+    color: rgb(235, 235, 235);
+}
+
+.row {
+    flex-direction: row;
+    align-items: center;
+    margin: 3px 0;
+}
+
+.grow {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.panel Button {
+    height: 28px;
+    padding: 0 12px;
+    font-size: 13px;
+}
+
+.primary {
+    background-color: rgb(220, 120, 30);
+    color: white;
+    -unity-font-style: bold;
+}
+
+.small-heading {
+    margin-top: 10px;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.menu-status {
+    margin-top: 6px;
+    color: rgb(255, 170, 120);
+    white-space: normal;
+}
+
+.menu-note {
+    margin-top: 6px;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.55);
+    white-space: normal;
+}
+
+.code {
+    font-size: 20px;
+    -unity-font-style: bold;
+    flex-grow: 1;
+    color: rgb(255, 200, 90);
+}
+
+.players {
+    margin: 8px 0;
+}
+
+.player {
+    font-size: 15px;
+    -unity-font-style: bold;
+    margin: 1px 0;
+}
+
+.banner {
+    position: absolute;
+    top: 10px;
+    left: 0;
+    right: 0;
+    align-items: center;
+}
+
+.banner-title {
+    font-size: 24px;
+    -unity-font-style: bold;
+    color: white;
+    -unity-text-outline-width: 0.6px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.9);
+}
+
+.banner-time {
+    font-size: 30px;
+    -unity-font-style: bold;
+    color: rgb(255, 200, 90);
+    -unity-text-outline-width: 0.6px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.9);
+}
+
+.banner-sub {
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.85);
+    -unity-text-outline-width: 0.5px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.9);
+}
+
+.leave {
+    position: absolute;
+    left: 16px;
+    bottom: 16px;
+    height: 28px;
+}
+
+.vote {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 20px;
+    align-items: center;
+}
+
+.cards {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.card {
+    width: 180px;
+    margin: 6px;
+    padding: 6px;
+    border-radius: 8px;
+    background-color: rgba(10, 14, 18, 0.85);
+    border-width: 3px;
+    border-color: rgba(255, 255, 255, 0.1);
+    align-items: center;
+}
+
+.card:hover {
+    border-color: rgba(255, 255, 255, 0.45);
+}
+
+.card-mine {
+    border-color: rgb(255, 200, 90);
+}
+
+.card-graphic {
+    width: 166px;
+    height: 140px;
+    background-color: rgba(30, 60, 45, 0.55);
+    border-radius: 5px;
+}
+
+.card-name {
+    font-size: 15px;
+    -unity-font-style: bold;
+    margin-top: 4px;
+    color: white;
+}
+
+.card-count {
+    font-size: 13px;
+    color: rgb(255, 200, 90);
+    height: 18px;
+}
+
+.card-reroll {
+    width: 120px;
+}
+
+.reroll-icon {
+    height: 140px;
+    font-size: 64px;
+    -unity-text-align: middle-center;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.panel .unity-base-text-field__input {
+    background-color: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.25);
+    color: white;
+}
+
+.panel .unity-base-field__label {
+    min-width: 80px;
+    color: rgb(235, 235, 235);
+}
+
+.panel .unity-base-text-field__input {
+    background-color: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.25);
+    color: white;
+}
+
+.panel .unity-base-field__label {
+    min-width: 80px;
+    color: rgb(235, 235, 235);
+}

@@ -4,7 +4,7 @@ namespace RubberbandRacing.Band
 {
     /// <summary>
     /// Test driver for bands the local player doesn't control: throws with random aim/power/spin and
-    /// makes a few random tugs. Stands in for remote players until networking (M4).
+    /// makes a few random tugs. Offline it stands in for other players; online the host can add bot bands.
     /// </summary>
     [RequireComponent(typeof(BandController))]
     public class BandBot : MonoBehaviour
@@ -18,7 +18,10 @@ namespace RubberbandRacing.Band
         Vector3 _tugStart, _tugEnd;
         float _tugT;
 
-        bool IsControlledByPlayer => BandToyManager.Instance && BandToyManager.Instance.LocalBand == _band;
+        /// <summary>Drive the band even though it is the local player's (dev autoplay for multi-instance tests).</summary>
+        public bool autoplay;
+
+        bool IsControlledByPlayer => !autoplay && BandToyManager.Instance && BandToyManager.Instance.LocalBand == _band;
 
         void Awake()
         {
@@ -28,7 +31,8 @@ namespace RubberbandRacing.Band
 
         void Update()
         {
-            if (IsControlledByPlayer) return;
+            if (IsControlledByPlayer || _band.IsRemote) return;
+            if (BandToyManager.Instance && !BandToyManager.Instance.BotsEnabled) return;
             _wait -= Time.deltaTime;
 
             switch (_band.State)

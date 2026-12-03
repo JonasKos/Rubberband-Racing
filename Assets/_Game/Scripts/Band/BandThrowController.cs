@@ -57,8 +57,9 @@ namespace RubberbandRacing.Band
             var mouse = Mouse.current;
             if (band == null || mouse == null) return;
 
-            if (band.State != BandState.InHand)
+            if (band.State != BandState.InHand || !Manager.LocalInputEnabled)
             {
+                if (_holding) Cursor.visible = true;
                 _holding = false;
                 return;
             }

@@ -19,12 +19,16 @@ namespace RubberbandRacing.CameraControl
         public float framing = 1.35f;
         public float smoothTime = 0.35f;
 
+        /// <summary>Set by the round flow: frame fixed bounds (vote overview, start pick) instead of the viewed band.</summary>
+        public Bounds? FrameOverride { get; set; }
+
         Camera _cam;
         Vector3 _pos, _posVel, _look, _lookVel;
         float _zoom = 1f;
         Vector3 _pan;
         BandController _lastBand;
         BandState _lastState;
+        bool _lastOverride;
 
         void Awake()
         {
@@ -43,7 +47,14 @@ namespace RubberbandRacing.CameraControl
             HandleUserInput(band);
 
             Vector3 targetPos, targetLook;
-            if (band == null || band.State == BandState.InHand || band.State == BandState.OffFloor)
+            if (FrameOverride is Bounds fb)
+            {
+                float radius = Mathf.Max(minFocusRadius, fb.extents.magnitude) * framing;
+                float dist = radius / Mathf.Sin(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * _zoom;
+                targetLook = new Vector3(fb.center.x, 0f, fb.center.z) + _pan;
+                targetPos = targetLook + Quaternion.Euler(focusPitch, 0f, 0f) * Vector3.back * dist;
+            }
+            else if (band == null || band.State == BandState.InHand || band.State == BandState.OffFloor)
             {
                 targetLook = new Vector3(hand.x, 0f, hand.z) + overviewLookAhead + _pan;
                 targetPos = hand + overviewOffset * _zoom + _pan;
@@ -81,8 +92,10 @@ namespace RubberbandRacing.CameraControl
             if (mouse == null) return;
 
             // Reset pan/zoom when the subject or its phase changes.
-            if (band != _lastBand || (band != null && Phase(band.State) != Phase(_lastState)))
+            bool overrideNow = FrameOverride.HasValue;
+            if (band != _lastBand || (band != null && Phase(band.State) != Phase(_lastState)) || overrideNow != _lastOverride)
             {
+                _lastOverride = overrideNow;
                 _pan = Vector3.zero;
                 _zoom = 1f;
                 _lastBand = band;

@@ -58,7 +58,8 @@ namespace RubberbandRacing.Band
             var mouse = Mouse.current;
             if (band == null || mouse == null || cam == null) return;
 
-            bool active = band.CanTug || band.State == BandState.Pinching || band.State == BandState.Recovering;
+            if (!Manager.LocalInputEnabled && band.State == BandState.Pinching) band.EndPinch();
+            bool active = Manager.LocalInputEnabled && (band.CanTug || band.State == BandState.Pinching || band.State == BandState.Recovering);
             Vector2 screen = mouse.position.ReadValue();
             if (!active || !PlayArea.RaycastFloor(cam.ScreenPointToRay(screen), out Vector3 point))
             {

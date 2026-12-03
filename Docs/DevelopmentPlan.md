@@ -76,10 +76,10 @@ Pure, testable pipeline:
 - **Sync:** send the processed control points (`TrackLayout`: ~400 points at 10 m, x/height/z, ≈5 KB) plus width; every client builds the spline and meshes locally.
 
 ### 3.5 Start point pick (vote winner)
-- After the vote, the camera frames the winning band and a track overlay (outline plus kerbs) fades in on top of it.
-- The winner hovers to see a **ghost start line and grid** snapped to the nearest point on the spline, then clicks to confirm.
-- **Direction:** follows the direction of the cursor sweep by default; right-click or a ⟲ button flips it.
-- **Guardrail:** the grid needs ~150–250 m of mostly straight track behind it. If the click lands in a tight corner, the line slides to the nearest valid spot (shown live on the ghost grid).
+- After the vote, the camera frames the winning band. **No track overlay**: the winner just clicks on the rubber band itself, and the track reveal is saved for the dive (3.6). *(Changed after M4 feedback: drawing the track over the band spoiled the reveal.)*
+- Hovering the band shows a **start line with a direction arrow** across the band at the snapped spot; click to confirm.
+- **Direction: always clockwise** seen from above (net winding of the generated lap). No sweep or flip. *(Changed after M4 feedback.)*
+- **Guardrail:** the grid needs ~150–250 m of mostly straight track behind it. If the click lands in a tight corner, the line slides to the nearest valid spot (orange instead of green). A band with no valid clockwise start is rejected at the vote (new round).
 - Timer runs out → longest straight.
 - **The chosen start point is the pivot for the scale swap** (see 3.6).
 
@@ -118,7 +118,7 @@ Assets/_Game/
     Track/    TrackGenerator (pure), TrackBuilder (meshes), TrackValidator, StartPointPicker, Checkpoints
     Vehicle/  CarController, WheelRaycast, CarSpec (SO), CarAudio, CarCamera
     Race/     RaceManager, LapTracker, Grid, StartLights
-    Net/      SessionService, GamePhaseManager, NetworkBand, NetworkCar, VoteManager
+    Net/      SessionService, GamePhaseManager, NetworkBand, NetworkCar, VoteManager, PhaseView
     Camera/   ScaleSwapTransition, FlyoverController
     UI/       Lobby, BandTiles (Painter2D), VoteScreen, HUD, Results
   Tests/EditMode/  track geometry tests
@@ -133,7 +133,7 @@ Assets/_Game/
 | **M1** ✅ | **Band toy (offline)** | Throwing feels fun and gives varied shapes; pinch-and-pull tugs with slip-out; tension visuals/audio; several local test bands on one floor; live tiles (Painter2D); shapes can be saved to JSON |
 | **M2** ✅ | Track generator (offline) | Saved shapes → valid, smooth full-size tracks with bridges and separated near-misses; start-point picking + grid placement; debug gizmos; EditMode tests |
 | **M3** ✅ | Driving (offline) | Arcade F1 car with chase cam, reset and lap timer; time trial on generated tracks |
-| **M4** | Net: lobby | Sessions/Relay join code; simultaneous throws with streamed bands + tiles; vote + reroll; start pick; phase timers |
+| **M4** ✅ | Net: lobby | Sessions/Relay join code; simultaneous throws with streamed bands + tiles; vote + reroll; start pick; phase timers |
 | **M5** | Net: race + dive transition | Scale-swap dive into the start point; grid; lights; laps; positions; results; back to lobby. **First full playable loop.** |
 | **M6** | Feel & polish | Engine/tyre audio, VFX, HUD, minimap, art pass, trackside dressing |
 | **M7** | Extras | AI bots on the racing line, ghosts, track sharing (seed + points), chaos mode, weather |
@@ -150,7 +150,8 @@ Assets/_Game/
 - **M1 done** (signed off after playtesting). Throw changed to a natural fling. The band renders as a flat strip that rolls onto its edge in bends. Tuning can continue by feel in M6.
 - **M2 done** (pending a hands-on playtest of the start picker in `TrackLab`). All 8 saved throws become valid tracks. 21 EditMode tests pass. See section 9.
 - **M3 done** (signed off as a proof of concept after playtesting; fine-tune the feel in M6). The autopilot laps all 8 saved tracks in 57–81 s with no resets. 28 EditMode tests pass. See section 10.
-- **Next: M4 (net: lobby).** Sessions/Relay host + join code (`SessionService`), host phase state machine (`GamePhaseManager`), `NetworkBand` streaming node positions at ~20 Hz into the existing tiles, vote + reroll (`VoteManager`), and the start pick driven over the network. The car prefab (`Prefabs/Car.prefab`) gets a `NetworkObject` in M5.
+- **M4 done** (pending a hands-on playtest with real players; start pick reworked after first feedback: click on the band, always clockwise, no track overlay). Verified with the Editor as host and a Windows build as client, both over LAN/localhost and over Relay with a join code: the client's streamed band, its candidate, votes, a client start pick and the confirmed start all reach the other side. 35 EditMode tests pass. See section 11.
+- **Next: M5 (net: race + dive transition).** Replace the Transition placeholder with the scale-swap dive into the chosen start, spawn networked cars (`Prefabs/Car.prefab` gets a `NetworkObject`) on the grid, lights, laps/positions from `LapTracker` on the host, results, back to the lobby.
 
 ## 8. M1 implementation notes & decisions
 **Scale.** Real tabletop units (metres). The band's relaxed circumference is 0.24 m with 64 nodes. The play mat is 2.4 × 3 m on a wooden floor. Throws start from a hand point above the mat's near edge. The band renders as a flat 4.5 × 0.8 mm strip. It rolls up onto its edge in tight bends: roll grows with in-plane curvature, follows the bend direction (so it passes through flat where a curve reverses), plus a little noise so it never lies perfectly flat. The rolled cross-section is lifted to rest on the floor. This is render-only; the physics is unchanged. Settings are on `BandRenderer`. The look gets a proper art pass in M6.
@@ -266,4 +267,48 @@ At release the band is a stretched (by throw speed), slightly wobbly ellipse wit
 - The HUD is OnGUI, a placeholder until M6.
 
 **Autopilot** (`Race/CarAutopilot`, dev tool and the seed of the M7 bots): pure-pursuit steering toward a point 8 m + 0.35 s·v ahead. Its target speed is the slowest corner within braking reach, using grip with downforce at 80 % of the theoretical limit.
+
+## 11. M4 implementation notes & decisions
+**Everything happens in the Floor scene.** The offline band toy still runs when not connected; a menu (top left) hosts or joins. Netcode scene management is **off**: the floor and the race track are built locally from synced data, so there is no scene to sync. M5 can revisit this if the race moves to its own scene.
+
+**Sessions** (`Net/SessionService`, on the `Net` object in Floor). It creates the `NetworkManager` + `UnityTransport` at runtime and registers `Prefabs/NetGame.prefab` and `Prefabs/NetworkBand.prefab`.
+- *Online:* Multiplayer Services session over Relay (private, max 8), with anonymous sign-in. The host gets a 6-letter join code (Copy button in the lobby).
+- *LAN / same PC:* direct UDP on port 7777, no Unity services. This is the quick way to test.
+- Each process signs in with its own auth profile (`p<pid>`, or `-rbr-profile`). Otherwise two instances on one PC are the same anonymous player and Relay rejects the second. This means a new anonymous player each launch; give real players a stable profile later.
+- Command line for testing: `-rbr-name N`, `-rbr-host`, `-rbr-join CODE`, `-rbr-host-direct`, `-rbr-join-direct IP`, `-rbr-port P`, and `-rbr-autoplay` (a bot plays this client's band, votes for a random eligible band, and picks the longest straight if it wins).
+- Leaving, or the host going away, shuts down the NetworkManager and switches the floor back to the offline toy.
+
+**Round flow** (`Net/GamePhaseManager`, host-authoritative, on the NetGame object the host spawns):
+- Phases: Lobby → ThrowTug (40 s) → Vote (20 s) → StartPick (15 s) → Transition (6 s, M5 placeholder) → Lobby. The timer is a server-time end stamp. Throw/tug is 40 s rather than ~30 s, because three tugs that each have to settle, plus rethrows, didn't fit in 30.
+- Lobby: players can warm up with their band. The host has *Start round*, *+ Bot / − Bot* (host-owned bot bands, max 8 bands; a joining player replaces a bot when full), and *Allow voting for your own band*.
+- ThrowTug ends early once every band has submitted. When time runs out, each owner submits whatever is on the mat (`BandController.ForceFinish`: a band still in the hand, in the air or off the mat has no candidate). Shapes are accepted for 1.5 s into the vote.
+- Host sanity checks on a candidate: 64 points, perimeter 0.7–1.4× the rest length, all points on the mat.
+- Vote: no candidates → new round. Reroll wins → new round. The host generates the winning track first. If it has no valid start in either direction it says so and starts a new round; an invalid report is only logged.
+- StartPick: a bot winner (or a winner who left) gets the longest straight after 2.5 s. A timeout does the same. The direction is always clockwise (`StartGrid.ClockwiseIsReversed`), decided on the host; a client only sends a distance. The host snaps a client's confirmed start to the nearest valid spot again.
+
+**Bands** (`Net/NetworkBand`, one per player plus bots, owned by the player; the host owns bots):
+- The owner simulates; everyone else sees a puppet (`BandController.MakeRemote`). The puppet isn't stepped; it eases toward the latest snapshot and snaps on jumps over 20 cm.
+- Positions are quantised to 0.1 mm in shorts, 64 × 6 bytes = 384 B. They go out unreliable at 20 Hz while the band moves or is in the hand, and as a reliable keyframe on every state change and every 2 s at rest (so late joiners catch up). Stale unreliable packets are dropped by sequence number.
+- State and tugs left are owner-written NetworkVariables. Name, colour index and bot flag are server-written, set in `OnNetworkSpawn` from `init*` fields (writing NetworkVariables before spawn logs warnings).
+- `BandToyManager` stays the floor's band registry. In net mode it starts empty and the network bands create their `BandController`s through `CreateBand`. Offline debug keys (Tab, B, R, Space) only work offline.
+
+**Votes** (`Net/VoteManager`): a `NetworkList` of (voter client id, target). Votes can be changed until the phase ends. The vote ends early once every connected player has voted. `VoteManager.Tally` is pure and tested: most votes wins, ties are broken at random among the tied, no votes picks a random candidate.
+
+**Start pick on the band** (`Net/PhaseView`, client side):
+- Every client generates the track from the winning shape, which the host sends as exact floats. The generator is deterministic, so the host and the client logged identical reports.
+- The track is **not drawn** (see 3.5). `Net/BandStartPick` maps the hovered point on the band to the track (`TrackLayout.BandToTrack` → nearest distance), snaps it with `StartGrid.NearestValid` in the clockwise direction, and maps the snapped track point back onto the band polyline. There it draws a start line plus an arrow pointing the race direction along the band (green = exact, orange = snapped, white = confirmed). Only the winning band stays visible.
+- A first version drew the road and kerbs scaled down over the band, with TrackLab's `StartPointPicker` in a scaled space. It was dropped after feedback; `StartPointPicker` is TrackLab-only again (its sweep/flip direction stays there as a dev tool).
+- The winner streams their hover at 20 Hz (unreliable) so others see the marker move. The confirmed start shows white for everyone.
+- *Message order:* the phase change, the winner id and the shape RPC can arrive in any order on a client. The pick setup is retried every frame during StartPick until all three are there; trying only once was a real bug found in the two-instance test.
+- Camera: the vote frames the whole mat; the start pick frames the winning band (`FloorCameraController.FrameOverride`). The throw/tug HUD hides during vote and pick (`BandToyUI.HudHidden`).
+
+**UI** (`UI/LobbyUI` + `LobbyUI.uss`, a second UIDocument on the HUD panel): menu, lobby, phase banner with timer, and vote cards (live band drawing, vote count, your vote highlighted, your own card disabled unless allowed, plus a Reroll card). The look is a placeholder until M6.
+
+**Testing two instances.** Build `Builds/Win/` from the Editor (Development). Run the Editor as host (*Host LAN* or *Host online*), then start `RubberbandRacing.exe -rbr-join-direct 127.0.0.1 -rbr-autoplay` (or `-rbr-join CODE`). Windows Firewall asks about the build the first time; loopback works either way.
+
+**Known gaps / later:**
+- A client that joins mid-StartPick misses the winner shape.
+- Bandwidth is unoptimised: a host relaying 8 moving bands sends ~0.4 MB/s, but only while bands move.
+- No host migration. No kick or ready-check.
+- Votes are cast only on the cards, not by clicking bands on the mat.
 
