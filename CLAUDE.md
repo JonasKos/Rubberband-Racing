@@ -7,3 +7,8 @@ Unity 6.4 (6000.4.5f1) URP project. Multiplayer (2–8, PC) racing game where a 
 Conventions:
 - Game code goes under `Assets/_Game/` (see the plan for the folder layout).
 - Track generation code stays pure (no MonoBehaviour dependencies) so it can be EditMode-tested.
+
+Verifying work (the Editor is usually open with the Pipeline package):
+- Compile: `unity recompile --format json`. Tests: `unity command test run --mode editor` (`unity test` refuses a project that is open).
+- Drive the live Editor with `unity command script eval --file <x.cs>`; Play mode via `unity command editor.playmode start|stop`; screenshots via `unity command capture game_view --output-path <png>`.
+- TrackLab time trial + `TimeTrial.Autopilot` (P) is the quick way to check driving/track changes end to end.
