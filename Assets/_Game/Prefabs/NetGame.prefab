@@ -12,6 +12,7 @@ GameObject:
   - component: {fileID: 6312703662322493758}
   - component: {fileID: 7425334789375287006}
   - component: {fileID: 6183829653110054931}
+  - component: {fileID: 3048994164972281491}
   m_Layer: 0
   m_Name: NetGame
   m_TagString: Untagged
@@ -78,6 +79,7 @@ MonoBehaviour:
   voteTime: 20
   startPickTime: 15
   transitionTime: 6
+  resultsTime: 15
   submitGrace: 1.5
   botPickDelay: 2.5
   Candidates:
@@ -101,3 +103,22 @@ MonoBehaviour:
     UpdateTraits:
       MinSecondsBetweenUpdates: 0
       MaxSecondsBetweenUpdates: 0
+--- !u!114 &3048994164972281491
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6800784258268971647}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9e56e6f7bc1cfcb428cb547ee19343b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Race.RaceManager
+  ShowTopMostFoldoutHeaderGroup: 1
+  lightCount: 5
+  firstLightDelay: 1
+  lightInterval: 0.9
+  holdRange: {x: 0.4, y: 1.8}
+  dnfTime: 45
+  maxLapTime: 240

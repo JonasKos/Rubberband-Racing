@@ -25,6 +25,7 @@ namespace RubberbandRacing.UI
         VisualElement _lobby, _players, _hostControls;
         Label _codeLabel, _lobbyWait;
         Toggle _selfVote;
+        Button _laps;
         // Banner
         VisualElement _banner;
         Label _bannerTitle, _bannerSub, _bannerTime;
@@ -89,6 +90,8 @@ namespace RubberbandRacing.UI
             _hostControls = new VisualElement();
             _hostControls.Add(Row(Btn("Start round", () => Game?.ServerStartRound(), "primary"),
                 Btn("+ Bot", () => Game?.ServerAddBot()), Btn("− Bot", () => Game?.ServerRemoveBot())));
+            _laps = Btn("Laps: 3", () => Game?.ServerCycleLaps());
+            _hostControls.Add(Row(_laps));
             _selfVote = new Toggle("Allow voting for your own band");
             _selfVote.RegisterValueChangedCallback(e => Game?.ServerSetAllowSelfVote(e.newValue));
             _hostControls.Add(_selfVote);
@@ -192,6 +195,7 @@ namespace RubberbandRacing.UI
             Show(_hostControls, Session.IsHost);
             Show(_lobbyWait, !Session.IsHost);
             if (InGame) _selfVote.SetValueWithoutNotify(Game.AllowSelfVote.Value);
+            if (InGame) _laps.text = $"Laps: {Game.Laps.Value}";
 
             _playersTimer -= Time.deltaTime;
             if (_playersTimer > 0f) return;
@@ -209,7 +213,8 @@ namespace RubberbandRacing.UI
         void UpdateBanner(GamePhase phase)
         {
             if (!InGame) { Show(_banner, true); _bannerTitle.text = Session.Status.Length > 0 ? Session.Status : "Connecting…"; _bannerTime.text = ""; _bannerSub.text = ""; return; }
-            Show(_banner, phase != GamePhase.Lobby);
+            // The dive and the race have their own HUD.
+            Show(_banner, phase != GamePhase.Lobby && phase != GamePhase.Transition && phase != GamePhase.Racing && phase != GamePhase.Results);
             float t = Game.TimeLeft;
             int secs = Mathf.CeilToInt(t);
             _bannerTime.text = Game.PhaseEnd.Value > 0d ? $"{secs / 60}:{secs % 60:00}" : "";
@@ -231,10 +236,6 @@ namespace RubberbandRacing.UI
                     _bannerSub.text = mine
                         ? "Click a spot on your band to put the start line there · races run clockwise"
                         : "Races run clockwise";
-                    break;
-                case GamePhase.Transition:
-                    _bannerTitle.text = "Start chosen!";
-                    _bannerSub.text = $"On {winnerName}'s band. The dive into the race comes in M5, back to the lobby…";
                     break;
             }
         }

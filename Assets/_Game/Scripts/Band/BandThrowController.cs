@@ -39,8 +39,22 @@ namespace RubberbandRacing.Band
         public float curveToSpin = 1.5f;
         public float maxSpin = 30f;
 
+        [Header("Held band look")]
+        [Tooltip("Below this hand speed (m/s) the band doesn't turn to trail the motion.")]
+        public float trailMinSpeed = 0.35f;
+        [Tooltip("At this hand speed (m/s) the band turns at the full rate.")]
+        public float trailFullSpeed = 1.5f;
+        [Tooltip("How fast (rad/s) the band swings round to trail the hand at full speed.")]
+        public float trailTurnRate = 7f;
+        [Tooltip("How fast (rad/s) it drifts back to hanging straight when the hand is still.")]
+        public float trailReturnRate = 1.5f;
+        [Tooltip("How quickly the shown stretch follows the swing speed.")]
+        public float stretchFollow = 8f;
+
         bool _holding;
         Vector3 _hand;
+        Vector3 _trailDir = Vector3.forward;
+        float _shownStretch;
         Vector3 _grabOffset;
         readonly List<(float t, Vector2 p)> _samples = new List<(float, Vector2)>();
 
@@ -76,6 +90,8 @@ namespace RubberbandRacing.Band
                 {
                     _holding = true;
                     _samples.Clear();
+                    _trailDir = Vector3.forward;
+                    _shownStretch = 0f;
                     // Grab wherever you click: the hand moves relative to the press point.
                     _grabOffset = cam && PlayArea.RaycastFloor(cam.ScreenPointToRay(screen), out Vector3 hit, handHeight)
                         ? launch - hit : Vector3.zero;
@@ -102,8 +118,17 @@ namespace RubberbandRacing.Band
             // While swinging, the band trails behind the hand and stretches with speed.
             Vector2 vel = ScreenVelocity(releaseWindow);
             float speed = Mathf.Min(maxSpeed, vel.magnitude / Screen.height * speedPerScreen);
-            Vector3 moveDir = vel.sqrMagnitude > 1f ? new Vector3(vel.x, 0f, vel.y) : Vector3.forward;
-            band.ShowInHand(_hand, Mathf.Clamp01(speed / maxSpeed) * 0.6f, moveDir);
+            // Smoothed so small mouse jitter doesn't whip the loop round the hand: it only turns to trail the
+            // motion once the hand is really moving (faster swing = faster turn), and eases back when still.
+            float dt = Time.deltaTime;
+            float drive = Mathf.InverseLerp(trailMinSpeed, trailFullSpeed, speed);
+            if (drive > 0f)
+                _trailDir = Vector3.RotateTowards(_trailDir, new Vector3(vel.x, 0f, vel.y).normalized, trailTurnRate * drive * dt, 0f);
+            else
+                _trailDir = Vector3.RotateTowards(_trailDir, Vector3.forward, trailReturnRate * dt, 0f);
+            float targetStretch = Mathf.Clamp01((speed - trailMinSpeed) / (maxSpeed - trailMinSpeed)) * 0.6f;
+            _shownStretch = Mathf.Lerp(_shownStretch, targetStretch, 1f - Mathf.Exp(-stretchFollow * dt));
+            band.ShowInHand(_hand, _shownStretch, _trailDir);
 
             if (mouse.leftButton.wasReleasedThisFrame || !mouse.leftButton.isPressed)
             {

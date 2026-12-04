@@ -1,0 +1,285 @@
+using System;
+using RubberbandRacing.Race;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace RubberbandRacing.CameraControl
+{
+    /// <summary>
+    /// The band → car dive (plan 3.6). One camera path is computed in track space: it starts at the tabletop shot of
+    /// the winning band and ends at the chase-cam pose behind the local car on the grid. The distance to the look
+    /// point shrinks exponentially, so it feels like one continuous dive. Before the swap the path is drawn in the
+    /// floor (band) world: the camera pose is mapped back to band scale, the band morphs into the track's centreline
+    /// ribbon, and grass spreads over the floor from the start point. At <see cref="swapTime"/> the floor hides and
+    /// the full-size track shows. Mapping the camera through the same scale and offset renders the same image, so the
+    /// swap can't be seen. The caller drives it with the time since the transition began (identical on every client).
+    /// </summary>
+    public class ScaleSwapTransition : MonoBehaviour
+    {
+        [Header("Timeline (s)")]
+        public float morphStart = 0.2f;
+        public float morphEnd = 2.3f;
+        public float grassStart = 0.5f;
+        public float grassEnd = 2.5f;
+        public float swapTime = 2.7f;
+        public float duration = 6.2f;
+        [Header("Look")]
+        public float endFov = 62f;
+        [Tooltip("Visual width of the band strip being morphed (m, band scale).")]
+        public float bandWidth = 0.0045f;
+        public float bandHeight = 0.0006f;
+        [Tooltip("Heights above the floor (band scale) of the grass disc and the track ribbon, so they win the depth test.")]
+        public float grassLift = 0.0003f;
+        public float ribbonLift = 0.0005f;
+
+        public bool Swapped { get; private set; }
+        public bool Done { get; private set; }
+        /// <summary>Raised once, at the swap.</summary>
+        public event Action OnSwap;
+
+        Camera _cam;
+        RaceTrack _track;
+        Func<Pose> _endPose;
+        Vector3 _l0, _o0;
+        float _fov0;
+        Color _bandColor, _roadColor;
+
+        // Morph ribbon (band space)
+        Vector3[] _from, _to, _cur;
+        Mesh _ribbon, _disc;
+        Vector3[] _verts;
+        GameObject _ribbonGo, _discGo;
+        MaterialPropertyBlock _mpb;
+        Vector3 _startBand;
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+
+        /// <summary>A camera pose (position + where it looks).</summary>
+        public struct Pose
+        {
+            public Vector3 position, look;
+        }
+
+        /// <summary>
+        /// <paramref name="bandNodes"/>: the winning band's nodes (floor space), or null to skip the morph.
+        /// <paramref name="endPose"/> is asked every frame, since the car it follows may arrive late.
+        /// </summary>
+        public void Begin(Camera cam, RaceTrack track, Vector3[] bandNodes, Color bandColor, float startDistance, bool reversed,
+            Func<Pose> endPose, Material ribbonMaterial, Material grassMaterial)
+        {
+            _cam = cam;
+            _track = track;
+            _endPose = endPose;
+            _fov0 = cam.fieldOfView;
+            _bandColor = bandColor;
+            _roadColor = ribbonMaterial && ribbonMaterial.HasProperty(BaseColorId) ? ribbonMaterial.GetColor(BaseColorId) : new Color(0.22f, 0.22f, 0.24f);
+
+            // Start of the path: the current tabletop shot, in track space.
+            Vector3 p0 = track.BandToTrack(cam.transform.position);
+            var ray = new Ray(cam.transform.position, cam.transform.forward);
+            Vector3 lookBand = Band.PlayArea.RaycastFloor(ray, out var hit) ? hit : cam.transform.position + cam.transform.forward * 0.3f;
+            _l0 = track.BandToTrack(lookBand);
+            _o0 = p0 - _l0;
+
+            track.Samples.Evaluate(startDistance, out var startPos, out _, out _);
+            _startBand = track.TrackToBand(startPos);
+            if (bandNodes != null && bandNodes.Length > 2) BuildMorph(bandNodes, startDistance, ribbonMaterial);
+            BuildDisc(grassMaterial);
+            Step(0f);
+        }
+
+        // ── Morph setup ───────────────────────────────────────────────────────────────────
+        void BuildMorph(Vector3[] nodes, float startDistance, Material material)
+        {
+            var t = _track.Samples;
+            int n = t.Count;
+            _to = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                var b = _track.TrackToBand(t.positions[i]);
+                _to[i] = new Vector3(b.x, b.y + ribbonLift, b.z);
+            }
+
+            // Band polyline arc lengths (XZ).
+            int m = nodes.Length;
+            var cum = new float[m + 1];
+            for (int i = 0; i < m; i++) cum[i + 1] = cum[i] + Flat(nodes[(i + 1) % m] - nodes[i]).magnitude;
+            float perim = Mathf.Max(cum[m], 1e-6f);
+
+            // Line the two loops up at the start point, then pick the direction that fits better.
+            float s0 = NearestArc(nodes, cum, _startBand) / perim;
+            Vector3[] best = null;
+            float bestErr = float.MaxValue;
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                var from = new Vector3[n];
+                float err = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    float v = Mathf.Repeat((i * t.spacing - startDistance) / t.length, 1f);
+                    from[i] = AtArc(nodes, cum, Mathf.Repeat(s0 + sign * v, 1f) * perim);
+                    from[i].y = bandHeight;
+                    err += (Flat(from[i] - _to[i])).sqrMagnitude;
+                }
+                if (err < bestErr) { bestErr = err; best = from; }
+            }
+            _from = best;
+            _cur = new Vector3[n];
+            _verts = new Vector3[n * 2];
+
+            _ribbon = new Mesh { name = "MorphRibbon", indexFormat = IndexFormat.UInt32 };
+            _ribbon.MarkDynamic();
+            var tris = new int[n * 6];
+            for (int i = 0; i < n; i++)
+            {
+                int a = i * 2, b = ((i + 1) % n) * 2;
+                tris[i * 6] = a; tris[i * 6 + 1] = b; tris[i * 6 + 2] = a + 1;
+                tris[i * 6 + 3] = a + 1; tris[i * 6 + 4] = b; tris[i * 6 + 5] = b + 1;
+            }
+            _ribbon.vertices = _verts;
+            var normals = new Vector3[n * 2];
+            for (int i = 0; i < normals.Length; i++) normals[i] = Vector3.up;
+            _ribbon.normals = normals;
+            _ribbon.triangles = tris;
+
+            _ribbonGo = new GameObject("MorphRibbon", typeof(MeshFilter), typeof(MeshRenderer));
+            _ribbonGo.transform.SetParent(transform, false);
+            _ribbonGo.GetComponent<MeshFilter>().sharedMesh = _ribbon;
+            var r = _ribbonGo.GetComponent<MeshRenderer>();
+            r.sharedMaterial = material;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            _mpb = new MaterialPropertyBlock();
+        }
+
+        void BuildDisc(Material material)
+        {
+            const int seg = 96;
+            var v = new Vector3[seg + 1];
+            var tris = new int[seg * 3];
+            v[0] = Vector3.zero;
+            for (int i = 0; i < seg; i++)
+            {
+                float a = -i / (float)seg * Mathf.PI * 2f;
+                v[i + 1] = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                tris[i * 3] = 0; tris[i * 3 + 1] = i + 1; tris[i * 3 + 2] = (i + 1) % seg + 1;
+            }
+            _disc = new Mesh { name = "GrassDisc", vertices = v, triangles = tris };
+            _disc.RecalculateNormals();
+            _discGo = new GameObject("GrassDisc", typeof(MeshFilter), typeof(MeshRenderer));
+            _discGo.transform.SetParent(transform, false);
+            _discGo.transform.position = new Vector3(_startBand.x, grassLift, _startBand.z);
+            _discGo.transform.localScale = Vector3.zero;
+            _discGo.GetComponent<MeshFilter>().sharedMesh = _disc;
+            var r = _discGo.GetComponent<MeshRenderer>();
+            r.sharedMaterial = material;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
+
+        static float NearestArc(Vector3[] nodes, float[] cum, Vector3 p)
+        {
+            int m = nodes.Length;
+            float best = float.MaxValue, arc = 0f;
+            for (int i = 0; i < m; i++)
+            {
+                Vector3 a = Flat(nodes[i]), ab = Flat(nodes[(i + 1) % m]) - a;
+                float f = Mathf.Clamp01(Vector3.Dot(Flat(p) - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-12f));
+                float d = (Flat(p) - (a + ab * f)).sqrMagnitude;
+                if (d < best) { best = d; arc = cum[i] + f * (cum[i + 1] - cum[i]); }
+            }
+            return arc;
+        }
+
+        static Vector3 AtArc(Vector3[] nodes, float[] cum, float arc)
+        {
+            int m = nodes.Length, i = 0;
+            while (i < m - 1 && cum[i + 1] < arc) i++;
+            float seg = Mathf.Max(cum[i + 1] - cum[i], 1e-9f);
+            return Vector3.Lerp(nodes[i], nodes[(i + 1) % m], Mathf.Clamp01((arc - cum[i]) / seg));
+        }
+
+        // ── Per frame ──────────────────────────────────────────────────────────────────────
+        /// <summary>Advances to <paramref name="time"/> seconds since the transition began.</summary>
+        public void Step(float time)
+        {
+            if (_cam == null || _track == null) return;
+            float u = Mathf.Clamp01(time / duration);
+
+            if (_ribbon != null) UpdateMorph(Smooth(Mathf.InverseLerp(morphStart, morphEnd, time)));
+            if (_discGo)
+            {
+                // Exponential growth reads as spreading out at a steady pace.
+                float g = Mathf.InverseLerp(grassStart, grassEnd, time);
+                float radius = g <= 0f ? 0f : 0.002f * Mathf.Pow(3f / 0.002f, g);
+                _discGo.transform.localScale = new Vector3(radius, 1f, radius);
+            }
+
+            if (!Swapped && time >= swapTime)
+            {
+                Swapped = true;
+                if (_ribbonGo) _ribbonGo.SetActive(false);
+                if (_discGo) _discGo.SetActive(false);
+                OnSwap?.Invoke();
+            }
+
+            // Camera path in track space.
+            var end = _endPose();
+            Vector3 o1 = end.position - end.look;
+            float a = Smooth(Mathf.InverseLerp(0.05f, 0.7f, u));
+            float b = Smooth(Mathf.InverseLerp(0.25f, 0.95f, u));
+            float c = Smooth(u);
+            Vector3 look = Vector3.Lerp(_l0, end.look, a);
+            Vector3 dir = Vector3.Slerp(_o0.normalized, o1.normalized, b);
+            float dist = Mathf.Exp(Mathf.Lerp(Mathf.Log(Mathf.Max(_o0.magnitude, 0.01f)), Mathf.Log(Mathf.Max(o1.magnitude, 0.01f)), c));
+            Vector3 pos = look + dir * dist;
+            var rot = Quaternion.LookRotation(look - pos, Vector3.up);
+            _cam.fieldOfView = Mathf.Lerp(_fov0, endFov, b);
+
+            if (Swapped)
+            {
+                _cam.transform.SetPositionAndRotation(pos, rot);
+                _cam.nearClipPlane = Mathf.Clamp(dist * 0.01f, 0.1f, 50f);
+                _cam.farClipPlane = Mathf.Max(8000f, dist * 30f);
+            }
+            else
+            {
+                float s = Mathf.Max(_track.Layout.scale, 1e-3f);
+                _cam.transform.SetPositionAndRotation(_track.TrackToBand(pos), rot);
+                _cam.nearClipPlane = Mathf.Max(dist / s * 0.02f, 1e-5f);
+                _cam.farClipPlane = Mathf.Max(dist / s * 60f, 0.5f);
+            }
+            if (time >= duration) Done = true;
+        }
+
+        void UpdateMorph(float k)
+        {
+            int n = _cur.Length;
+            for (int i = 0; i < n; i++) _cur[i] = Vector3.LerpUnclamped(_from[i], _to[i], k);
+            float s = Mathf.Max(_track.Layout.scale, 1e-3f);
+            float half = Mathf.Lerp(bandWidth, _track.Width / s, k) * 0.5f;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 d = Flat(_cur[(i + 1) % n] - _cur[(i - 1 + n) % n]);
+                Vector3 right = d.sqrMagnitude > 1e-14f ? new Vector3(d.z, 0f, -d.x).normalized : Vector3.right;
+                _verts[i * 2] = _cur[i] - right * half;
+                _verts[i * 2 + 1] = _cur[i] + right * half;
+            }
+            _ribbon.vertices = _verts;
+            _ribbon.RecalculateBounds();
+            _mpb.SetColor(BaseColorId, Color.Lerp(_bandColor, _roadColor, k));
+            _ribbonGo.GetComponent<MeshRenderer>().SetPropertyBlock(_mpb);
+        }
+
+        static float Smooth(float x)
+        {
+            x = Mathf.Clamp01(x);
+            return x * x * (3f - 2f * x);
+        }
+
+        void OnDestroy()
+        {
+            if (_ribbon) Destroy(_ribbon);
+            if (_disc) Destroy(_disc);
+        }
+    }
+}

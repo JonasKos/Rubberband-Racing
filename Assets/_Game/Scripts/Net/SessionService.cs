@@ -25,6 +25,8 @@ namespace RubberbandRacing.Net
         public NetworkObject netGamePrefab;
         [Tooltip("Prefab with NetworkObject + NetworkBand, one per player (and per host bot).")]
         public NetworkObject bandPrefab;
+        [Tooltip("Prefab with NetworkObject + NetworkCar (+ CarController), one per band in the race.")]
+        public NetworkObject carPrefab;
         public ushort directPort = 7777;
 
         public static SessionService Instance { get; private set; }
@@ -102,6 +104,7 @@ namespace RubberbandRacing.Net
             go.SetActive(true);
             if (netGamePrefab) nm.AddNetworkPrefab(netGamePrefab.gameObject);
             if (bandPrefab) nm.AddNetworkPrefab(bandPrefab.gameObject);
+            if (carPrefab) nm.AddNetworkPrefab(carPrefab.gameObject);
             nm.OnClientStopped += OnClientStopped;
             nm.OnServerStarted += OnServerStarted;
         }

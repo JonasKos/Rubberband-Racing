@@ -134,7 +134,7 @@ Assets/_Game/
 | **M2** ✅ | Track generator (offline) | Saved shapes → valid, smooth full-size tracks with bridges and separated near-misses; start-point picking + grid placement; debug gizmos; EditMode tests |
 | **M3** ✅ | Driving (offline) | Arcade F1 car with chase cam, reset and lap timer; time trial on generated tracks |
 | **M4** ✅ | Net: lobby | Sessions/Relay join code; simultaneous throws with streamed bands + tiles; vote + reroll; start pick; phase timers |
-| **M5** | Net: race + dive transition | Scale-swap dive into the start point; grid; lights; laps; positions; results; back to lobby. **First full playable loop.** |
+| **M5** ✅ | Net: race + dive transition | Scale-swap dive into the start point; grid; lights; laps; positions; results; back to lobby. **First full playable loop.** |
 | **M6** | Feel & polish | Engine/tyre audio, VFX, HUD, minimap, art pass, trackside dressing |
 | **M7** | Extras | AI bots on the racing line, ghosts, track sharing (seed + points), chaos mode, weather |
 
@@ -151,7 +151,8 @@ Assets/_Game/
 - **M2 done** (pending a hands-on playtest of the start picker in `TrackLab`). All 8 saved throws become valid tracks. 21 EditMode tests pass. See section 9.
 - **M3 done** (signed off as a proof of concept after playtesting; fine-tune the feel in M6). The autopilot laps all 8 saved tracks in 57–81 s with no resets. 28 EditMode tests pass. See section 10.
 - **M4 done** (pending a hands-on playtest with real players; start pick reworked after first feedback: click on the band, always clockwise, no track overlay). Verified with the Editor as host and a Windows build as client, both over LAN/localhost and over Relay with a join code: the client's streamed band, its candidate, votes, a client start pick and the confirmed start all reach the other side. 35 EditMode tests pass. See section 11.
-- **Next: M5 (net: race + dive transition).** Replace the Transition placeholder with the scale-swap dive into the chosen start, spawn networked cars (`Prefabs/Car.prefab` gets a `NetworkObject`) on the grid, lights, laps/positions from `LapTracker` on the host, results, back to the lobby.
+- **M5 done** (pending a hands-on playtest with real players). The first full playable loop. Verified with the Editor as host and a Windows build as client (LAN/localhost, both on autoplay, plus a bot): dive, start lights, a 1-lap race with the client's car tracked on the host, results and back to the lobby on both sides. 37 EditMode tests pass. See section 12.
+- **Next: M6 (feel & polish).** Engine/tyre audio, VFX, a real HUD/minimap/results screen (the race HUD is OnGUI), art pass, trackside dressing, a proper material morph in the dive.
 
 ## 8. M1 implementation notes & decisions
 **Scale.** Real tabletop units (metres). The band's relaxed circumference is 0.24 m with 64 nodes. The play mat is 2.4 × 3 m on a wooden floor. Throws start from a hand point above the mat's near edge. The band renders as a flat 4.5 × 0.8 mm strip. It rolls up onto its edge in tight bends: roll grows with in-plane curvature, follows the bend direction (so it passes through flat where a curve reverses), plus a little noise so it never lies perfectly flat. The rolled cross-section is lifted to rest on the floor. This is render-only; the physics is unchanged. Settings are on `BandRenderer`. The look gets a proper art pass in M6.
@@ -312,3 +313,38 @@ At release the band is a stretched (by throw speed), slightly wobbly ellipse wit
 - No host migration. No kick or ready-check.
 - Votes are cast only on the cards, not by clicking bands on the mat.
 
+
+## 12. M5 implementation notes & decisions
+**Phases.** Transition is now the dive (6.5 s); then Racing (start lights + race) → Results (15 s) → Lobby. `GamePhaseManager.PhaseStart` (server time) lets every client play the dive on the same clock. The host sets the race length in the lobby (*Laps* button: 1/2/3/5/10, default 3).
+
+**Shared track** (`Race/RaceTrack`). The winning shape is generated once per client and cached, so the host's server code and its own view share one copy. `RaceTrack.Current` is the round's track. It also maps band ↔ track space (`BandToTrack` / `TrackToBand`, uniform scale about the band centroid).
+
+**Race world** (`Track/TrackWorld`). It holds the road (with its MeshCollider), kerbs, the start line and a 120 km grass box. It is built hidden as soon as the winner is known (during the start pick), so the dive doesn't hitch. Its colliders work while it's hidden, so cars can sit on the grid before the swap. Everything stays in the Floor scene: the floor world (mat, wooden floor, bands, fingers) and the track world overlap near the origin, and only one of them renders at a time.
+
+**Dive** (`Camera/ScaleSwapTransition`, driven by `Race/RaceView`).
+- One camera path in track space, from the tabletop shot to the chase-cam pose behind the local car. The look point moves early, the view direction turns late, and the distance to the look point shrinks exponentially (log-lerp), so it reads as one continuous dive.
+- Before the swap the path is drawn in the floor world: the pose is mapped back to band scale, with clip planes scaled to match. Meanwhile the band morphs into the track centreline ribbon: shape, width (4.5 mm → track width / scale) and colour (band → asphalt). The two loops are matched by arc length from the start point, in whichever direction fits better. Grass spreads over the floor from the start point as an exponentially growing disc.
+- **Swap at 2.7 s** (camera ≈ 200 m up at track scale): the floor hides and the track world and cars show. The image is the same, except that kerbs appear. That was confirmed frame by frame.
+- At the end of the dive the chase cam (`CarCamera`) takes over, with the same pose and FOV.
+- The mat's felt texture doesn't morph; the grass disc covers it. A shader-based morph is left for M6.
+
+**Cars** (`Net/NetworkCar`, `Prefabs/NetworkCar.prefab` = Car prefab variant + `NetworkObject`).
+- The host spawns one per band on the grid in random order. Players own theirs; the host owns the bot cars. Body colour = band colour.
+- The owner simulates the car with zero input until lights out, then runs player input or `CarAutopilot` (bots, `-rbr-autoplay`, and after the finish).
+- The owner streams pose + velocity at 30 Hz (unreliable), stamped with `LocalTime`. Proxies are kinematic and Hermite-interpolated 0.12 s behind `ServerTime`, extrapolating up to 0.3 s.
+- Resets (R, or automatically when flipped/stuck/fallen) bump a counter, so proxies snap instead of sweeping across the jump.
+- Car-to-car contact: your dynamic car hits kinematic proxies (one-sided). No ghost toggle yet.
+
+**Race logic** (`Race/RaceManager` on NetGame, host).
+- Lights: the first light 1 s into Racing, then one every 0.9 s, then a random 0.4–1.8 s hold before lights out.
+- Each car has a server `LapTracker`. For host-owned cars it is the owner's tracker; for remote cars it is fed from their snapshots with the snapshot timestamps, so finish times don't depend on latency.
+- A line crossing past the lap count is a finish (race time since lights out). Ranking (`RaceStandings.Rank`, pure + tested): finishers by time, then by race distance.
+- The race ends when everyone has finished, 45 s after the winner, or at a safety cap of 240 s per lap.
+
+**HUD** (`UI/RaceHUD`, OnGUI placeholder): start lights, position, lap, race clock, standings with gaps, speed/gear, own lap times, wrong way, name tags, results table. Tab spectates the next car; Esc goes back to your own.
+
+**Known gaps / later:**
+- Players who join during a race only see the floor until the next round.
+- No host checks on owner-reported car movement yet (speed, teleports).
+- The other cars' wheels don't turn or steer on proxies.
+- Ties on progress before the start are broken by object id (the grid order isn't used).

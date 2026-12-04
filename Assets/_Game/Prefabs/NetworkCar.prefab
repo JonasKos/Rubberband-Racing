@@ -1,0 +1,115 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &2189756203099587601
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 566261322539293816, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_Name
+      value: NetworkCar
+      objectReference: {fileID: 0}
+    - target: {fileID: 8329477211528860873, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8329477211528860873, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8329477211528860873, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8329477211528860873, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 8329477211528860873, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8329477211528860873, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8329477211528860873, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8329477211528860873, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8329477211528860873, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8329477211528860873, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 566261322539293816, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1601172611194605549}
+    - targetCorrespondingSourceObject: {fileID: 566261322539293816, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6399818348179204571}
+  m_SourcePrefab: {fileID: 100100000, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+--- !u!1 &1853319233455970409 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 566261322539293816, guid: 09b1b2040c1a9cb4faed5a9a63080eaf, type: 3}
+  m_PrefabInstance: {fileID: 2189756203099587601}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &1601172611194605549
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1853319233455970409}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 675387920
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  m_InScenePlacedDisabledByDefault: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  m_InScenePlaced: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &6399818348179204571
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1853319233455970409}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e84f6a485ce87cd4ba2a43e6f824b6de, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Net.NetworkCar
+  ShowTopMostFoldoutHeaderGroup: 1
+  sendRate: 30
+  interpolationDelay: 0.12
+  maxExtrapolation: 0.3
+  flippedResetDelay: 1.5
+  stuckResetDelay: 3

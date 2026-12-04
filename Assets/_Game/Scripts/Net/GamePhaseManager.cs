@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using RubberbandRacing.Band;
+using RubberbandRacing.Race;
 using RubberbandRacing.Track;
 using Unity.Netcode;
 using UnityEngine;
@@ -13,12 +14,17 @@ namespace RubberbandRacing.Net
         ThrowTug,
         Vote,
         StartPick,
-        /// <summary>Start chosen; the dive into the race arrives in M5 (placeholder pause, then back to the lobby).</summary>
+        /// <summary>Start chosen: everyone dives from the band into the full-size track (cars on the grid).</summary>
         Transition,
+        /// <summary>Start lights, then the race.</summary>
+        Racing,
+        /// <summary>Classification, then back to the lobby.</summary>
+        Results,
     }
 
     /// <summary>
-    /// Host-authoritative round flow (plan 1 and 3.8): Lobby → ThrowTug → Vote → StartPick → Transition, with
+    /// Host-authoritative round flow (plan 1 and 3.8): Lobby → ThrowTug → Vote → StartPick → Transition → Racing →
+    /// Results → Lobby, with
     /// phase timers on the server clock. Also spawns a band per player (and host bots), collects candidate
     /// shapes, tallies the vote and relays the start pick. Clients react through <see cref="PhaseChanged"/>.
     /// </summary>
@@ -28,7 +34,9 @@ namespace RubberbandRacing.Net
         public float throwTugTime = 40f;
         public float voteTime = 20f;
         public float startPickTime = 15f;
-        public float transitionTime = 6f;
+        [Tooltip("The dive from the band into the race (all clients play it in sync).")]
+        public float transitionTime = 6.5f;
+        public float resultsTime = 15f;
         [Tooltip("Shapes still accepted this long into the vote (owners submit when the throw timer runs out).")]
         public float submitGrace = 1.5f;
         [Tooltip("A bot that wins the vote picks the longest straight after this long.")]
@@ -39,6 +47,10 @@ namespace RubberbandRacing.Net
         public readonly NetworkVariable<GamePhase> Phase = new NetworkVariable<GamePhase>(GamePhase.Lobby);
         /// <summary>Server time when the current phase ends (0 = no timer).</summary>
         public readonly NetworkVariable<double> PhaseEnd = new NetworkVariable<double>();
+        /// <summary>Server time when the current phase began.</summary>
+        public readonly NetworkVariable<double> PhaseStart = new NetworkVariable<double>();
+        /// <summary>Race length (host's lobby setting).</summary>
+        public readonly NetworkVariable<byte> Laps = new NetworkVariable<byte>(3);
         public readonly NetworkVariable<int> Round = new NetworkVariable<int>();
         public readonly NetworkVariable<bool> AllowSelfVote = new NetworkVariable<bool>(false);
         public readonly NetworkVariable<ulong> WinnerBand = new NetworkVariable<ulong>(ulong.MaxValue);
@@ -60,6 +72,7 @@ namespace RubberbandRacing.Net
         public event Action<string> Announcement;
 
         public VoteManager Votes { get; private set; }
+        public RaceManager Race { get; private set; }
         public double ServerNow => NetworkManager ? NetworkManager.ServerTime.Time : 0d;
         public float TimeLeft => PhaseEnd.Value <= 0d ? 0f : Mathf.Max(0f, (float)(PhaseEnd.Value - ServerNow));
         public ulong LastWinnerShapeBand { get; private set; } = ulong.MaxValue;
@@ -69,6 +82,7 @@ namespace RubberbandRacing.Net
         readonly Dictionary<ulong, Vector2[]> _shapes = new Dictionary<ulong, Vector2[]>();
         double _phaseStart;
         StartGrid _serverGrid;
+        RaceTrack _serverTrack;
         bool _serverReversed;
         readonly System.Random _rng = new System.Random();
 
@@ -76,6 +90,7 @@ namespace RubberbandRacing.Net
         {
             Candidates = new NetworkList<ulong>();
             Votes = GetComponent<VoteManager>();
+            Race = GetComponent<RaceManager>();
         }
 
         public override void OnNetworkSpawn()
@@ -167,6 +182,7 @@ namespace RubberbandRacing.Net
         void SetPhase(GamePhase phase, float duration)
         {
             _phaseStart = ServerNow;
+            PhaseStart.Value = _phaseStart;
             PhaseEnd.Value = duration > 0f ? ServerNow + duration : 0d;
             Phase.Value = phase;
         }
@@ -188,7 +204,17 @@ namespace RubberbandRacing.Net
         public void ServerBackToLobby()
         {
             if (!IsServer) return;
+            if (Race) Race.ServerCleanup();
             SetPhase(GamePhase.Lobby, 0f);
+        }
+
+        public static readonly byte[] LapOptions = { 1, 2, 3, 5, 10 };
+
+        public void ServerCycleLaps()
+        {
+            if (!IsServer) return;
+            int i = Array.IndexOf(LapOptions, Laps.Value);
+            Laps.Value = LapOptions[(i + 1) % LapOptions.Length];
         }
 
         public void ServerSetAllowSelfVote(bool allow)
@@ -223,6 +249,18 @@ namespace RubberbandRacing.Net
                     break;
 
                 case GamePhase.Transition:
+                    if (timeUp)
+                    {
+                        SetPhase(GamePhase.Racing, 0f);
+                        if (Race) Race.ServerBeginRace();
+                    }
+                    break;
+
+                case GamePhase.Racing:
+                    if (!Race || Race.ServerUpdateRace()) SetPhase(GamePhase.Results, resultsTime);
+                    break;
+
+                case GamePhase.Results:
                     if (timeUp) ServerBackToLobby();
                     break;
             }
@@ -272,10 +310,11 @@ namespace RubberbandRacing.Net
             if (!_shapes.TryGetValue(pick, out var shape)) { ServerStartRound(); return; }
 
             // Validate on the host before anyone commits to it.
-            var result = TrackGenerator.Generate(shape, new TrackGenSettings());
-            var grid = result.samples != null ? new StartGrid(result.samples, new TrackGenSettings()) : null;
+            var track = RaceTrack.Generate(shape);
+            var result = track.result;
+            var grid = track.grid;
             // Races always run clockwise, so the band needs a valid grid spot in that direction.
-            bool rev = grid != null && StartGrid.ClockwiseIsReversed(result.samples);
+            bool rev = track.clockwiseReversed;
             if (grid == null || grid.Fallback(rev) < 0f)
             {
                 Announce("That band can't become a track, new round!");
@@ -285,6 +324,7 @@ namespace RubberbandRacing.Net
             if (!result.report.IsValid) Debug.LogWarning($"[Game] Winning track has issues: {result.report}");
             _serverGrid = grid;
             _serverReversed = rev;
+            _serverTrack = track;
 
             var band = FindBand(pick);
             string name = band ? band.DisplayName : "?";
@@ -347,10 +387,16 @@ namespace RubberbandRacing.Net
             StartChosen.Value = true;
             Debug.Log($"[Game] Start at {distance:0} m, {(reversed ? "reversed" : "native")}");
             SetPhase(GamePhase.Transition, transitionTime);
+            if (Race) Race.ServerSpawnCars(_serverTrack, distance, reversed, Laps.Value);
         }
 
         // ── Announcements ──────────────────────────────────────────────────────────────────
         void Announce(string msg) => AnnounceRpc(msg);
+
+        public void ServerAnnounce(string msg)
+        {
+            if (IsServer) AnnounceRpc(msg);
+        }
 
         [Rpc(SendTo.Everyone)]
         void AnnounceRpc(string msg)

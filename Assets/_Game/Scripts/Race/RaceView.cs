@@ -1,0 +1,282 @@
+using RubberbandRacing.Band;
+using RubberbandRacing.CameraControl;
+using RubberbandRacing.Net;
+using RubberbandRacing.Track;
+using RubberbandRacing.Vehicle;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace RubberbandRacing.Race
+{
+    /// <summary>
+    /// Client-side presentation from the start pick to the results: builds the full-size track world (hidden) as
+    /// soon as the winning track is known, plays the dive (<see cref="ScaleSwapTransition"/>) in sync with everyone,
+    /// hides the floor at the swap, then hands the camera to the chase cam on the local car. Tab spectates other cars.
+    /// Going back to the lobby tears it all down and restores the floor.
+    /// </summary>
+    public class RaceView : MonoBehaviour
+    {
+        public FloorCameraController floorCamera;
+        public CarCamera carCamera;
+        public PhaseView phaseView;
+        [Header("Track materials")]
+        public Material roadMaterial;
+        public Material skirtMaterial, kerbRedMaterial, kerbWhiteMaterial, grassMaterial, startLineMaterial;
+
+        public static RaceView Instance { get; private set; }
+        /// <summary>The car the camera follows (own car, or a spectated one).</summary>
+        public NetworkCar Target { get; private set; }
+        public bool InRace => _world != null && _world.Visible;
+        /// <summary>The dive has finished and the chase cam is on.</summary>
+        public bool DiveDone => _diveDone;
+
+        GamePhaseManager _gm;
+        bool _attached;
+        TrackWorld _world;
+        RaceTrack _worldTrack;
+        bool _startLineSet;
+        ScaleSwapTransition _dive;
+        bool _diveDone;
+        Camera _cam;
+        // Saved floor camera state
+        float _savedFov, _savedNear, _savedFar;
+        CameraClearFlags _savedClear;
+        Color _savedBg;
+        bool _savedCam;
+
+        void Awake()
+        {
+            Instance = this;
+            _cam = floorCamera ? floorCamera.GetComponent<Camera>() : Camera.main;
+            if (carCamera) carCamera.enabled = false;
+        }
+
+        void OnEnable() => GamePhaseManager.InstanceReady += Attach;
+        void OnDisable() => GamePhaseManager.InstanceReady -= Attach;
+
+        void Attach(GamePhaseManager gm)
+        {
+            if (_gm != null) _gm.PhaseChanged -= OnPhaseChanged;
+            _gm = gm;
+            _attached = true;
+            gm.PhaseChanged += OnPhaseChanged;
+        }
+
+        void OnPhaseChanged(GamePhase from, GamePhase to)
+        {
+            if (to == GamePhase.Lobby || to == GamePhase.ThrowTug || to == GamePhase.Vote) Teardown();
+        }
+
+        void Update()
+        {
+            if (!_attached) return;
+            if (_gm == null || !_gm.IsSpawned)
+            {
+                // Left the session (or the host went away).
+                _attached = false;
+                _gm = null;
+                Teardown();
+                return;
+            }
+            var phase = _gm.Phase.Value;
+            bool racePhase = phase == GamePhase.Transition || phase == GamePhase.Racing || phase == GamePhase.Results;
+            if (phase != GamePhase.StartPick && !racePhase) return;
+
+            // Build the world as soon as this client has the winning track (before the dive, so it doesn't hitch).
+            var track = RaceTrack.Current;
+            if (track == null || !track.Valid) return;
+            if (_world == null || _worldTrack != track) BuildWorld(track);
+            if (!_startLineSet && _gm.StartChosen.Value)
+            {
+                _world.SetStartLine(track.grid, _gm.StartDistance.Value, _gm.StartReversed.Value);
+                _startLineSet = true;
+            }
+            if (!racePhase || !_startLineSet) return;
+
+            if (_dive == null && !_diveDone) BeginDive(track);
+            if (_dive != null)
+            {
+                // Same clock on every client: time since the transition began (late joiners skip ahead).
+                float t = phase == GamePhase.Transition ? (float)(_gm.ServerNow - _gm.PhaseStart.Value) : float.MaxValue;
+                _dive.Step(Mathf.Min(t, _dive.duration + 1f));
+                if (_dive.Done) EndDive();
+            }
+            else UpdateSpectate();
+        }
+
+        void BuildWorld(RaceTrack track)
+        {
+            if (_world) Destroy(_world.gameObject);
+            _world = TrackWorld.Build(track.Samples, track.Width, new TrackWorld.Materials
+            {
+                road = roadMaterial, skirt = skirtMaterial, kerbRed = kerbRedMaterial, kerbWhite = kerbWhiteMaterial,
+                grass = grassMaterial, startLine = startLineMaterial,
+            });
+            _world.SetVisible(false);
+            TrackWorld.Current = _world;
+            _worldTrack = track;
+            _startLineSet = false;
+            Debug.Log("[RaceView] Track world built");
+        }
+
+        // ── Dive ───────────────────────────────────────────────────────────────────────────
+        void BeginDive(RaceTrack track)
+        {
+            SaveCamera();
+            if (floorCamera) floorCamera.enabled = false;
+            var winner = GamePhaseManager.FindBand(_gm.WinnerBand.Value);
+            Vector3[] nodes = winner && winner.Band ? (Vector3[])winner.Band.Sim.Positions.Clone() : null;
+            if (winner && winner.Band) winner.Band.GetComponent<MeshRenderer>().enabled = false;
+            if (phaseView) phaseView.SetOverlayVisible(false);
+
+            var go = new GameObject("Dive");
+            _dive = go.AddComponent<ScaleSwapTransition>();
+            _dive.OnSwap += Swap;
+            if (carCamera) _dive.endFov = carCamera.baseFov;
+            _dive.Begin(_cam, track, nodes, winner ? winner.Color : Color.white, _gm.StartDistance.Value, _gm.StartReversed.Value,
+                () => ChasePose(track), roadMaterial, grassMaterial);
+        }
+
+        /// <summary>Where the chase cam will sit behind the local car (or pole if this client has no car).</summary>
+        ScaleSwapTransition.Pose ChasePose(RaceTrack track)
+        {
+            Vector3 pos;
+            Quaternion rot;
+            var car = PickTarget();
+            if (car && car.Ready)
+            {
+                pos = car.transform.position;
+                rot = car.transform.rotation;
+            }
+            else
+            {
+                var slot = track.grid.Slots(_gm.StartDistance.Value, _gm.StartReversed.Value, 1)[0];
+                pos = slot.position;
+                rot = slot.rotation;
+            }
+            Vector3 flat = Vector3.ProjectOnPlane(rot * Vector3.forward, Vector3.up);
+            var yaw = Quaternion.LookRotation(flat.sqrMagnitude > 1e-4f ? flat : Vector3.forward, Vector3.up);
+            float dist = carCamera ? carCamera.distance : 7.5f, height = carCamera ? carCamera.height : 2.4f;
+            float ahead = carCamera ? carCamera.lookAhead : 6f, lookH = carCamera ? carCamera.lookHeight : 1f;
+            return new ScaleSwapTransition.Pose
+            {
+                position = pos + yaw * new Vector3(0f, height, -dist),
+                look = pos + yaw * new Vector3(0f, lookH, ahead),
+            };
+        }
+
+        void Swap()
+        {
+            SetFloorVisible(false);
+            if (_world) _world.SetVisible(true);
+            foreach (var c in NetworkCar.All) c.SetVisible(true);
+            if (_cam && carCamera)
+            {
+                _cam.clearFlags = CameraClearFlags.SolidColor;
+                _cam.backgroundColor = carCamera.skyColor;
+            }
+        }
+
+        void EndDive()
+        {
+            if (_dive && !_dive.Swapped) Swap();
+            if (_dive) Destroy(_dive.gameObject);
+            _dive = null;
+            _diveDone = true;
+            Follow(PickTarget());
+        }
+
+        // ── Chase cam / spectating ─────────────────────────────────────────────────────────
+        NetworkCar PickTarget()
+        {
+            NetworkCar pole = null;
+            foreach (var c in NetworkCar.All)
+            {
+                if (c.IsLocalPlayerCar) return c;
+                if (pole == null || c.Slot.Value < pole.Slot.Value) pole = c;
+            }
+            return pole;
+        }
+
+        void Follow(NetworkCar car)
+        {
+            Target = car;
+            if (!carCamera) return;
+            carCamera.target = car ? car.Car : null;
+            if (car && !carCamera.enabled) carCamera.enabled = true;
+            carCamera.Snap();
+        }
+
+        void UpdateSpectate()
+        {
+            if (!_diveDone) return;
+            if (Target == null || !Target.IsSpawned) Follow(PickTarget());
+            var kb = Keyboard.current;
+            if (kb == null || NetworkCar.All.Count == 0) return;
+            if (kb.tabKey.wasPressedThisFrame)
+            {
+                int i = NetworkCar.All.IndexOf(Target);
+                Follow(NetworkCar.All[(i + 1) % NetworkCar.All.Count]);
+            }
+            if (kb.escapeKey.wasPressedThisFrame) Follow(PickTarget());
+        }
+
+        // ── Floor ──────────────────────────────────────────────────────────────────────────
+        static void SetFloorVisible(bool visible)
+        {
+            if (PlayArea.Instance)
+                foreach (var r in PlayArea.Instance.GetComponentsInChildren<Renderer>(true)) r.enabled = visible;
+            if (BandToyManager.Instance)
+                foreach (var r in BandToyManager.Instance.GetComponentsInChildren<Renderer>(true)) r.enabled = visible;
+        }
+
+        void SaveCamera()
+        {
+            if (_savedCam || !_cam) return;
+            _savedCam = true;
+            _savedFov = _cam.fieldOfView;
+            _savedNear = _cam.nearClipPlane;
+            _savedFar = _cam.farClipPlane;
+            _savedClear = _cam.clearFlags;
+            _savedBg = _cam.backgroundColor;
+        }
+
+        void RestoreCamera()
+        {
+            if (carCamera) { carCamera.target = null; carCamera.enabled = false; }
+            if (_savedCam && _cam)
+            {
+                _cam.fieldOfView = _savedFov;
+                _cam.nearClipPlane = _savedNear;
+                _cam.farClipPlane = _savedFar;
+                _cam.clearFlags = _savedClear;
+                _cam.backgroundColor = _savedBg;
+            }
+            _savedCam = false;
+            if (floorCamera) floorCamera.enabled = true;
+        }
+
+        void Teardown()
+        {
+            bool active = _world != null || _dive != null || _diveDone;
+            if (_dive) Destroy(_dive.gameObject);
+            _dive = null;
+            _diveDone = false;
+            if (_world) Destroy(_world.gameObject);
+            _world = null;
+            _worldTrack = null;
+            _startLineSet = false;
+            TrackWorld.Current = null;
+            RaceTrack.Current = null;
+            Target = null;
+            if (!active) return;
+            RestoreCamera();
+            SetFloorVisible(true);
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+    }
+}

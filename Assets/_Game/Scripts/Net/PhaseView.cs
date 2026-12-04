@@ -1,5 +1,6 @@
 using RubberbandRacing.Band;
 using RubberbandRacing.CameraControl;
+using RubberbandRacing.Race;
 using RubberbandRacing.Track;
 using RubberbandRacing.UI;
 using UnityEngine;
@@ -72,14 +73,13 @@ namespace RubberbandRacing.Net
                 mgr.BotsEnabled = phase == GamePhase.ThrowTug;
                 if (phase == GamePhase.ThrowTug || phase == GamePhase.Lobby) mgr.SetViewedBand(mgr.LocalBand);
             }
-            BandToyUI.HudHidden = phase == GamePhase.Vote || phase == GamePhase.StartPick || phase == GamePhase.Transition;
+            BandToyUI.HudHidden = phase != GamePhase.Lobby && phase != GamePhase.ThrowTug;
 
             bool picking = phase == GamePhase.StartPick || phase == GamePhase.Transition;
-            if (!picking)
-            {
-                ClearOverlay();
-                SetAllBandsVisible(true);
-            }
+            bool onFloor = phase == GamePhase.Lobby || phase == GamePhase.ThrowTug || phase == GamePhase.Vote;
+            if (!picking) ClearOverlay();
+            // During the race RaceView owns what the floor shows.
+            if (onFloor) SetAllBandsVisible(true);
             if (floorCamera)
             {
                 if (phase == GamePhase.Vote && PlayArea.Instance)
@@ -87,7 +87,7 @@ namespace RubberbandRacing.Net
                     var r = PlayArea.Instance.MatRect;
                     floorCamera.FrameOverride = new Bounds(new Vector3(r.center.x, 0f, r.center.y), new Vector3(r.width, 0f, r.height) * 0.75f);
                 }
-                else if (!picking) floorCamera.FrameOverride = null;
+                else if (onFloor) floorCamera.FrameOverride = null;
             }
             if (phase == GamePhase.StartPick) TryBuildOverlay();
         }
@@ -105,12 +105,13 @@ namespace RubberbandRacing.Net
         void BuildOverlay(Vector2[] shape)
         {
             ClearOverlay();
-            var settings = new TrackGenSettings();
-            var result = TrackGenerator.Generate(shape, settings);
-            if (result.samples == null) return;
-            var grid = new StartGrid(result.samples, settings);
-            var layout = result.layout;
-            Debug.Log($"[PhaseView] Winner track built: {result.report}");
+            // Every client builds the same track (deterministic); it becomes the race track after the pick.
+            var track = RaceTrack.Generate(shape);
+            if (!track.Valid) return;
+            RaceTrack.Current = track;
+            var grid = track.grid;
+            var layout = track.Layout;
+            Debug.Log($"[PhaseView] Winner track built: {track.result.report}");
 
             var winner = GamePhaseManager.FindBand(_gm.WinnerBand.Value);
             if (winner == null || winner.Band == null) return;
@@ -118,7 +119,7 @@ namespace RubberbandRacing.Net
             _overlay = new GameObject("StartPick");
             _picker = _overlay.AddComponent<BandStartPick>();
             _picker.material = ghostMaterial;
-            _picker.Setup(winner.Band, layout, grid, StartGrid.ClockwiseIsReversed(result.samples));
+            _picker.Setup(winner.Band, layout, grid, track.clockwiseReversed);
             _isPicker = winner.IsLocalPlayerBand;
             if (_isPicker)
             {
@@ -182,6 +183,12 @@ namespace RubberbandRacing.Net
                     _gm.SendPickCursor(_picker.HoverDistance, _picker.HoverExact);
                 }
             }
+        }
+
+        /// <summary>Hides the start marker (the dive takes over from it).</summary>
+        public void SetOverlayVisible(bool visible)
+        {
+            if (_overlay) _overlay.SetActive(visible);
         }
 
         void ClearOverlay()

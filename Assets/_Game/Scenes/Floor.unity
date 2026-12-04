@@ -132,6 +132,7 @@ GameObject:
   - component: {fileID: 100658807}
   - component: {fileID: 100658806}
   - component: {fileID: 100658805}
+  - component: {fileID: 100658809}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -275,6 +276,29 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &100658809
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 100658803}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ca2f8c7f19119b041bd769fbdb0f646d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Vehicle.CarCamera
+  target: {fileID: 0}
+  distance: 7.5
+  height: 2.4
+  lookAhead: 6
+  lookHeight: 1
+  yawLag: 0.15
+  heightLag: 0.25
+  baseFov: 62
+  fastFov: 76
+  fastSpeed: 90
+  skyColor: {r: 0.56, g: 0.71, b: 0.88, a: 1}
 --- !u!1 &245318432
 GameObject:
   m_ObjectHideFlags: 0
@@ -425,6 +449,8 @@ GameObject:
   - component: {fileID: 806597836}
   - component: {fileID: 806597835}
   - component: {fileID: 806597834}
+  - component: {fileID: 806597838}
+  - component: {fileID: 806597837}
   m_Layer: 0
   m_Name: Net
   m_TagString: Untagged
@@ -446,12 +472,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Net.PhaseView
   floorCamera: {fileID: 100658805}
   ghostMaterial: {fileID: 2100000, guid: b2ce9dff12171aa4fa9eb10a72718073, type: 2}
-  roadMaterial: {fileID: 2100000, guid: 5fb234b784f4728418c9e8460409a17f, type: 2}
-  skirtMaterial: {fileID: 2100000, guid: ce29b2f7e7b1d664bbb505bce034982b, type: 2}
-  kerbRedMaterial: {fileID: 2100000, guid: 135bc8ac9e056d64d9fb27ca8d706be0, type: 2}
-  kerbWhiteMaterial: {fileID: 2100000, guid: 5bef79b84424ee34ca73bae6b183bc6f, type: 2}
-  overlayHeight: 0.004
-  markerScale: 4
+  pickFraming: 0.7
   cursorRate: 20
 --- !u!114 &806597835
 MonoBehaviour:
@@ -467,6 +488,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Net.SessionService
   netGamePrefab: {fileID: 6312703662322493758, guid: 374d5887fd974584e836db442714fbb8, type: 3}
   bandPrefab: {fileID: 1367538922638537659, guid: 255bb6354fe9dec4f8bf7093fae736a7, type: 3}
+  carPrefab: {fileID: 1601172611194605549, guid: 86b4a1a9550a548449eaac2c2f14adfd, type: 3}
   directPort: 7777
 --- !u!4 &806597836
 Transform:
@@ -483,6 +505,39 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &806597837
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 806597833}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 11540a4cb8fe42e42b51413be9de4157, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.UI.RaceHUD
+--- !u!114 &806597838
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 806597833}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f4ba89d64f6def54e9e4e4ef547f75af, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Race.RaceView
+  floorCamera: {fileID: 100658805}
+  carCamera: {fileID: 100658809}
+  phaseView: {fileID: 806597834}
+  roadMaterial: {fileID: 2100000, guid: 5fb234b784f4728418c9e8460409a17f, type: 2}
+  skirtMaterial: {fileID: 2100000, guid: ce29b2f7e7b1d664bbb505bce034982b, type: 2}
+  kerbRedMaterial: {fileID: 2100000, guid: 135bc8ac9e056d64d9fb27ca8d706be0, type: 2}
+  kerbWhiteMaterial: {fileID: 2100000, guid: 5bef79b84424ee34ca73bae6b183bc6f, type: 2}
+  grassMaterial: {fileID: 2100000, guid: 69426428fa851e1438ac808bf348adf3, type: 2}
+  startLineMaterial: {fileID: 2100000, guid: 5bef79b84424ee34ca73bae6b183bc6f, type: 2}
 --- !u!1 &1240781825
 GameObject:
   m_ObjectHideFlags: 0
