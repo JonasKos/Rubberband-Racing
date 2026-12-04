@@ -13,8 +13,11 @@ namespace RubberbandRacing.Track
     {
         public const float RoadLift = 0.02f;
 
-        /// <summary>Road surface as submesh 0, bridge skirts as submesh 1.</summary>
-        public static Mesh BuildRoad(TrackSamples t, float width)
+        /// <summary>
+        /// Road surface as submesh 0, skirts as submesh 1: walls from the road edge down to the ground wherever the
+        /// road is raised above it (bridge decks, embankment edges). Without a ground, down to y = -0.5.
+        /// </summary>
+        public static Mesh BuildRoad(TrackSamples t, float width, GroundSurface ground = null)
         {
             int n = t.Count;
             var verts = new List<Vector3>(n * 2 + 8);
@@ -41,22 +44,31 @@ namespace RubberbandRacing.Track
                 road.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
             }
 
-            // Skirts: vertical walls from each road edge down to the ground where the road is raised,
+            // Skirts: vertical walls from each road edge down to the ground where the road is above it,
             // except right above another (lower) section, so the road underneath stays open.
             var overRoad = OverLowerRoad(t, width);
+            var edgeGround = new float[2 * n];
+            for (int i = 0; i < n; i++)
+                for (int side = 0; side < 2; side++)
+                {
+                    Vector3 e = t.positions[i] + t.rights[i] * half * (side == 0 ? -1f : 1f);
+                    edgeGround[i * 2 + side] = ground != null ? ground.HeightAt(e.x, e.z) - 0.1f : -0.5f;
+                }
             for (int i = 0; i < n; i++)
             {
-                int j = i + 1, kI = i % n, kJ = j % n;
-                if (t.positions[kI].y < 0.3f && t.positions[kJ].y < 0.3f) continue;
+                int kI = i, kJ = (i + 1) % n;
                 if (overRoad[kI] || overRoad[kJ]) continue;
                 for (int side = -1; side <= 1; side += 2)
                 {
+                    int sIdx = side < 0 ? 0 : 1;
                     Vector3 eI = t.positions[kI] + t.rights[kI] * half * side;
                     Vector3 eJ = t.positions[kJ] + t.rights[kJ] * half * side;
+                    float gI = edgeGround[kI * 2 + sIdx], gJ = edgeGround[kJ * 2 + sIdx];
+                    if (eI.y - gI < 0.4f && eJ.y - gJ < 0.4f) continue;
                     Vector3 nrm = t.rights[kI] * side;
                     int baseIndex = verts.Count;
                     verts.Add(eI); verts.Add(eJ);
-                    verts.Add(new Vector3(eI.x, -0.5f, eI.z)); verts.Add(new Vector3(eJ.x, -0.5f, eJ.z));
+                    verts.Add(new Vector3(eI.x, Mathf.Min(gI, eI.y), eI.z)); verts.Add(new Vector3(eJ.x, Mathf.Min(gJ, eJ.y), eJ.z));
                     for (int q = 0; q < 4; q++) { normals.Add(nrm); uvs.Add(Vector2.zero); }
                     if (side < 0) skirts.AddRange(new[] { baseIndex, baseIndex + 2, baseIndex + 1, baseIndex + 1, baseIndex + 2, baseIndex + 3 });
                     else skirts.AddRange(new[] { baseIndex, baseIndex + 1, baseIndex + 2, baseIndex + 1, baseIndex + 3, baseIndex + 2 });
@@ -95,7 +107,6 @@ namespace RubberbandRacing.Track
             for (int i = 0; i < n; i++)
             {
                 Vector3 p = t.positions[i];
-                if (p.y < 3f) continue;
                 for (int j = 0; j < n; j++)
                 {
                     Vector3 q = t.positions[j];

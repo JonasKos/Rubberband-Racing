@@ -99,6 +99,7 @@ namespace RubberbandRacing.Race
                 // Same clock on every client: time since the transition began (late joiners skip ahead).
                 float t = phase == GamePhase.Transition ? (float)(_gm.ServerNow - _gm.PhaseStart.Value) : float.MaxValue;
                 _dive.Step(Mathf.Min(t, _dive.duration + 1f));
+                if (_world) _world.SetSwell(_dive.Swell, _dive.SwellPivot);
                 if (_dive.Done) EndDive();
             }
             else UpdateSpectate();
@@ -107,7 +108,7 @@ namespace RubberbandRacing.Race
         void BuildWorld(RaceTrack track)
         {
             if (_world) Destroy(_world.gameObject);
-            _world = TrackWorld.Build(track.Samples, track.Width, new TrackWorld.Materials
+            _world = TrackWorld.Build(track.Samples, track.Width, track.Layout.field, new TrackWorld.Materials
             {
                 road = roadMaterial, skirt = skirtMaterial, kerbRed = kerbRedMaterial, kerbWhite = kerbWhiteMaterial,
                 grass = grassMaterial, startLine = startLineMaterial,
@@ -133,6 +134,7 @@ namespace RubberbandRacing.Race
             _dive = go.AddComponent<ScaleSwapTransition>();
             _dive.OnSwap += Swap;
             if (carCamera) _dive.endFov = carCamera.baseFov;
+            if (_world && _world.Ground != null) { var g = _world.Ground; _dive.SetGround(g.HeightAt); }
             _dive.Begin(_cam, track, nodes, winner ? winner.Color : Color.white, _gm.StartDistance.Value, _gm.StartReversed.Value,
                 () => ChasePose(track), roadMaterial, grassMaterial);
         }
@@ -180,6 +182,7 @@ namespace RubberbandRacing.Race
         void EndDive()
         {
             if (_dive && !_dive.Swapped) Swap();
+            if (_world) _world.SetSwell(1f, 0f);
             if (_dive) Destroy(_dive.gameObject);
             _dive = null;
             _diveDone = true;

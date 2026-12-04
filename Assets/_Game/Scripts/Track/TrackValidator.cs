@@ -15,6 +15,7 @@ namespace RubberbandRacing.Track
         LowBridge,
         TooSteep,
         NoStartStraight,
+        CrestTooSharp,
     }
 
     public struct TrackIssue
@@ -41,6 +42,18 @@ namespace RubberbandRacing.Track
         public float minBridgeClearance = float.PositiveInfinity;
         public float maxGrade;
         public float longestStraight;
+        /// <summary>Height range of the road (m) and the relief the field was fitted to.</summary>
+        public float relief, reliefTarget;
+        /// <summary>Hardest crest as vertical acceleration at the estimated speed (g); 0 if none.</summary>
+        public float worstCrestG;
+        /// <summary>Tightest dip radius (m).</summary>
+        public float minSagRadius = float.PositiveInfinity;
+        /// <summary>0 = full relief, 1–2 reduced, 3 bridges only, -1 = flat fallback, -2 = hills off.</summary>
+        public int elevationAttempt;
+        /// <summary>A straight was held flat so the grid has somewhere to go.</summary>
+        public bool flattenedForGrid;
+        /// <summary>Valid start stretches in the race direction.</summary>
+        public int startStretches;
 
         public bool IsValid => issues.Count == 0;
 
@@ -59,6 +72,8 @@ namespace RubberbandRacing.Track
             sb.Append($" | {length:0} m, scale {scale:0}x, min R {minRadius:0.0} m, min sep {(float.IsInfinity(minSeparation) ? "-" : minSeparation.ToString("0.0"))} m");
             sb.Append($", bridges {bridges}, untangled {untangled} (band had {bandCrossings} crossings)");
             sb.Append($", longest straight {longestStraight:0} m, max grade {maxGrade * 100f:0.0}%");
+            sb.Append($"\n  relief {relief:0.0} m (field {reliefTarget:0} m, attempt {elevationAttempt}), crest {worstCrestG:0.00} g, min dip R {(float.IsInfinity(minSagRadius) ? "-" : minSagRadius.ToString("0"))} m, {startStretches} start stretches");
+            if (flattenedForGrid) sb.Append(", flattened for grid");
             if (straightened) sb.Append(", straightened for grid");
             if (relaxNotConverged) sb.Append(", relax not converged");
             foreach (var i in issues) sb.Append("\n  - ").Append(i);
@@ -69,7 +84,10 @@ namespace RubberbandRacing.Track
     /// <summary>Checks the sampled track that will actually be driven. Pure.</summary>
     public static class TrackValidator
     {
-        public static void Validate(TrackSamples t, TrackGenSettings s, TrackReport r)
+        /// <summary>Crests above this (vertical g at the estimated speed) are reported; the shaping aims for ~0.65 g.</summary>
+        public const float CrestLimitG = 0.85f;
+
+        public static void Validate(TrackSamples t, TrackGenSettings s, TrackReport r, bool raceReversed = false)
         {
             int n = t.Count;
             r.length = t.length;
@@ -95,6 +113,27 @@ namespace RubberbandRacing.Track
             }
             if (r.maxGrade > 0.12f)
                 r.Add(TrackIssueKind.TooSteep, $"Max grade {r.maxGrade * 100f:0}%.", Vector3.zero);
+
+            // Crests and dips: vertical curvature over ±10 m against the estimated speed there.
+            float minH = float.MaxValue, maxH = float.MinValue;
+            foreach (var p in t.positions) { minH = Mathf.Min(minH, p.y); maxH = Mathf.Max(maxH, p.y); }
+            r.relief = maxH - minH;
+            var flat = new List<Vector2>(n);
+            foreach (var p in t.positions) flat.Add(new Vector2(p.x, p.z));
+            var speed = SpeedProfile.Estimate(flat, raceReversed, s);
+            int vk = Mathf.Max(1, Mathf.RoundToInt(10f / t.spacing));
+            float step = vk * t.spacing;
+            for (int i = 0; i < n; i++)
+            {
+                float d2 = (t.positions[(i - vk + n) % n].y - 2f * t.positions[i].y + t.positions[(i + vk) % n].y) / (step * step);
+                if (d2 < 0f)
+                {
+                    float gs = -d2 * speed[i] * speed[i] / 9.81f;
+                    r.worstCrestG = Mathf.Max(r.worstCrestG, gs);
+                    if (gs > CrestLimitG) r.Add(TrackIssueKind.CrestTooSharp, $"Crest pulls {gs:0.00} g at {speed[i] * 3.6f:0} km/h.", t.positions[i], 80f);
+                }
+                else if (d2 > 1e-6f) r.minSagRadius = Mathf.Min(r.minSagRadius, 1f / d2);
+            }
 
             // Near misses, overlaps and bridge clearance between non-adjacent sections.
             int neighbourGap = Mathf.CeilToInt(s.NeighbourhoodArc / t.spacing);
@@ -131,6 +170,7 @@ namespace RubberbandRacing.Track
 
             // A start grid has to fit somewhere.
             r.longestStraight = StartGrid.LongestStraight(t, s);
+            r.startStretches = new StartGrid(t, s).Runs(raceReversed).Count;
             if (StartGrid.FallbackStart(t, s, false) < 0f && StartGrid.FallbackStart(t, s, true) < 0f)
                 r.Add(TrackIssueKind.NoStartStraight, $"No {s.gridLength:0} m straight for the grid (longest {r.longestStraight:0} m).", Vector3.zero);
         }

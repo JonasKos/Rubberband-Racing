@@ -13,6 +13,7 @@ namespace RubberbandRacing.Track
     /// Keys: ←/→ (or P/N) previous/next shape, G regenerate (after inspector tweaks), B band overlay,
     /// C pick the start again, F fallback start, V top/3D view, Q/E rotate 3D view. Wheel zoom, MMB drag pan.
     /// Enter drives the track (M3 time trial) from the picked start, or the longest straight; Esc comes back.
+    /// M6c: builds the hilly ground, draws the height profile (H toggles it) and colours the centreline gizmo by grade.
     /// </summary>
     public class TrackLab : MonoBehaviour
     {
@@ -23,6 +24,9 @@ namespace RubberbandRacing.Track
         public Material roadMaterial, skirtMaterial, kerbRedMaterial, kerbWhiteMaterial, overlayMaterial;
         public Color bandOverlayColor = new Color(1f, 0.25f, 0.6f);
         public Color centrelineColor = new Color(1f, 1f, 1f, 0.6f);
+        [Tooltip("The scene's flat ground; hidden, and its material reused for the generated hills.")]
+        public Renderer flatGround;
+        public Material grassMaterial;
 
         string[] _files = new string[0];
         int _index;
@@ -31,7 +35,9 @@ namespace RubberbandRacing.Track
         GameObject _trackRoot;
         MeshCollider _roadCollider;
         LineRenderer _bandLine;
-        bool _showBand = true, _perspective;
+        bool _showBand = true, _perspective, _showProfile = true;
+        Texture2D _profile;
+        string _profileText;
         float _genMs;
 
         Vector3 _center;
@@ -40,6 +46,9 @@ namespace RubberbandRacing.Track
         void Start()
         {
             if (!cam) cam = Camera.main;
+            if (!flatGround) { var g = GameObject.Find("Ground"); if (g) flatGround = g.GetComponent<Renderer>(); }
+            if (!grassMaterial && flatGround) grassMaterial = flatGround.sharedMaterial;
+            if (flatGround) flatGround.gameObject.SetActive(false);
             string folder = BandShape.DefaultFolder;
             if (Directory.Exists(folder))
             {
@@ -76,8 +85,13 @@ namespace RubberbandRacing.Track
 
             var road = new GameObject("Road", typeof(MeshFilter), typeof(MeshRenderer));
             road.transform.SetParent(_trackRoot.transform, false);
-            road.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildRoad(_result.samples, settings.trackWidth);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var ground = new GroundSurface(_result.samples, settings.trackWidth, _result.layout.field);
+            road.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildRoad(_result.samples, settings.trackWidth, ground);
             road.GetComponent<MeshRenderer>().sharedMaterials = new[] { roadMaterial, skirtMaterial ? skirtMaterial : roadMaterial };
+            GroundBuilder.Build(_trackRoot.transform, ground, grassMaterial, out _);
+            Debug.Log($"[TrackLab] Road + ground built in {sw.ElapsedMilliseconds} ms");
+            BuildProfile();
             _roadCollider = road.AddComponent<MeshCollider>();
             _roadCollider.sharedMesh = TrackMeshBuilder.BuildRoadCollider(_result.samples, settings.trackWidth);
 
@@ -106,6 +120,48 @@ namespace RubberbandRacing.Track
                     m.SetPosition(i, issue.position + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 30f + Vector3.up * 1f);
                 }
             }
+        }
+
+        /// <summary>Height along the lap (from the start of the samples), coloured by grade; crest/dip issues in red.</summary>
+        void BuildProfile()
+        {
+            var t = _result.samples;
+            const int W = 1024, H = 160;
+            if (!_profile) _profile = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) px[i] = new Color32(16, 18, 24, 220);
+            float lo = float.MaxValue, hi = float.MinValue;
+            foreach (var p in t.positions) { lo = Mathf.Min(lo, p.y); hi = Mathf.Max(hi, p.y); }
+            float range = Mathf.Max(hi - lo, 10f);
+            // Grid lines every 10 m.
+            for (float y = Mathf.Ceil(lo / 10f) * 10f; y <= hi; y += 10f)
+            {
+                int row = Mathf.RoundToInt((y - lo) / range * (H - 12)) + 6;
+                for (int x = 0; x < W; x++) px[row * W + x] = new Color32(50, 54, 66, 255);
+            }
+            int n = t.Count;
+            for (int x = 0; x < W; x++)
+            {
+                int i = x * n / W, j = (i + 2) % n;
+                float grade = (t.positions[j].y - t.positions[i].y) / (2f * t.spacing);
+                var col = Color.Lerp(new Color(0.4f, 0.9f, 0.5f), new Color(1f, 0.85f, 0.2f), Mathf.Abs(grade) / 0.08f);
+                if (Mathf.Abs(grade) > 0.1f) col = new Color(1f, 0.3f, 0.2f);
+                int row = Mathf.RoundToInt((t.positions[i].y - lo) / range * (H - 12)) + 6;
+                for (int y = 6; y <= row; y++) px[y * W + x] = Color32.Lerp(new Color32(30, 34, 44, 255), col, y == row || y == row - 1 ? 1f : 0.25f);
+            }
+            foreach (var issue in _result.report.issues)
+            {
+                if (issue.kind != TrackIssueKind.CrestTooSharp) continue;
+                int i = 0;
+                float best = float.MaxValue;
+                for (int k = 0; k < n; k++) { float d = (t.positions[k] - issue.position).sqrMagnitude; if (d < best) { best = d; i = k; } }
+                int x = i * W / n;
+                for (int y = 0; y < H; y++) for (int dx = -1; dx <= 1; dx++) if (x + dx >= 0 && x + dx < W) px[y * W + x + dx] = new Color32(255, 40, 40, 255);
+            }
+            _profile.SetPixels32(px);
+            _profile.Apply();
+            var r = _result.report;
+            _profileText = $"Height profile: {lo:0}…{hi:0} m (relief {r.relief:0.0} m), max grade {r.maxGrade * 100f:0.0}%, hardest crest {r.worstCrestG:0.00} g, tightest dip R {(float.IsInfinity(r.minSagRadius) ? "-" : r.minSagRadius.ToString("0"))} m   [H hides]";
         }
 
         LineRenderer MakeLine(string name, Color color, float width)
@@ -175,6 +231,7 @@ namespace RubberbandRacing.Track
                 if (kb.cKey.wasPressedThisFrame && picker && _grid != null) picker.Begin(_grid, cam, settings.trackWidth);
                 if (kb.fKey.wasPressedThisFrame && picker) picker.ConfirmFallback();
                 if (kb.vKey.wasPressedThisFrame) _perspective = !_perspective;
+                if (kb.hKey.wasPressedThisFrame) _showProfile = !_showProfile;
                 if (kb.qKey.isPressed) _yaw += 60f * Time.deltaTime;
                 if (kb.eKey.isPressed) _yaw -= 60f * Time.deltaTime;
             }
@@ -230,15 +287,27 @@ namespace RubberbandRacing.Track
                     : "\nPick start: hover the track, sweep along it to set direction, right-click flips, click confirms (F = longest straight)";
             text += "\n<b>Enter: drive (time trial)</b>, WASD/arrows or gamepad";
             text += "\n←/→ shape · G regenerate · B band overlay · V top/3D · Q/E rotate · wheel zoom · MMB pan";
-            GUI.Box(new Rect(10, 10, 560, 220), text, style);
+            GUI.Box(new Rect(10, 10, 560, 240), text, style);
+            if (_showProfile && _profile)
+            {
+                var rect = new Rect(10, Screen.height - 200, Mathf.Min(Screen.width - 20, 1024), 160);
+                GUI.DrawTexture(rect, _profile, ScaleMode.StretchToFill);
+                GUI.Label(new Rect(rect.x + 6, rect.y - 22, rect.width, 22), _profileText, style);
+            }
         }
 
         void OnDrawGizmos()
         {
             if (_result?.samples == null) return;
             var t = _result.samples;
-            Gizmos.color = centrelineColor;
-            for (int i = 0; i < t.Count; i++) Gizmos.DrawLine(t.positions[i], t.positions[(i + 1) % t.Count]);
+            // Centreline coloured by grade: green flat → yellow 8 % → red over 10 %.
+            for (int i = 0; i < t.Count; i++)
+            {
+                Vector3 a = t.positions[i], b = t.positions[(i + 1) % t.Count];
+                float grade = Mathf.Abs(b.y - a.y) / Mathf.Max(t.spacing, 0.01f);
+                Gizmos.color = grade > 0.1f ? Color.red : Color.Lerp(Color.green, Color.yellow, grade / 0.08f);
+                Gizmos.DrawLine(a + Vector3.up, b + Vector3.up);
+            }
             Gizmos.color = Color.cyan;
             foreach (var p in _result.layout.controlPoints) Gizmos.DrawWireSphere(p, 3f);
         }

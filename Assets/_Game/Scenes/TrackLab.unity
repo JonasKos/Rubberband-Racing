@@ -177,7 +177,7 @@ MonoBehaviour:
     separationMargin: 10
     minCornerRadius: 18
     workSpacing: 8
-    knotSpacing: 20
+    knotSpacing: 10
     initialSmoothPasses: 12
     relaxIterations: 80
     bridgeMinAngle: 35
@@ -188,6 +188,21 @@ MonoBehaviour:
     gridAheadLength: 40
     gridMaxHeadingChange: 12
     gridMaxHeightChange: 1.5
+    hills: 1
+    reliefMin: 16
+    reliefMax: 50
+    elevationSmoothing: 40
+    maxGradeTarget: 0.09
+    crestMaxG: 0.65
+    minSagRadius: 250
+    embankmentSlope: 0.5
+    speedGrip: 1.36
+    speedDownforcePerMass: 0.0029
+    speedMax: 92
+    speedBrake: 22
+    speedMaxAccel: 17.5
+    speedPowerPerMass: 937
+    speedDragPerMass: 0.00125
   cam: {fileID: 469730534}
   picker: {fileID: 393899037}
   timeTrial: {fileID: 393899040}
@@ -198,6 +213,8 @@ MonoBehaviour:
   overlayMaterial: {fileID: 2100000, guid: 87f44e503b097ae4e902e47126821b6c, type: 2}
   bandOverlayColor: {r: 1, g: 0.25, b: 0.6, a: 1}
   centrelineColor: {r: 1, g: 1, b: 1, a: 0.6}
+  flatGround: {fileID: 0}
+  grassMaterial: {fileID: 0}
 --- !u!4 &393899039
 Transform:
   m_ObjectHideFlags: 0
@@ -343,9 +360,12 @@ MonoBehaviour:
   lookHeight: 1
   yawLag: 0.15
   heightLag: 0.25
+  pitchLag: 0.25
+  pitchFollow: 0.8
   baseFov: 62
   fastFov: 76
   fastSpeed: 90
+  skyColor: {r: 0.56, g: 0.71, b: 0.88, a: 1}
 --- !u!1 &1390142804
 GameObject:
   m_ObjectHideFlags: 0

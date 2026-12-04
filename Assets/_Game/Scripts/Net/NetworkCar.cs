@@ -199,8 +199,21 @@ namespace RubberbandRacing.Net
             _flipTimer = t.up.y < 0.3f ? _flipTimer + Time.deltaTime : 0f;
             bool stuck = Car.Body.linearVelocity.magnitude < 2f && Car.input.throttle > 0.5f;
             _stuckTimer = stuck ? _stuckTimer + Time.deltaTime : 0f;
-            if (_flipTimer > flippedResetDelay || _stuckTimer > stuckResetDelay || t.position.y < -30f) ResetToTrack();
+            if (_flipTimer > flippedResetDelay || _stuckTimer > stuckResetDelay || t.position.y < FallHeight) ResetToTrack();
         }
+
+        /// <summary>Below the track's lowest point by this much counts as fallen off the world.</summary>
+        static float FallHeight
+        {
+            get
+            {
+                var t = RaceTrack.Current?.Samples;
+                if (t != _fallFor) { _fallFor = t; _fall = (t != null ? t.MinHeight : 0f) - 30f; }
+                return _fall;
+            }
+        }
+        static TrackSamples _fallFor;
+        static float _fall = -30f;
 
         public void ResetToTrack()
         {

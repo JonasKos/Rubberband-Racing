@@ -19,6 +19,8 @@ namespace RubberbandRacing.Track
         public float scale;
         /// <summary>Band-space point (XZ) that maps to the track origin.</summary>
         public Vector2 bandCentroid;
+        /// <summary>The seeded height field the road was shaped from; the ground follows it away from the road.</summary>
+        public HeightField field = HeightField.Flat;
 
         public Spline BuildSpline()
         {
@@ -54,6 +56,16 @@ namespace RubberbandRacing.Track
         public float length;
 
         public int Count => positions.Length;
+
+        public float MinHeight
+        {
+            get
+            {
+                float m = float.MaxValue;
+                foreach (var p in positions) m = Mathf.Min(m, p.y);
+                return m;
+            }
+        }
 
         public static TrackSamples FromSpline(Spline spline, float spacing)
         {

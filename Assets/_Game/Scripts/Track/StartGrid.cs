@@ -138,6 +138,31 @@ namespace RubberbandRacing.Track
             return t.Wrap(d * t.spacing);
         }
 
+        /// <summary>Runs of valid start samples (cyclic), as (first sample index, length in samples).</summary>
+        public List<(int start, int length)> Runs(bool reversed)
+        {
+            var valid = reversed ? validReversed : validForward;
+            var runs = new List<(int start, int length)>();
+            int n = t.Count;
+            int firstInvalid = System.Array.IndexOf(valid, false);
+            if (firstInvalid < 0) { runs.Add((0, n)); return runs; }
+            for (int k = 1, run = 0, runStart = 0; k <= n; k++)
+            {
+                int i = (firstInvalid + k) % n;
+                if (valid[i])
+                {
+                    if (run == 0) runStart = i;
+                    run++;
+                }
+                else
+                {
+                    if (run > 0) runs.Add((runStart, run));
+                    run = 0;
+                }
+            }
+            return runs;
+        }
+
         public static float FallbackStart(TrackSamples t, TrackGenSettings s, bool reversed) => new StartGrid(t, s).Fallback(reversed);
 
         /// <summary>Longest stretch (m) whose total heading change stays under the grid threshold.</summary>

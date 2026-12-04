@@ -28,6 +28,12 @@ namespace RubberbandRacing.Race
         public double BestLap => _bestLap;
         public int Lap => _lap;
         public int Resets { get; private set; }
+        /// <summary>Dev stats since Begin: seconds with a wheel off the ground at speed (crests), and the most a
+        /// wheel was off at once.</summary>
+        public float AirTime { get; private set; }
+        public float MaxSpeedKmh { get; private set; }
+        /// <summary>Track distances where a wheel left the ground at speed (dev; one entry per 50 m).</summary>
+        public readonly System.Collections.Generic.List<float> AirSpots = new System.Collections.Generic.List<float>();
         /// <summary>The <see cref="CarAutopilot"/> drives instead of the player.</summary>
         public bool Autopilot
         {
@@ -40,6 +46,7 @@ namespace RubberbandRacing.Race
         }
 
         TrackSamples _samples;
+        float _fallHeight = -30f;
         StartGrid _grid;
         float _startDistance, _width;
         bool _reversed;
@@ -64,6 +71,7 @@ namespace RubberbandRacing.Race
         {
             End();
             _samples = samples;
+            _fallHeight = samples.MinHeight - 30f;
             _grid = grid;
             _startDistance = startDistance;
             _reversed = reversed;
@@ -73,6 +81,9 @@ namespace RubberbandRacing.Race
             _bestSplits = null;
             _lastLap = -1;
             Resets = 0;
+            AirTime = 0f;
+            MaxSpeedKmh = 0f;
+            AirSpots.Clear();
             _autopilot = null;
 
             Skidmarks.ClearAll();
@@ -186,6 +197,14 @@ namespace RubberbandRacing.Race
             var rb = _car.Body;
             if (_autopilot != null) _car.input = _autopilot.Drive(_car, _tracker.TrackDistance);
             _tracker.Update(rb.position, rb.linearVelocity, Time.fixedTimeAsDouble);
+            if (_car.WheelsOnGround < 4 && _car.ForwardSpeed > 15f && _flipTimer == 0f)
+            {
+                AirTime += Time.fixedDeltaTime;
+                float d = _tracker.TrackDistance;
+                if (AirSpots.Count == 0 || Mathf.Abs(Mathf.DeltaAngle(AirSpots[AirSpots.Count - 1] / _samples.length * 360f, d / _samples.length * 360f)) > 50f / _samples.length * 360f)
+                    AirSpots.Add(d);
+            }
+            MaxSpeedKmh = Mathf.Max(MaxSpeedKmh, _car.SpeedKmh);
             if (_tracker.Lost) Invalidate("left the track");
             else if (Mathf.Abs(_tracker.Lateral) > _width * 0.5f + trackLimitMargin) Invalidate("track limits");
         }
@@ -208,7 +227,7 @@ namespace RubberbandRacing.Race
             _stuckTimer = stuck ? _stuckTimer + Time.deltaTime : 0f;
             if (_flipTimer > flippedResetDelay) ResetToTrack("reset");
             else if (_stuckTimer > stuckResetDelay) ResetToTrack("reset");
-            else if (t.position.y < -30f) ResetToTrack("reset");
+            else if (t.position.y < _fallHeight) ResetToTrack("reset");
         }
 
         // ------------------------------------------------------------ HUD (placeholder until M6)

@@ -22,6 +22,8 @@ namespace RubberbandRacing.CameraControl
         public float grassStart = 0.5f;
         public float grassEnd = 2.5f;
         public float swapTime = 2.7f;
+        [Tooltip("After the swap the flat world swells up into its hills over this long (M6c).")]
+        public float swellDuration = 1.1f;
         public float duration = 6.2f;
         [Header("Look")]
         public float endFov = 62f;
@@ -33,6 +35,10 @@ namespace RubberbandRacing.CameraControl
         public float ribbonLift = 0.0005f;
 
         public bool Swapped { get; private set; }
+        /// <summary>0 = the race world is flat at <see cref="SwellPivot"/> (as at the swap), 1 = full hills.</summary>
+        public float Swell { get; private set; }
+        /// <summary>Height of the start line: the floor's level maps to it, and the world swells about it.</summary>
+        public float SwellPivot => _pivot;
         public bool Done { get; private set; }
         /// <summary>Raised once, at the swap.</summary>
         public event Action OnSwap;
@@ -51,7 +57,15 @@ namespace RubberbandRacing.CameraControl
         GameObject _ribbonGo, _discGo;
         MaterialPropertyBlock _mpb;
         Vector3 _startBand;
+        float _pivot;
+        // Ground clearance (M6c): after the swap the camera is lifted so it, and its view of the look point,
+        // stay above the hills.
+        Func<float, float, float> _groundAt;
+        float _lift, _lastTime;
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+
+        /// <summary>Real ground height at (x, z) in track space; the swell is applied here. Null = no hills.</summary>
+        public void SetGround(Func<float, float, float> groundAt) => _groundAt = groundAt;
 
         /// <summary>A camera pose (position + where it looks).</summary>
         public struct Pose
@@ -73,19 +87,26 @@ namespace RubberbandRacing.CameraControl
             _bandColor = bandColor;
             _roadColor = ribbonMaterial && ribbonMaterial.HasProperty(BaseColorId) ? ribbonMaterial.GetColor(BaseColorId) : new Color(0.22f, 0.22f, 0.24f);
 
+            // The floor is flat and the track isn't: until the swap the floor stands for the world flattened at the
+            // start line's height (the swell then raises the hills), so the band ↔ track mapping is offset by it.
+            track.Samples.Evaluate(startDistance, out var startPos, out _, out _);
+            _pivot = startPos.y;
+
             // Start of the path: the current tabletop shot, in track space.
-            Vector3 p0 = track.BandToTrack(cam.transform.position);
+            Vector3 p0 = FromBand(cam.transform.position);
             var ray = new Ray(cam.transform.position, cam.transform.forward);
             Vector3 lookBand = Band.PlayArea.RaycastFloor(ray, out var hit) ? hit : cam.transform.position + cam.transform.forward * 0.3f;
-            _l0 = track.BandToTrack(lookBand);
+            _l0 = FromBand(lookBand);
             _o0 = p0 - _l0;
 
-            track.Samples.Evaluate(startDistance, out var startPos, out _, out _);
-            _startBand = track.TrackToBand(startPos);
+            _startBand = ToBand(startPos);
             if (bandNodes != null && bandNodes.Length > 2) BuildMorph(bandNodes, startDistance, ribbonMaterial);
             BuildDisc(grassMaterial);
             Step(0f);
         }
+
+        Vector3 ToBand(Vector3 track) => _track.TrackToBand(track - Vector3.up * _pivot);
+        Vector3 FromBand(Vector3 band) => _track.BandToTrack(band) + Vector3.up * _pivot;
 
         // ── Morph setup ───────────────────────────────────────────────────────────────────
         void BuildMorph(Vector3[] nodes, float startDistance, Material material)
@@ -95,8 +116,9 @@ namespace RubberbandRacing.CameraControl
             _to = new Vector3[n];
             for (int i = 0; i < n; i++)
             {
-                var b = _track.TrackToBand(t.positions[i]);
-                _to[i] = new Vector3(b.x, b.y + ribbonLift, b.z);
+                // Flat: the floor (and the world at the swap) has no hills yet.
+                var b = ToBand(t.positions[i]);
+                _to[i] = new Vector3(b.x, ribbonLift, b.z);
             }
 
             // Band polyline arc lengths (XZ). The nodes are in the same order as the shape the track was generated from.
@@ -217,6 +239,7 @@ namespace RubberbandRacing.CameraControl
         {
             if (_cam == null || _track == null) return;
             float u = Mathf.Clamp01(time / duration);
+            Swell = Smooth(Mathf.InverseLerp(swapTime, swapTime + swellDuration, time));
 
             if (_ribbon != null) UpdateMorph(Smooth(Mathf.InverseLerp(morphStart, morphEnd, time)));
             if (_discGo)
@@ -250,6 +273,14 @@ namespace RubberbandRacing.CameraControl
 
             if (Swapped)
             {
+                if (_groundAt != null)
+                {
+                    float need = SightLift(pos, look);
+                    float dt = Mathf.Max(0f, time - _lastTime);
+                    _lift = Mathf.Max(need, Mathf.MoveTowards(_lift, need, 15f * dt));
+                    pos.y += _lift;
+                    rot = Quaternion.LookRotation(look - pos, Vector3.up);
+                }
                 _cam.transform.SetPositionAndRotation(pos, rot);
                 _cam.nearClipPlane = Mathf.Clamp(dist * 0.01f, 0.1f, 50f);
                 _cam.farClipPlane = Mathf.Max(8000f, dist * 30f);
@@ -257,11 +288,28 @@ namespace RubberbandRacing.CameraControl
             else
             {
                 float s = Mathf.Max(_track.Layout.scale, 1e-3f);
-                _cam.transform.SetPositionAndRotation(_track.TrackToBand(pos), rot);
+                _cam.transform.SetPositionAndRotation(ToBand(pos), rot);
                 _cam.nearClipPlane = Mathf.Max(dist / s * 0.02f, 1e-5f);
                 _cam.farClipPlane = Mathf.Max(dist / s * 60f, 0.5f);
             }
+            _lastTime = time;
             if (time >= duration) Done = true;
+        }
+
+        /// <summary>How far the camera must rise so it and its line to the look point clear the (swelled) ground: 2.3 m at the
+        /// camera tapering to 0.3 m at the look point, so the final chase-cam pose (2.4 m up) needs no lift.</summary>
+        float SightLift(Vector3 pos, Vector3 look)
+        {
+            float lift = 0f;
+            const int steps = 24;
+            for (int i = 0; i < steps; i++)
+            {
+                float f = i / (float)steps * 0.92f;
+                Vector3 p = Vector3.Lerp(pos, look, f);
+                float g = _pivot + (_groundAt(p.x, p.z) - _pivot) * Swell + 2f * (1f - f) + 0.3f;
+                if (p.y < g) lift = Mathf.Max(lift, (g - p.y) / (1f - f));
+            }
+            return lift;
         }
 
         void UpdateMorph(float k)

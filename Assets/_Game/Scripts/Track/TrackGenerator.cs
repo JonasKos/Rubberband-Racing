@@ -16,12 +16,15 @@ namespace RubberbandRacing.Track
         /// is the true band ↔ track correspondence (the band → track dive morph uses it).
         /// </summary>
         public float[] bandParams;
+        /// <summary>The height solve's outcome (null = flat profile with ramped bridges).</summary>
+        public ElevationResult elevation;
     }
 
     /// <summary>
     /// Band polyline → raceable circuit. Pure and deterministic (no MonoBehaviour, no randomness):
     /// scale → resample → smooth → resolve crossings (bridge or untangle) → relax (near-miss separation +
-    /// min corner radius) → elevation for bridges → spline knots → validate.
+    /// min corner radius) → elevation (seeded hills + bridge clearance, <see cref="TrackElevation"/>) → spline knots →
+    /// flat ground for the start grid → validate.
     /// </summary>
     public static class TrackGenerator
     {
@@ -50,9 +53,12 @@ namespace RubberbandRacing.Track
                 report.Add(TrackIssueKind.TooFewPoints, $"Band has only {band.Count} points.", Vector3.zero);
                 return result;
             }
+            var ctx = new BuildContext { seed = HeightField.Hash(band) };
             float bandLength = Polyline.Length(band);
             float scale = settings.targetLength / Mathf.Max(bandLength, 1e-6f);
             Vector2 centroid = Polyline.Centroid(band);
+            ctx.scale = scale;
+            ctx.centroid = centroid;
             var pts = new List<Vector2>(band.Count);
             foreach (var p in band) pts.Add((p - centroid) * scale);
             result.scaledBand = new List<Vector2>(pts);
@@ -71,22 +77,111 @@ namespace RubberbandRacing.Track
             var bridges = ResolveAndRelax(pts, param, settings, report);
 
             // 6–7. Heights, knots, spline, samples.
-            Build(result, pts, param, bridges, settings, scale, centroid);
+            Build(result, pts, param, bridges, settings, ctx);
 
             // Thrown bands are curvy: if no grid straight exists, straighten the least-curvy stretch and redo.
-            var grid = new StartGrid(result.samples, settings);
-            if (grid.Fallback(false) < 0f && grid.Fallback(true) < 0f && Straighten(pts, bridges, settings))
+            // (Only the turning counts here; hills are flattened for the grid below.)
+            var level = settings.Clone();
+            level.gridMaxHeightChange = float.MaxValue;
+            var turnGrid = new StartGrid(result.samples, level);
+            if (turnGrid.Fallback(false) < 0f && turnGrid.Fallback(true) < 0f && Straighten(pts, bridges, settings))
             {
                 report.straightened = true;
                 bridges = ResolveAndRelax(pts, param, settings, report);
-                Build(result, pts, param, bridges, settings, scale, centroid);
+                Build(result, pts, param, bridges, settings, ctx);
+            }
+
+            // The grid needs flat ground: with fewer than two places to start, flatten a straight that isn't one yet.
+            if (result.elevation != null && FlattenForGrid(result, pts, bridges, settings, ctx))
+            {
+                report.flattenedForGrid = true;
+                Build(result, pts, param, bridges, settings, ctx);
             }
 
             // 8. Validate what will actually be driven.
             report.bridges = bridges.Count;
             report.scale = scale;
-            TrackValidator.Validate(result.samples, settings, report);
+            if (result.elevation != null)
+            {
+                report.reliefTarget = result.elevation.targetRelief;
+                report.elevationAttempt = result.elevation.attempt;
+            }
+            else report.elevationAttempt = settings.hills ? -1 : -2;
+            TrackValidator.Validate(result.samples, settings, report, StartGrid.ClockwiseIsReversed(result.samples));
             return result;
+        }
+
+        /// <summary>What every <see cref="Build"/> of one track shares.</summary>
+        class BuildContext
+        {
+            public uint seed;
+            public float scale;
+            public Vector2 centroid;
+            /// <summary>Work-point range held flat for the start grid (-1 = none).</summary>
+            public int flatFrom = -1, flatCount;
+        }
+
+        /// <summary>
+        /// Counts the start stretches (in the race direction) that are valid with the hills. With fewer than two,
+        /// picks the longest straight that isn't already one (and stays clear of bridges) and holds it flat.
+        /// Returns true when a zone was set and the track must be rebuilt.
+        /// </summary>
+        static bool FlattenForGrid(TrackGenResult result, List<Vector2> pts, List<Bridge> bridges, TrackGenSettings s, BuildContext ctx)
+        {
+            var t = result.samples;
+            bool reversed = StartGrid.ClockwiseIsReversed(t);
+            var grid = new StartGrid(t, s);
+            var valid = grid.Runs(reversed);
+            if (valid.Count >= 2) return false;
+
+            var level = s.Clone();
+            level.gridMaxHeightChange = float.MaxValue;
+            var straights = new StartGrid(t, level).Runs(reversed);
+            int n = pts.Count, m = t.Count;
+            float spacing = Polyline.Length(pts) / n;
+            float back = s.gridLength + 50f, ahead = s.gridAheadLength + 50f;
+            int count = Mathf.CeilToInt((back + ahead) / spacing);
+            int bestStart = -1;
+            float bestRange = float.MaxValue;
+            // Prefer straights clear of bridges; as a last resort the grid may sit on a (level) bridge deck.
+            for (int pass = 0; pass < 2 && bestStart < 0; pass++)
+            foreach (var run in straights)
+            {
+                bool overlaps = false;
+                foreach (var v in valid)
+                    if (Polyline.CyclicGap(run.start + run.length * 0.5f, v.start + v.length * 0.5f, m) < (run.length + v.length) * 0.5f + 2f) overlaps = true;
+                if (overlaps) continue;
+
+                // Start line 35 % into the run (like Fallback); hold the grid behind it plus a margin flat.
+                float into = 0.35f * run.length;
+                float line = (reversed ? run.start + run.length - 1 - into : run.start + into) * t.spacing;
+                float from = reversed ? line - ahead : line - back;
+                int start = Mathf.FloorToInt(Mathf.Repeat(from / t.length, 1f) * n);
+
+                // Not over or right next to a bridge deck.
+                bool nearBridge = false;
+                foreach (var b in bridges)
+                {
+                    float reach = (b.topHalf + 60f) / spacing;
+                    for (int k = 0; k <= count && !nearBridge; k++)
+                        nearBridge = Polyline.CyclicGap(start + k, b.siteA, n) < reach || Polyline.CyclicGap(start + k, b.siteB, n) < reach;
+                }
+                if (nearBridge && pass == 0) continue;
+
+                // Prefer the straight that is already most level.
+                float lo = float.MaxValue, hi = float.MinValue;
+                for (int k = 0; k <= count; k++)
+                {
+                    float y = result.elevation.heights[(start + k) % n];
+                    lo = Mathf.Min(lo, y);
+                    hi = Mathf.Max(hi, y);
+                }
+                if (hi - lo < bestRange) { bestRange = hi - lo; bestStart = start; }
+            }
+            if (bestStart < 0) return false;
+            ctx.flatFrom = bestStart;
+            ctx.flatCount = count;
+            return true;
         }
 
         static List<Bridge> ResolveAndRelax(List<Vector2> pts, List<float> param, TrackGenSettings s, TrackReport report)
@@ -105,10 +200,14 @@ namespace RubberbandRacing.Track
             return new List<Bridge>();
         }
 
-        static void Build(TrackGenResult result, List<Vector2> pts, List<float> param, List<Bridge> bridges, TrackGenSettings s, float scale, Vector2 centroid)
+        static void Build(TrackGenResult result, List<Vector2> pts, List<float> param, List<Bridge> bridges, TrackGenSettings s, BuildContext ctx)
         {
             int n = pts.Count;
-            var heights = ComputeHeights(n, s.targetLength / n, bridges, s);
+            var spans = new List<BridgeSpan>(bridges.Count);
+            foreach (var b in bridges)
+                spans.Add(new BridgeSpan { upperSite = b.upperIsA ? b.siteA : b.siteB, lowerSite = b.upperIsA ? b.siteB : b.siteA, topHalf = b.topHalf });
+            result.elevation = TrackElevation.Compute(pts, spans, ctx.seed, SpeedProfile.ClockwiseIsReversed(pts), s, ctx.flatFrom, ctx.flatCount);
+            var heights = result.elevation != null ? result.elevation.heights : ComputeHeights(n, s.targetLength / n, bridges, s);
             var work3 = new List<Vector3>(n);
             for (int i = 0; i < n; i++) work3.Add(new Vector3(pts[i].x, heights[i], pts[i].y));
 
@@ -117,8 +216,9 @@ namespace RubberbandRacing.Track
             {
                 controlPoints = Polyline.Resample(work3, knotCount),
                 width = s.trackWidth,
-                scale = scale,
-                bandCentroid = centroid,
+                scale = ctx.scale,
+                bandCentroid = ctx.centroid,
+                field = result.elevation != null ? result.elevation.field : HeightField.Flat,
             };
             result.samples = result.layout.BuildSamples();
             result.bandParams = SampleBandParams(result.samples, pts, param);

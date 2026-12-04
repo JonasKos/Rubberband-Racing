@@ -45,7 +45,35 @@ namespace RubberbandRacing.Track
         public float gridMaxHeadingChange = 12f;
         public float gridMaxHeightChange = 1.5f;
 
+        [Header("Elevation (hills)")]
+        [Tooltip("Off = flat track with ramped bridges only (the pre-M6c behaviour).")]
+        public bool hills = true;
+        [Tooltip("Total height range of the field along the lap before shaping (m); the seed picks a value in this range.")]
+        public float reliefMin = 16f;
+        public float reliefMax = 50f;
+        [Tooltip("Height features shorter than about 3× this (m) are smoothed out.")]
+        public float elevationSmoothing = 40f;
+        [Tooltip("Steepest grade the shaping aims for (the validator allows 12 %).")]
+        public float maxGradeTarget = 0.09f;
+        [Tooltip("Max vertical acceleration over a crest at the estimated speed there, in g (cars must stay planted).")]
+        public float crestMaxG = 0.65f;
+        [Tooltip("Smallest radius of a dip (compression), m.")]
+        public float minSagRadius = 250f;
+        [Tooltip("Steepest ground slope allowed between two nearby, unconnected road sections.")]
+        public float embankmentSlope = 0.5f;
+
+        [Header("Speed estimate (mirrors the default CarSpec; used to size crests)")]
+        public float speedGrip = 1.36f;
+        public float speedDownforcePerMass = 0.0029f;
+        public float speedMax = 92f;
+        public float speedBrake = 22f;
+        public float speedMaxAccel = 17.5f;
+        public float speedPowerPerMass = 937f;
+        public float speedDragPerMass = 0.00125f;
+
         public float MinSeparation => trackWidth + separationMargin;
+
+        public TrackGenSettings Clone() => (TrackGenSettings)MemberwiseClone();
 
         /// <summary>Two points closer than this along the lap are "the same section" for near-miss checks.</summary>
         public float NeighbourhoodArc => Mathf.Max(Mathf.PI * minCornerRadius * 1.2f, MinSeparation * 2.5f);

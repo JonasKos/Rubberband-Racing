@@ -3,8 +3,8 @@ using UnityEngine;
 namespace RubberbandRacing.Track
 {
     /// <summary>
-    /// The full-size race world built from a track: road (with its MeshCollider), kerbs, start line and a large
-    /// grass ground with a collider. The colliders work from the moment it is built; the renderers can be hidden
+    /// The full-size race world built from a track: road (with its MeshCollider), kerbs, start line and the hilly
+    /// grass ground (<see cref="GroundBuilder"/>, with colliders) plus a flat plain beyond it to the horizon. The colliders work from the moment it is built; the renderers can be hidden
     /// so the world can be prepared while the floor is still on screen (plan 3.6: build before the dive).
     /// </summary>
     public class TrackWorld : MonoBehaviour
@@ -17,23 +17,26 @@ namespace RubberbandRacing.Track
         public MeshCollider Road { get; private set; }
         public bool Visible { get; private set; } = true;
         public KerbMap Kerbs { get; private set; }
+        public GroundSurface Ground { get; private set; }
         /// <summary>The race world of the round in progress (null on the floor).</summary>
         public static TrackWorld Current { get; set; }
 
         Materials _materials;
         float _width;
-        GameObject _startLine;
+        GameObject _startLine, _plain;
 
-        public static TrackWorld Build(TrackSamples samples, float width, Materials m, float groundSize = 120000f)
+        public static TrackWorld Build(TrackSamples samples, float width, HeightField field, Materials m, float groundSize = 120000f)
         {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             var root = new GameObject("TrackWorld");
             var world = root.AddComponent<TrackWorld>();
             world._materials = m;
             world._width = width;
+            world.Ground = new GroundSurface(samples, width, field);
 
             var road = new GameObject("Road", typeof(MeshFilter), typeof(MeshRenderer));
             road.transform.SetParent(root.transform, false);
-            road.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildRoad(samples, width);
+            road.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildRoad(samples, width, world.Ground);
             road.GetComponent<MeshRenderer>().sharedMaterials = new[] { m.road, m.skirt ? m.skirt : m.road };
             world.Road = road.AddComponent<MeshCollider>();
             world.Road.sharedMesh = TrackMeshBuilder.BuildRoadCollider(samples, width);
@@ -44,15 +47,36 @@ namespace RubberbandRacing.Track
             kerbs.GetComponent<MeshRenderer>().sharedMaterials = new[] { m.kerbRed, m.kerbWhite };
             world.Kerbs = KerbMap.Current = new KerbMap(samples, width);
 
-            // Grass everywhere. A thin box: its top face is the ground and it collides.
-            var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            ground.name = "Ground";
-            ground.transform.SetParent(root.transform, false);
-            ground.transform.localPosition = new Vector3(0f, -0.5f, 0f);
-            ground.transform.localScale = new Vector3(groundSize, 1f, groundSize);
-            if (m.grass) ground.GetComponent<Renderer>().sharedMaterial = m.grass;
+            // Hilly grass around the track, then a flat plain to the horizon (a thin box under the lowest ground; the
+            // ground's outer ring flattens out to 0, so it only shows far away).
+            GroundBuilder.Build(root.transform, world.Ground, m.grass, out float minGround);
+            var plain = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            plain.name = "Plain";
+            plain.transform.SetParent(root.transform, false);
+            plain.transform.localPosition = new Vector3(0f, Mathf.Min(minGround, 0f) - 1.5f, 0f);
+            plain.transform.localScale = new Vector3(groundSize, 1f, groundSize);
+            if (m.grass) plain.GetComponent<Renderer>().sharedMaterial = m.grass;
+            world._plain = plain;
 
+            Debug.Log($"[TrackWorld] Built in {sw.ElapsedMilliseconds} ms");
             return world;
+        }
+
+        /// <summary>
+        /// The dive's swell (plan M6c): at 0 the whole world is flat at <paramref name="pivotHeight"/> (the start
+        /// grid's height, matching the flat floor at the swap); at 1 it has its real hills.
+        /// </summary>
+        public void SetSwell(float amount, float pivotHeight)
+        {
+            float k = Mathf.Clamp(amount, 0.002f, 1f);
+            // The plain would end up level with the squashed road and ground; it isn't needed until the hills are up.
+            if (_plain) _plain.SetActive(amount >= 1f);
+            if (amount >= 1f) { transform.localPosition = Vector3.zero; transform.localScale = Vector3.one; }
+            else
+            {
+                transform.localPosition = new Vector3(0f, pivotHeight * (1f - k), 0f);
+                transform.localScale = new Vector3(1f, k, 1f);
+            }
         }
 
         /// <summary>Puts the start/finish line across the road (the start is picked after the world is built).</summary>
