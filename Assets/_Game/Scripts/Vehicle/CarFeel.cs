@@ -1,3 +1,4 @@
+using RubberbandRacing.Track;
 using UnityEngine;
 
 namespace RubberbandRacing.Vehicle
@@ -13,7 +14,7 @@ namespace RubberbandRacing.Vehicle
     {
         public struct Wheel
         {
-            public bool grounded, onGrass;
+            public bool grounded, onGrass, onKerb;
             public Vector3 point, normal, velocity;
             /// <summary>0 = rolling; 1 = clearly sliding (past the grip peak, or spinning up at launch).</summary>
             public float slip;
@@ -32,6 +33,9 @@ namespace RubberbandRacing.Vehicle
         /// <summary>0..1 engine load (throttle).</summary>
         public float Load { get; private set; }
         public int WheelsOnGrass { get; private set; }
+        public int WheelsOnKerb { get; private set; }
+        /// <summary>0..1 rear wheelspin at launch (part of the rear wheels' slip).</summary>
+        public float Wheelspin { get; private set; }
         public readonly Wheel[] Wheels = new Wheel[4];
         public CarSpec Spec => _car.spec;
 
@@ -115,7 +119,9 @@ namespace RubberbandRacing.Vehicle
 
             // ---- wheels
             float rayLen = Spec.restLength + Spec.wheelRadius + 0.25f;
-            int grass = 0;
+            int grass = 0, kerb = 0;
+            float spinUp = 0f;
+            var kerbs = KerbMap.Current;
             Vector3 com = _rb.worldCenterOfMass;
             float rearAlpha = 0f;
             for (int i = 3; i >= 0; i--) // rears first: a proxy's fronts borrow their slip angle (steer is unknown)
@@ -123,11 +129,13 @@ namespace RubberbandRacing.Vehicle
                 ref var wh = ref Wheels[i];
                 Vector3 origin = pos + rot * MountLocal(i);
                 wh.grounded = Physics.Raycast(origin, -up, out var hit, rayLen, _car.groundMask, QueryTriggerInteraction.Ignore);
-                if (!wh.grounded) { wh.slip = 0f; wh.onGrass = false; continue; }
+                if (!wh.grounded) { wh.slip = 0f; wh.onGrass = wh.onKerb = false; continue; }
                 wh.point = hit.point;
                 wh.normal = hit.normal;
                 wh.onGrass = _car.roadSurface && hit.collider != _car.roadSurface;
                 if (wh.onGrass) grass++;
+                wh.onKerb = kerbs != null && kerbs.IsOnKerb(hit.point);
+                if (wh.onKerb) kerb++;
                 wh.velocity = v + Vector3.Cross(w, hit.point - com);
 
                 bool front = i < 2;
@@ -139,11 +147,18 @@ namespace RubberbandRacing.Vehicle
                 else if (!simulated) alpha = rearAlpha;
                 float slip = Mathf.InverseLerp(slipAngleRange.x, slipAngleRange.y, alpha);
                 // Launch wheelspin on the rear: lots of throttle at low speed.
-                if (!front && ForwardSpeed > -1f && ForwardSpeed < 22f) slip = Mathf.Max(slip, Load * Mathf.InverseLerp(22f, 4f, ForwardSpeed) * 0.7f);
+                if (!front && ForwardSpeed > -1f && ForwardSpeed < 22f)
+                {
+                    float launch = Load * Mathf.InverseLerp(22f, 4f, ForwardSpeed) * 0.7f;
+                    spinUp = Mathf.Max(spinUp, launch);
+                    slip = Mathf.Max(slip, launch);
+                }
                 // Hardly any squeal while barely moving.
                 wh.slip = slip * Mathf.InverseLerp(1.5f, 6f, wh.velocity.magnitude);
             }
             WheelsOnGrass = grass;
+            WheelsOnKerb = kerb;
+            Wheelspin = spinUp;
             // Wheelspin revs the engine past what the road speed says.
             float spin = Mathf.Max(Wheels[2].slip, Wheels[3].slip) * Load;
             if (Gear > 0) Rpm = Mathf.Max(Rpm, Mathf.Lerp(Spec.idleRpm, Spec.maxRpm, spin * 0.85f));

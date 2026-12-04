@@ -16,6 +16,7 @@ namespace RubberbandRacing.Track
 
         public MeshCollider Road { get; private set; }
         public bool Visible { get; private set; } = true;
+        public KerbMap Kerbs { get; private set; }
         /// <summary>The race world of the round in progress (null on the floor).</summary>
         public static TrackWorld Current { get; set; }
 
@@ -41,6 +42,7 @@ namespace RubberbandRacing.Track
             kerbs.transform.SetParent(root.transform, false);
             kerbs.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildKerbs(samples, width);
             kerbs.GetComponent<MeshRenderer>().sharedMaterials = new[] { m.kerbRed, m.kerbWhite };
+            world.Kerbs = KerbMap.Current = new KerbMap(samples, width);
 
             // Grass everywhere. A thin box: its top face is the ground and it collides.
             var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -78,6 +80,7 @@ namespace RubberbandRacing.Track
         void OnDestroy()
         {
             if (Current == this) Current = null;
+            if (Kerbs != null && KerbMap.Current == Kerbs) KerbMap.Current = null;
             // Generated meshes aren't assets; free them with the world.
             foreach (var f in GetComponentsInChildren<MeshFilter>(true))
                 if (f.sharedMesh && f.sharedMesh.name.StartsWith("Track")) Destroy(f.sharedMesh);

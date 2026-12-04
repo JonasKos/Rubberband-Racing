@@ -85,6 +85,7 @@ namespace RubberbandRacing.Track
             kerbs.transform.SetParent(_trackRoot.transform, false);
             kerbs.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildKerbs(_result.samples, settings.trackWidth);
             kerbs.GetComponent<MeshRenderer>().sharedMaterials = new[] { kerbRedMaterial, kerbWhiteMaterial };
+            KerbMap.Current = new KerbMap(_result.samples, settings.trackWidth);
 
             // The original band, scaled to track size, for comparison.
             _bandLine = MakeLine("BandOverlay", bandOverlayColor, 3f);

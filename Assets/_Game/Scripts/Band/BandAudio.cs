@@ -1,3 +1,4 @@
+using RubberbandRacing.Audio;
 using UnityEngine;
 
 namespace RubberbandRacing.Band
@@ -38,8 +39,8 @@ namespace RubberbandRacing.Band
             _oneShots.playOnAwake = false;
             _oneShots.spatialBlend = 0f;
 
-            _band.Slipped += _ => _oneShots.PlayOneShot(s_thwip, volume);
-            _band.Landed += (_, speed) => _oneShots.PlayOneShot(s_tap, volume * Mathf.Clamp01(speed / 3f) * 0.6f);
+            _band.Slipped += _ => _oneShots.PlayOneShot(s_thwip, volume * Mix.Volume(Bus.Band));
+            _band.Landed += (_, speed) => _oneShots.PlayOneShot(s_tap, volume * Mix.Volume(Bus.Band) * Mathf.Clamp01(speed / 3f) * 0.6f);
         }
 
         void Update()
@@ -60,7 +61,7 @@ namespace RubberbandRacing.Band
             if (_creakLevel > 0.001f)
             {
                 if (!_creak.isPlaying) _creak.Play();
-                _creak.volume = _creakLevel * volume;
+                _creak.volume = _creakLevel * volume * Mix.Volume(Bus.Band);
                 _creak.pitch = 0.6f + tension * 1.6f;
             }
             else if (_creak.isPlaying) _creak.Stop();
@@ -127,8 +128,8 @@ namespace RubberbandRacing.Band
             for (int i = 0; i < len; i++)
             {
                 float n = (float)rng.NextDouble() * 2f - 1f;
-                lp += (n - lp) * 0.25f;
-                data[i] = lp * Mathf.Exp(-i / 400f);
+                lp += (n - lp) * 0.12f;
+                data[i] = lp * Mathf.Exp(-i / 300f); // soft and dull: a band landing on a rug
             }
             Normalize(data, 0.8f);
             var clip = AudioClip.Create("BandTap", len, 1, Rate, false);

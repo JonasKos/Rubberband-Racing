@@ -108,20 +108,29 @@ namespace RubberbandRacing.Track
         }
 
         /// <summary>Kerbs along both edges where the bend is tighter than <paramref name="kerbRadius"/>; submesh 0 red, 1 white.</summary>
-        public static Mesh BuildKerbs(TrackSamples t, float width, float kerbRadius = 150f, float kerbWidth = 1.2f, float stripe = 4f)
+        public const float KerbRadius = 150f, KerbWidth = 1.2f;
+
+        /// <summary>Samples that get kerbs: corners tighter than <paramref name="kerbRadius"/>, padded a little so
+        /// kerbs start before / end after the apex region. A segment i→i+1 is kerbed when both ends are.</summary>
+        public static bool[] KerbedSamples(TrackSamples t, float kerbRadius = KerbRadius)
+        {
+            int n = t.Count;
+            var kerbed = new bool[n];
+            int pad = Mathf.CeilToInt(10f / t.spacing);
+            for (int i = 0; i < n; i++)
+                if (Mathf.Abs(t.curvature[i]) > 1f / kerbRadius)
+                    for (int k = -pad; k <= pad; k++) kerbed[(i + k + n) % n] = true;
+            return kerbed;
+        }
+
+        public static Mesh BuildKerbs(TrackSamples t, float width, float kerbRadius = KerbRadius, float kerbWidth = KerbWidth, float stripe = 4f)
         {
             int n = t.Count;
             var verts = new List<Vector3>();
             var red = new List<int>();
             var white = new List<int>();
             float inner = width * 0.5f, outer = inner + kerbWidth;
-
-            // Widen the kerbed zone a little so kerbs start before / end after the apex region.
-            var kerbed = new bool[n];
-            int pad = Mathf.CeilToInt(10f / t.spacing);
-            for (int i = 0; i < n; i++)
-                if (Mathf.Abs(t.curvature[i]) > 1f / kerbRadius)
-                    for (int k = -pad; k <= pad; k++) kerbed[(i + k + n) % n] = true;
+            var kerbed = KerbedSamples(t, kerbRadius);
 
             for (int i = 0; i < n; i++)
             {

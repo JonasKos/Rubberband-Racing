@@ -1,53 +1,104 @@
+using System.Collections.Generic;
+using RubberbandRacing.Audio;
 using UnityEngine;
 
 namespace RubberbandRacing.Vehicle
 {
     /// <summary>
-    /// Car sound from <see cref="CarFeel"/>, all synthesised at startup (no audio assets yet): a V10-style engine as two
-    /// pitched loops (on-load and off-load with crackle, crossfaded by throttle), tyre squeal by slip, a grass rumble,
-    /// and wind with speed. Every layer is a 3D source, so other cars pass by with distance falloff and Doppler.
+    /// Car sound from <see cref="CarFeel"/> (plan M6b), all synthesised (see <see cref="EngineSynth"/>, <see cref="Sfx"/>).
+    /// <list type="bullet">
+    /// <item>Engine: a turbo V6 as on-load/off-load loops at four rpm points, crossfaded by rpm (equal power) and load,
+    /// each pitched only a little. Ignition cut + crackle on upshifts, a blip on downshifts, turbo whistle with boost
+    /// and a blow-off on lift.</item>
+    /// <item>Perspectives: the car the chase cam follows ("own") is low-passed, louder, half 2D, with more turbo and wind.
+    /// Other cars are fully 3D, low-passed by distance. Only the nearest <see cref="fullQualityVoices"/> other cars get
+    /// all layers; the rest play a single engine loop.</item>
+    /// <item>Tyres: scrub and squeal layers by slip, launch wheelspin, grass rumble, kerb rumble.</item>
+    /// <item>Impacts: thud/crunch by impulse, scrape while sliding along something.</item>
+    /// </list>
+    /// Levels go through the <see cref="Mix"/> buses (Engines, Tyres, Impacts).
     /// </summary>
     [RequireComponent(typeof(CarFeel))]
     public class CarAudio : MonoBehaviour
     {
         [Range(0f, 1f)] public float volume = 0.8f;
-        [Range(0f, 1f)] public float engineVolume = 0.55f;
-        [Range(0f, 1f)] public float tyreVolume = 0.5f;
+        [Range(0f, 1f)] public float engineVolume = 0.6f;
+        [Range(0f, 1f)] public float turboVolume = 0.05f;
+        [Range(0f, 1f)] public float tyreVolume = 0.45f;
         [Range(0f, 1f)] public float grassVolume = 0.6f;
-        [Range(0f, 1f)] public float windVolume = 0.35f;
-        [Tooltip("Engine sources reach full volume within this distance.")]
+        [Range(0f, 1f)] public float kerbVolume = 0.55f;
+        [Range(0f, 1f)] public float windVolume = 0.15f;
+        [Range(0f, 1f)] public float impactVolume = 0.8f;
+        [Tooltip("Scales every engine pitch (below 1 = deeper).")]
+        [Range(0.6f, 1.2f)] public float enginePitch = 0.92f;
+        [Tooltip("Low-pass on the car the camera follows (the 'inside' sound).")]
+        public float ownCutoff = 4000f;
+        [Tooltip("Other cars at this distance or nearer are unfiltered; at maxDistance the cutoff is farCutoff.")]
+        public float clearDistance = 25f;
+        public float farCutoff = 1500f;
         public float minDistance = 12f;
-        public float maxDistance = 600f;
+        public float maxDistance = 700f;
         [Range(0f, 2f)] public float doppler = 0.6f;
+        [Tooltip("Other cars nearer than this many get every layer; the rest only one engine loop.")]
+        public int fullQualityVoices = 4;
+
+        public static readonly float[] BandRpm = { 5000f, 7500f, 10000f, 12500f };
+        public static readonly List<CarAudio> All = new List<CarAudio>();
 
         CarFeel _feel;
-        AudioSource _on, _off, _tyre, _grass, _wind;
-        float _rpm, _load, _tyreLevel, _grassLevel;
+        CarController _car;
+        AudioSource[] _on, _off;
+        AudioSource[] _sources;
+        AudioSource _turbo, _scrub, _squeal, _spin, _grass, _kerb, _wind, _scrape, _shots;
+        AudioLowPassFilter _lpf;
+        float _rpm, _load, _boost, _scrubLevel, _squealLevel, _spinLevel, _grassLevel, _kerbLevel, _scrapeLevel, _scrapeTarget;
+        float _cutTimer, _blipTimer, _lastHit;
+        int _lastGear = 1, _crackle;
+        bool _own, _full = true;
+        float _listenerDist;
 
-        const int Rate = 44100;
-        const float LoopRpm = 9000f;
-        static AudioClip s_on, s_off, s_tyre, s_grass, s_wind;
+        static AudioClip[] s_on, s_off;
+        static int s_rankFrame = -1;
+        static AudioListener s_listener;
 
         void Awake()
         {
             _feel = GetComponent<CarFeel>();
-            if (!s_on)
+            _car = GetComponent<CarController>();
+            if (s_on == null)
             {
-                s_on = MakeEngine("EngineOn", true);
-                s_off = MakeEngine("EngineOff", false);
-                s_tyre = MakeSqueal();
-                s_grass = MakeRumble();
-                s_wind = MakeWind();
+                s_on = new AudioClip[BandRpm.Length];
+                s_off = new AudioClip[BandRpm.Length];
+                for (int i = 0; i < BandRpm.Length; i++)
+                {
+                    s_on[i] = Synth.ToClip($"EngineOn{BandRpm[i]:0}", EngineSynth.Make(BandRpm[i], true, 100 + i));
+                    s_off[i] = Synth.ToClip($"EngineOff{BandRpm[i]:0}", EngineSynth.Make(BandRpm[i], false, 200 + i));
+                }
             }
-            _on = Source(s_on, minDistance);
-            _off = Source(s_off, minDistance);
-            _tyre = Source(s_tyre, minDistance * 0.7f);
-            _grass = Source(s_grass, minDistance * 0.5f);
-            _wind = Source(s_wind, 4f);
+            _on = new AudioSource[BandRpm.Length];
+            _off = new AudioSource[BandRpm.Length];
+            for (int i = 0; i < BandRpm.Length; i++)
+            {
+                _on[i] = Loop(s_on[i], minDistance);
+                _off[i] = Loop(s_off[i], minDistance);
+            }
+            _turbo = Loop(Sfx.Turbo, minDistance * 0.5f);
+            _scrub = Loop(Sfx.Scrub, minDistance * 0.7f);
+            _squeal = Loop(Sfx.Squeal, minDistance * 0.7f);
+            _spin = Loop(Sfx.Scrub, minDistance * 0.7f);
+            _grass = Loop(Sfx.Grass, minDistance * 0.5f);
+            _kerb = Loop(Sfx.Kerb, minDistance * 0.5f);
+            _wind = Loop(Sfx.Wind, 4f);
+            _scrape = Loop(Sfx.Scrape, minDistance * 0.6f);
+            _shots = Loop(null, minDistance);
+            _shots.loop = false;
+            _sources = GetComponents<AudioSource>();
+            _lpf = gameObject.AddComponent<AudioLowPassFilter>();
+            _lpf.cutoffFrequency = 22000f;
             _rpm = 4000f;
         }
 
-        AudioSource Source(AudioClip clip, float min)
+        AudioSource Loop(AudioClip clip, float min)
         {
             var s = gameObject.AddComponent<AudioSource>();
             s.clip = clip;
@@ -60,46 +111,168 @@ namespace RubberbandRacing.Vehicle
             s.maxDistance = maxDistance;
             s.dopplerLevel = doppler;
             // Random start so a grid of cars doesn't phase.
-            s.timeSamples = Random.Range(0, clip.samples);
+            if (clip) s.timeSamples = Random.Range(0, clip.samples);
             return s;
         }
 
+        void OnEnable() => All.Add(this);
+
         void OnDisable()
         {
-            foreach (var s in new[] { _on, _off, _tyre, _grass, _wind }) if (s) s.Stop();
+            All.Remove(this);
+            if (_sources != null) foreach (var s in _sources) s.Stop();
+        }
+
+        /// <summary>Once per frame: who is "own" (the chase cam's target) and which other cars get full quality.</summary>
+        static void Rank()
+        {
+            if (s_rankFrame == Time.frameCount) return;
+            s_rankFrame = Time.frameCount;
+            if (!s_listener || !s_listener.isActiveAndEnabled) s_listener = FindAnyObjectByType<AudioListener>();
+            Vector3 lp = s_listener ? s_listener.transform.position : Vector3.zero;
+            CarCamera cam = s_listener ? s_listener.GetComponent<CarCamera>() : null;
+            CarController followed = cam && cam.isActiveAndEnabled ? cam.target : null;
+            foreach (var a in All)
+            {
+                a._own = a._car == followed;
+                a._listenerDist = Vector3.Distance(lp, a.transform.position);
+            }
+            All.Sort((x, y) => x._listenerDist.CompareTo(y._listenerDist));
+            int others = 0;
+            foreach (var a in All) a._full = a._own || others++ < a.fullQualityVoices;
         }
 
         void Update()
         {
+            Rank();
             bool live = _feel.Visible && _feel.Spec;
             float dt = Time.deltaTime;
-            float targetRpm = live ? _feel.Rpm : 0f;
+
+            // ── perspective
+            foreach (var s in _sources)
+            {
+                s.spatialBlend = _own ? 0.5f : 1f;
+                s.dopplerLevel = _own ? 0f : doppler;
+                s.priority = _own ? 16 : _full ? 64 : 160;
+            }
+            float cutoff = _own ? ownCutoff
+                : Mathf.Lerp(22000f, farCutoff, Mathf.InverseLerp(Mathf.Log(clearDistance), Mathf.Log(maxDistance), Mathf.Log(Mathf.Max(1f, _listenerDist))));
+            _lpf.cutoffFrequency = Mathf.Lerp(_lpf.cutoffFrequency, cutoff, 1f - Mathf.Exp(-dt * 8f));
+
+            // ── gearbox events
+            int gear = live ? _feel.Gear : 1;
+            if (gear != _lastGear && live)
+            {
+                if (gear > _lastGear && _lastGear >= 1) { _cutTimer = 0.09f; Shot(Sfx.Crackle(_crackle++), 0.35f, Bus.Engines); }
+                else if (gear < _lastGear && gear >= 1) { _blipTimer = 0.14f; if (Random.value < 0.6f) Shot(Sfx.Crackle(_crackle++), 0.25f, Bus.Engines); }
+            }
+            _lastGear = gear;
+            _cutTimer -= dt;
+            _blipTimer -= dt;
+
+            // ── engine
+            float targetRpm = live ? _feel.Rpm + (_blipTimer > 0f ? 1800f : 0f) : 0f;
             // Revs fall a bit slower than they rise, and drop quickly on an upshift.
             _rpm = Mathf.MoveTowards(_rpm, targetRpm, (targetRpm > _rpm ? 30000f : 20000f) * dt);
-            _load = Mathf.MoveTowards(_load, live ? _feel.Load : 0f, 6f * dt);
-
-            float slip = 0f, grass = 0f, speed = live ? _feel.Speed : 0f;
-            if (live)
-            {
-                foreach (var w in _feel.Wheels)
-                {
-                    if (!w.grounded) continue;
-                    if (w.onGrass) grass += 0.25f;
-                    else slip = Mathf.Max(slip, w.slip);
-                }
-            }
-            _tyreLevel = Mathf.MoveTowards(_tyreLevel, slip, 5f * dt);
-            _grassLevel = Mathf.MoveTowards(_grassLevel, grass * Mathf.Clamp01(speed / 25f), 4f * dt);
+            float load = live ? (_cutTimer > 0f ? 0f : _feel.Load) : 0f;
+            _load = Mathf.MoveTowards(_load, load, 8f * dt);
 
             float rpmN = live ? Mathf.InverseLerp(_feel.Spec.idleRpm, _feel.Spec.maxRpm, _rpm) : 0f;
-            float pitch = Mathf.Max(0.3f, _rpm / LoopRpm);
-            float engine = live ? volume * engineVolume * (0.45f + 0.55f * rpmN) : 0f;
-            Set(_on, engine * Mathf.Lerp(0.15f, 1f, _load), pitch);
-            Set(_off, engine * Mathf.Lerp(0.75f, 0f, _load), pitch * 0.98f);
-            Set(_tyre, volume * tyreVolume * _tyreLevel, 0.85f + 0.3f * _tyreLevel + speed * 0.002f);
-            Set(_grass, volume * grassVolume * _grassLevel, 0.7f + Mathf.Clamp01(speed / 60f) * 0.6f);
+            float engine = live ? volume * engineVolume * (0.5f + 0.5f * rpmN) * (_own ? 1f : 0.9f) * Mix.Volume(Bus.Engines) : 0f;
+            if (_cutTimer > 0f) engine *= 0.3f;
+            float onGain = Mathf.Lerp(0.2f, 1f, _load), offGain = Mathf.Lerp(0.8f, 0f, _load);
+
+            int lo = 0;
+            while (lo < BandRpm.Length - 1 && _rpm > BandRpm[lo + 1]) lo++;
+            int hi = Mathf.Min(lo + 1, BandRpm.Length - 1);
+            float x = hi == lo ? 0f : Mathf.Clamp01((_rpm - BandRpm[lo]) / (BandRpm[hi] - BandRpm[lo]));
+            for (int i = 0; i < BandRpm.Length; i++)
+            {
+                float w = 0f;
+                if (_full)
+                {
+                    if (i == lo) w = Mathf.Cos(x * Mathf.PI * 0.5f);
+                    else if (i == hi) w = Mathf.Sin(x * Mathf.PI * 0.5f);
+                }
+                else if (i == (x < 0.5f ? lo : hi)) w = 1f; // cheap: one loop, no off-load layer
+                float pitch = enginePitch * Mathf.Max(0.3f, _rpm / BandRpm[i]);
+                Set(_on[i], engine * w * (_full ? onGain : 0.8f), pitch);
+                Set(_off[i], _full ? engine * w * offGain : 0f, pitch);
+            }
+
+            // ── turbo: boost builds with load at high rpm; lifting from boost blows off.
+            float boostTarget = live ? _load * Mathf.InverseLerp(0.25f, 0.9f, rpmN) : 0f;
+            if (_boost > 0.6f && boostTarget < 0.2f && live) Shot(Sfx.BlowOff, 0.25f * _boost * (_own ? 1f : 0.5f), Bus.Engines);
+            _boost = Mathf.MoveTowards(_boost, boostTarget, (boostTarget > _boost ? 1.2f : 6f) * dt);
+            Set(_turbo, _full ? volume * turboVolume * _boost * _boost * (_own ? 1f : 0.5f) * Mix.Volume(Bus.Engines) : 0f,
+                0.85f + 0.25f * _boost);
+
+            // ── tyres
+            float slip = 0f, grass = 0f, kerb = 0f, speed = live ? _feel.Speed : 0f;
+            if (live)
+            {
+                foreach (var wh in _feel.Wheels)
+                {
+                    if (!wh.grounded) continue;
+                    if (wh.onGrass) grass += 0.25f;
+                    else slip = Mathf.Max(slip, wh.slip);
+                    if (wh.onKerb) kerb += 0.25f;
+                }
+            }
+            float tyreMix = _full ? volume * Mix.Volume(Bus.Tyres) : 0f, tyreBus = tyreMix * tyreVolume;
+            float spin = live ? _feel.Wheelspin : 0f;
+            _scrubLevel = Mathf.MoveTowards(_scrubLevel, Mathf.Clamp01(slip * 2.2f) * (1f - spin), 6f * dt);
+            _squealLevel = Mathf.MoveTowards(_squealLevel, Mathf.InverseLerp(0.4f, 1f, slip), 5f * dt);
+            _spinLevel = Mathf.MoveTowards(_spinLevel, spin, 6f * dt);
+            _grassLevel = Mathf.MoveTowards(_grassLevel, grass * Mathf.Clamp01(speed / 25f), 4f * dt);
+            _kerbLevel = Mathf.MoveTowards(_kerbLevel, Mathf.Clamp01(kerb * 2f) * Mathf.Clamp01(speed / 15f), 12f * dt);
+            Set(_scrub, tyreBus * _scrubLevel * 0.55f, 0.8f + 0.4f * _scrubLevel + speed * 0.002f);
+            Set(_squeal, tyreBus * _squealLevel, 0.85f + 0.25f * _squealLevel + speed * 0.0015f);
+            Set(_spin, tyreBus * _spinLevel * 1.2f, 0.6f + 0.6f * _spinLevel);
+            Set(_grass, tyreMix * grassVolume * _grassLevel, 0.7f + Mathf.Clamp01(speed / 60f) * 0.6f);
+            Set(_kerb, tyreMix * kerbVolume * _kerbLevel, Mathf.Clamp(speed / 50f, 0.4f, 2.5f));
+
+            // ── wind: only for the car you're in
             float wind = Mathf.Clamp01(speed / 90f);
-            Set(_wind, volume * windVolume * wind * wind, 0.6f + wind * 0.8f);
+            Set(_wind, _own ? volume * windVolume * wind * wind * Mix.Volume(Bus.Tyres) : 0f, 0.8f + wind * 0.4f);
+
+            // ── scrape (set by collision stay, decays when contact ends)
+            _scrapeLevel = Mathf.MoveTowards(_scrapeLevel, _scrapeTarget, 10f * dt);
+            _scrapeTarget = Mathf.MoveTowards(_scrapeTarget, 0f, 8f * dt);
+            Set(_scrape, live ? volume * impactVolume * _scrapeLevel * 0.6f * Mix.Volume(Bus.Impacts) : 0f, 0.8f + 0.4f * _scrapeLevel);
+        }
+
+        void Shot(AudioClip clip, float vol, Bus bus)
+        {
+            float v = vol * volume * Mix.Volume(bus);
+            if (v > 0.002f) _shots.PlayOneShot(clip, v);
+        }
+
+        // ── impacts ──────────────────────────────────────────────────────────────────────────
+        static bool IsGround(Collision c, CarController car)
+        {
+            if (c.collider == car.roadSurface) return true;
+            for (int i = 0; i < c.contactCount; i++) if (c.GetContact(i).normal.y < 0.7f) return false;
+            return c.rigidbody == null;
+        }
+
+        void OnCollisionEnter(Collision c)
+        {
+            if (!_feel.Visible || Time.time - _lastHit < 0.12f) return;
+            float dv = c.impulse.magnitude / Mathf.Max(_car.spec ? _car.spec.mass : 800f, 1f);
+            if (IsGround(c, _car)) dv -= 3f; // bottoming out / landings only when hard
+            if (dv < 0.8f) return;
+            _lastHit = Time.time;
+            if (dv < 4f) Shot(Sfx.Thud, impactVolume * Mathf.InverseLerp(0.8f, 4f, dv) * 0.8f + 0.15f, Bus.Impacts);
+            else Shot(Sfx.Crunch, impactVolume * Mathf.Clamp01(0.5f + dv / 16f), Bus.Impacts);
+        }
+
+        void OnCollisionStay(Collision c)
+        {
+            if (IsGround(c, _car)) return;
+            Vector3 rel = c.relativeVelocity;
+            if (c.contactCount > 0) rel = Vector3.ProjectOnPlane(rel, c.GetContact(0).normal);
+            _scrapeTarget = Mathf.Max(_scrapeTarget, Mathf.InverseLerp(2f, 20f, rel.magnitude));
         }
 
         static void Set(AudioSource s, float vol, float pitch)
@@ -111,147 +284,6 @@ namespace RubberbandRacing.Vehicle
                 if (!s.isPlaying) s.Play();
             }
             else if (s.isPlaying) s.Stop();
-        }
-
-        // ── Synthesis ──────────────────────────────────────────────────────────────────────
-        // Loops are exactly 1 s and built from components with whole-hertz periods, so they loop without a click.
-
-        /// <summary>
-        /// A V10 at <see cref="LoopRpm"/>: a train of firing pulses (5 per crank revolution) with a fixed
-        /// per-cylinder variation for growl, each pulse ringing at two exhaust resonances, plus pulse-gated noise.
-        /// Off-load pulses are weaker and duller, with random pops (overrun crackle).
-        /// </summary>
-        static AudioClip MakeEngine(string name, bool onLoad)
-        {
-            const int cylinders = 10;
-            float firing = LoopRpm / 60f * cylinders / 2f;           // 750 Hz
-            int cycle = Mathf.RoundToInt(Rate / (firing / cylinders)); // samples per 2 revolutions (588)
-            int len = Rate;
-            int warm = cycle * 4;
-            var data = new float[len + warm];
-            var rng = new System.Random(onLoad ? 11 : 12);
-            float[] cylAmp = new float[cylinders];
-            for (int c = 0; c < cylinders; c++) cylAmp[c] = 0.75f + 0.25f * (float)rng.NextDouble();
-
-            float res1 = onLoad ? 2300f : 1500f, res2 = onLoad ? 5200f : 3100f;
-            float decay = onLoad ? 26f : 34f;
-            int pulseLen = 300;
-            for (int start = 0, k = 0; start < data.Length; start = Mathf.RoundToInt(++k * (float)cycle / cylinders))
-            {
-                float amp = cylAmp[k % cylinders] * (onLoad ? 1f : 0.45f);
-                for (int i = 0; i < pulseLen && start + i < data.Length; i++)
-                {
-                    float t = i / (float)Rate;
-                    float env = Mathf.Exp(-i / decay);
-                    float s = Mathf.Sin(2f * Mathf.PI * res1 * t) + 0.45f * Mathf.Sin(2f * Mathf.PI * res2 * t + 1f);
-                    // Body: a smoother lobe at the firing rate.
-                    float body = Mathf.Exp(-i / (decay * 3f)) * 0.9f;
-                    data[start + i] += amp * (s * env + body);
-                }
-            }
-            // Pulse-gated breath noise, and overrun pops off-load.
-            float lp = 0f;
-            for (int i = 0; i < data.Length; i++)
-            {
-                float n = (float)rng.NextDouble() * 2f - 1f;
-                lp += (n - lp) * (onLoad ? 0.5f : 0.25f);
-                float gate = 0.5f + 0.5f * Mathf.Cos(2f * Mathf.PI * firing * i / Rate);
-                data[i] += lp * gate * (onLoad ? 0.5f : 0.35f);
-            }
-            if (!onLoad)
-            {
-                for (int p = 0; p < 9; p++)
-                {
-                    int at = warm + rng.Next(len - 3000);
-                    float a = 1.5f + 2f * (float)rng.NextDouble();
-                    for (int i = 0; i < 2500; i++)
-                        data[at + i] += a * ((float)rng.NextDouble() * 2f - 1f) * Mathf.Exp(-i / 260f);
-                }
-            }
-            // DC removal (the pulses are one-sided).
-            var outData = new float[len];
-            float mean = 0f;
-            for (int i = 0; i < len; i++) mean += data[warm + i];
-            mean /= len;
-            for (int i = 0; i < len; i++) outData[i] = data[warm + i] - mean;
-            Normalize(outData, 0.8f);
-            return Clip(name, outData);
-        }
-
-        /// <summary>Tyre squeal: a wobbling tone around 800 Hz with a harmonic and some hiss.</summary>
-        static AudioClip MakeSqueal()
-        {
-            var d = new float[Rate];
-            var rng = new System.Random(21);
-            float phase = 0f, bp = 0f, bp2 = 0f;
-            for (int i = 0; i < d.Length; i++)
-            {
-                float t = i / (float)Rate;
-                float f = 820f + 70f * Mathf.Sin(2f * Mathf.PI * 7f * t) + 35f * Mathf.Sin(2f * Mathf.PI * 13f * t + 2f);
-                phase += 2f * Mathf.PI * f / Rate;
-                float am = 0.75f + 0.25f * Mathf.Sin(2f * Mathf.PI * 23f * t);
-                float n = (float)rng.NextDouble() * 2f - 1f;
-                bp += (n - bp) * 0.3f;
-                bp2 += (bp - bp2) * 0.3f;
-                d[i] = am * (Mathf.Sin(phase) + 0.35f * Mathf.Sin(2f * phase + 0.5f)) + (bp - bp2) * 1.2f;
-            }
-            Normalize(d, 0.7f);
-            return Clip("TyreSqueal", d);
-        }
-
-        /// <summary>Grass and gravel: low brown noise with random thumps.</summary>
-        static AudioClip MakeRumble()
-        {
-            var d = new float[Rate];
-            var rng = new System.Random(31);
-            float lp = 0f, lp2 = 0f;
-            for (int i = 0; i < d.Length; i++)
-            {
-                float n = (float)rng.NextDouble() * 2f - 1f;
-                lp += (n - lp) * 0.06f;
-                lp2 += (lp - lp2) * 0.15f;
-                d[i] = lp2 * 3f + ((float)rng.NextDouble() * 2f - 1f) * 0.08f;
-            }
-            for (int k = 0; k < 40; k++)
-            {
-                int at = rng.Next(d.Length - 1500);
-                float a = 0.2f + 0.4f * (float)rng.NextDouble();
-                for (int i = 0; i < 1500; i++) d[at + i] += a * Mathf.Sin(i * 0.02f) * Mathf.Exp(-i / 300f);
-            }
-            Normalize(d, 0.7f);
-            return Clip("GrassRumble", d);
-        }
-
-        /// <summary>Wind: band-passed noise with a slow swell.</summary>
-        static AudioClip MakeWind()
-        {
-            var d = new float[Rate];
-            var rng = new System.Random(41);
-            float a = 0f, b = 0f;
-            for (int i = 0; i < d.Length; i++)
-            {
-                float n = (float)rng.NextDouble() * 2f - 1f;
-                a += (n - a) * 0.12f;
-                b += (a - b) * 0.04f;
-                float swell = 0.8f + 0.2f * Mathf.Sin(2f * Mathf.PI * 2f * i / Rate);
-                d[i] = (a - b) * swell;
-            }
-            Normalize(d, 0.6f);
-            return Clip("Wind", d);
-        }
-
-        static AudioClip Clip(string name, float[] data)
-        {
-            var c = AudioClip.Create(name, data.Length, 1, Rate, false);
-            c.SetData(data, 0);
-            return c;
-        }
-
-        static void Normalize(float[] d, float peak)
-        {
-            float m = 1e-6f;
-            foreach (var v in d) m = Mathf.Max(m, Mathf.Abs(v));
-            for (int i = 0; i < d.Length; i++) d[i] *= peak / m;
         }
     }
 }
