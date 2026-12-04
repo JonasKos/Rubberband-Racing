@@ -10,6 +10,12 @@ namespace RubberbandRacing.Track
         public TrackReport report;
         /// <summary>The band scaled to track size before any processing (debug overlay).</summary>
         public List<Vector2> scaledBand;
+        /// <summary>
+        /// Per sample: where that piece of track came from on the band, as a fraction (0..1) of the band's arc length
+        /// from its first point. It follows each point through untangling (which reverses stretches) and relaxing, so it
+        /// is the true band ↔ track correspondence (the band → track dive morph uses it).
+        /// </summary>
+        public float[] bandParams;
     }
 
     /// <summary>
@@ -55,22 +61,25 @@ namespace RubberbandRacing.Track
             // 2. Resample to the working spacing and smooth out the band's node polygon.
             int n = Mathf.Max(32, Mathf.RoundToInt(settings.targetLength / settings.workSpacing));
             pts = Polyline.Resample(pts, n);
+            // Each work point remembers where on the band it started; the list is permuted along with the points.
+            var param = new List<float>(n);
+            for (int i = 0; i < n; i++) param.Add((float)i / n);
             for (int i = 0; i < settings.initialSmoothPasses; i++) Laplacian(pts, 0.5f);
             NormaliseLength(pts, settings.targetLength);
 
             // 3–5. Crossings and relaxation; repeat if relaxing moved or created crossings.
-            var bridges = ResolveAndRelax(pts, settings, report);
+            var bridges = ResolveAndRelax(pts, param, settings, report);
 
             // 6–7. Heights, knots, spline, samples.
-            Build(result, pts, bridges, settings, scale, centroid);
+            Build(result, pts, param, bridges, settings, scale, centroid);
 
             // Thrown bands are curvy: if no grid straight exists, straighten the least-curvy stretch and redo.
             var grid = new StartGrid(result.samples, settings);
             if (grid.Fallback(false) < 0f && grid.Fallback(true) < 0f && Straighten(pts, bridges, settings))
             {
                 report.straightened = true;
-                bridges = ResolveAndRelax(pts, settings, report);
-                Build(result, pts, bridges, settings, scale, centroid);
+                bridges = ResolveAndRelax(pts, param, settings, report);
+                Build(result, pts, param, bridges, settings, scale, centroid);
             }
 
             // 8. Validate what will actually be driven.
@@ -80,11 +89,11 @@ namespace RubberbandRacing.Track
             return result;
         }
 
-        static List<Bridge> ResolveAndRelax(List<Vector2> pts, TrackGenSettings s, TrackReport report)
+        static List<Bridge> ResolveAndRelax(List<Vector2> pts, List<float> param, TrackGenSettings s, TrackReport report)
         {
             for (int round = 0; round < MaxOuterRounds; round++)
             {
-                var bridges = ResolveCrossings(pts, s, report);
+                var bridges = ResolveCrossings(pts, param, s, report);
                 bool relaxed = Relax(pts, bridges, s);
                 if (MatchCrossingsToBridges(pts, bridges, s))
                 {
@@ -96,7 +105,7 @@ namespace RubberbandRacing.Track
             return new List<Bridge>();
         }
 
-        static void Build(TrackGenResult result, List<Vector2> pts, List<Bridge> bridges, TrackGenSettings s, float scale, Vector2 centroid)
+        static void Build(TrackGenResult result, List<Vector2> pts, List<float> param, List<Bridge> bridges, TrackGenSettings s, float scale, Vector2 centroid)
         {
             int n = pts.Count;
             var heights = ComputeHeights(n, s.targetLength / n, bridges, s);
@@ -112,6 +121,47 @@ namespace RubberbandRacing.Track
                 bandCentroid = centroid,
             };
             result.samples = result.layout.BuildSamples();
+            result.bandParams = SampleBandParams(result.samples, pts, param);
+        }
+
+        /// <summary>
+        /// Carries the work points' band parameters over to the samples. Knots and samples start at work point 0 and run
+        /// the same way, so a sample's arc fraction says roughly which work point it is near; the nearest work point
+        /// within a few of that one gives its parameter. Parameters are interpolated only between neighbours that are
+        /// also neighbours on the band (not across an untangle junction).
+        /// </summary>
+        static float[] SampleBandParams(TrackSamples samples, List<Vector2> pts, List<float> param)
+        {
+            int n = pts.Count, m = samples.Count;
+            var cum = new float[n + 1];
+            float total = CumulativeArc(pts, cum);
+            var result = new float[m];
+            int w = 0;
+            const int window = 4;
+            float jump = 3f / n;
+            for (int i = 0; i < m; i++)
+            {
+                Vector3 sp = samples.positions[i];
+                var q = new Vector2(sp.x, sp.z);
+                float arc = (float)i / m * total;
+                while (w < n - 1 && cum[w + 1] < arc) w++;
+                // Nearest work segment around the expected one.
+                float best = float.MaxValue, bestParam = param[w];
+                for (int k = -window; k <= window; k++)
+                {
+                    int a = ((w + k) % n + n) % n, b = (a + 1) % n;
+                    Vector2 ab = pts[b] - pts[a];
+                    float f = Mathf.Clamp01(Vector2.Dot(q - pts[a], ab) / Mathf.Max(ab.sqrMagnitude, 1e-9f));
+                    float d = (q - (pts[a] + ab * f)).sqrMagnitude;
+                    if (d >= best) continue;
+                    best = d;
+                    float pa = param[a], pb = param[b];
+                    float delta = Mathf.DeltaAngle(pa * 360f, pb * 360f) / 360f; // wrap-aware
+                    bestParam = Mathf.Abs(delta) <= jump ? Mathf.Repeat(pa + delta * f, 1f) : (f < 0.5f ? pa : pb);
+                }
+                result[i] = bestParam;
+            }
+            return result;
         }
 
         /// <summary>
@@ -162,7 +212,7 @@ namespace RubberbandRacing.Track
 
         // ---------------------------------------------------------------- crossings
 
-        static List<Bridge> ResolveCrossings(List<Vector2> pts, TrackGenSettings s, TrackReport report)
+        static List<Bridge> ResolveCrossings(List<Vector2> pts, List<float> param, TrackGenSettings s, TrackReport report)
         {
             int n = pts.Count;
             float spacing = Polyline.Length(pts) / n;
@@ -194,6 +244,7 @@ namespace RubberbandRacing.Track
                 Crossing worst = crossings[0];
                 foreach (var c in crossings) if (c.angleDeg < worst.angleDeg) worst = c;
                 Polyline.UncrossTwoOpt(pts, worst.segA, worst.segB);
+                Polyline.UncrossTwoOpt(param, worst.segA, worst.segB);
                 report.untangled++;
             }
             return new List<Bridge>();

@@ -243,5 +243,45 @@ namespace RubberbandRacing.Tests
             ccw.Reverse();
             Assert.IsFalse(StartGrid.ClockwiseIsReversed(TrackSamples.FromPolyline(ccw, 4f)), "clockwise lap runs native");
         }
-    }
+    
+        /// <summary>A circle with smaller circles riding on it (epitrochoid): a band thrown with several loops.</summary>
+        static List<Vector2> Loopy(int loops = 7, float loopSize = 0.3f) =>
+            Parametric(t => (new Vector2(Mathf.Cos(t), Mathf.Sin(t)) + loopSize * new Vector2(Mathf.Cos(loops * t), Mathf.Sin(loops * t))) * 0.03f);
+
+        [Test]
+        public void BandParams_FollowPointsThroughUntangling()
+        {
+            var band = Loopy();
+            var r = TrackGenerator.Generate(band, S);
+            Assert.Greater(r.report.untangled, 0, "the shape must need untangling for this test to mean anything");
+            var t = r.samples;
+            Assert.AreEqual(t.Count, r.bandParams.Length);
+
+            int m = band.Count;
+            var cum = new float[m + 1];
+            for (int j = 0; j < m; j++) cum[j + 1] = cum[j] + (band[(j + 1) % m] - band[j]).magnitude;
+            var bins = new bool[64];
+            int jumps = 0;
+            float worst = 0f;
+            for (int i = 0; i < t.Count; i++)
+            {
+                float u = r.bandParams[i];
+                Assert.That(u, Is.InRange(0f, 1f));
+                bins[Mathf.Min(63, (int)(u * 64))] = true;
+                float du = Mathf.Abs(Mathf.DeltaAngle(u * 360f, r.bandParams[(i + 1) % t.Count] * 360f) / 360f);
+                if (du > 0.01f) jumps++;
+
+                // The band point a sample claims to come from is close to the sample (mapped back to band scale).
+                float arc = u * cum[m];
+                int k = 0;
+                while (k < m - 1 && cum[k + 1] < arc) k++;
+                Vector2 onBand = Vector2.Lerp(band[k], band[(k + 1) % m], (arc - cum[k]) / Mathf.Max(cum[k + 1] - cum[k], 1e-9f));
+                Vector2 sample = new Vector2(t.positions[i].x, t.positions[i].z) / r.layout.scale + r.layout.bandCentroid;
+                worst = Mathf.Max(worst, (onBand - sample).magnitude / cum[m]);
+            }
+            foreach (var b in bins) Assert.IsTrue(b, "every part of the band maps to some piece of track");
+            Assert.AreEqual(2 * r.report.untangled, jumps, "each 2-opt untangle leaves exactly two junctions");
+            Assert.Less(worst, 0.02f, "samples stay within 2 % of the band's length of where they came from");
+        }
+}
 }

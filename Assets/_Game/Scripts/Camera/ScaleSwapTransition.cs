@@ -99,30 +99,43 @@ namespace RubberbandRacing.CameraControl
                 _to[i] = new Vector3(b.x, b.y + ribbonLift, b.z);
             }
 
-            // Band polyline arc lengths (XZ).
+            // Band polyline arc lengths (XZ). The nodes are in the same order as the shape the track was generated from.
             int m = nodes.Length;
             var cum = new float[m + 1];
             for (int i = 0; i < m; i++) cum[i + 1] = cum[i] + Flat(nodes[(i + 1) % m] - nodes[i]).magnitude;
             float perim = Mathf.Max(cum[m], 1e-6f);
 
-            // Line the two loops up at the start point, then pick the direction that fits better.
-            float s0 = NearestArc(nodes, cum, _startBand) / perim;
-            Vector3[] best = null;
-            float bestErr = float.MaxValue;
-            for (int sign = -1; sign <= 1; sign += 2)
+            var param = _track.result.bandParams;
+            if (param != null && param.Length == n)
             {
-                var from = new Vector3[n];
-                float err = 0f;
+                // The generator's own correspondence: every track sample starts at the band point it came from, so
+                // loops that were untangled or widened grow out of their own spot on the band.
+                _from = new Vector3[n];
                 for (int i = 0; i < n; i++)
                 {
-                    float v = Mathf.Repeat((i * t.spacing - startDistance) / t.length, 1f);
-                    from[i] = AtArc(nodes, cum, Mathf.Repeat(s0 + sign * v, 1f) * perim);
-                    from[i].y = bandHeight;
-                    err += (Flat(from[i] - _to[i])).sqrMagnitude;
+                    _from[i] = AtArc(nodes, cum, param[i] * perim);
+                    _from[i].y = bandHeight;
                 }
-                if (err < bestErr) { bestErr = err; best = from; }
             }
-            _from = best;
+            else
+            {
+                // Fallback: line the two loops up at the start point, then pick the direction that fits better.
+                float s0 = NearestArc(nodes, cum, _startBand) / perim;
+                float bestErr = float.MaxValue;
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    var from = new Vector3[n];
+                    float err = 0f;
+                    for (int i = 0; i < n; i++)
+                    {
+                        float v = Mathf.Repeat((i * t.spacing - startDistance) / t.length, 1f);
+                        from[i] = AtArc(nodes, cum, Mathf.Repeat(s0 + sign * v, 1f) * perim);
+                        from[i].y = bandHeight;
+                        err += (Flat(from[i] - _to[i])).sqrMagnitude;
+                    }
+                    if (err < bestErr) { bestErr = err; _from = from; }
+                }
+            }
             _cur = new Vector3[n];
             _verts = new Vector3[n * 2];
 

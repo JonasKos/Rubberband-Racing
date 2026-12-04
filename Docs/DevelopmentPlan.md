@@ -152,7 +152,12 @@ Assets/_Game/
 - **M3 done** (signed off as a proof of concept after playtesting; fine-tune the feel in M6). The autopilot laps all 8 saved tracks in 57–81 s with no resets. 28 EditMode tests pass. See section 10.
 - **M4 done** (pending a hands-on playtest with real players; start pick reworked after first feedback: click on the band, always clockwise, no track overlay). Verified with the Editor as host and a Windows build as client, both over LAN/localhost and over Relay with a join code: the client's streamed band, its candidate, votes, a client start pick and the confirmed start all reach the other side. 35 EditMode tests pass. See section 11.
 - **M5 done** (pending a hands-on playtest with real players). The first full playable loop. Verified with the Editor as host and a Windows build as client (LAN/localhost, both on autoplay, plus a bot): dive, start lights, a 1-lap race with the client's car tracked on the host, results and back to the lobby on both sides. 37 EditMode tests pass. See section 12.
-- **Next: M6 (feel & polish).** Engine/tyre audio, VFX, a real HUD/minimap/results screen (the race HUD is OnGUI), art pass, trackside dressing, a proper material morph in the dive.
+- **M6 in progress**, in chunks, each signed off at proof-of-concept quality:
+  - **M6a car audio + tyre effects: built** (pending a listen). Verified in TrackLab and in a host + client race. See section 13.
+  - M6b HUD, minimap and results screen in UI Toolkit (replaces the OnGUI `RaceHUD`; also the time trial HUD).
+  - M6c art pass: car model, track and grass materials, sky, lighting, post-processing.
+  - M6d trackside dressing: barriers, run-off, grandstands and trees placed along the spline.
+  - M6e the dive: a proper material morph (felt → grass), plus band/throw look tuning left over from M1.
 
 ## 8. M1 implementation notes & decisions
 **Scale.** Real tabletop units (metres). The band's relaxed circumference is 0.24 m with 64 nodes. The play mat is 2.4 × 3 m on a wooden floor. Throws start from a hand point above the mat's near edge. The band renders as a flat 4.5 × 0.8 mm strip. It rolls up onto its edge in tight bends: roll grows with in-plane curvature, follows the bend direction (so it passes through flat where a curve reverses), plus a little noise so it never lies perfectly flat. The rolled cross-section is lifted to rest on the floor. This is render-only; the physics is unchanged. Settings are on `BandRenderer`. The look gets a proper art pass in M6.
@@ -327,6 +332,8 @@ At release the band is a stretched (by throw speed), slightly wobbly ellipse wit
 - **Swap at 2.7 s** (camera ≈ 200 m up at track scale): the floor hides and the track world and cars show. The image is the same, except that kerbs appear. That was confirmed frame by frame.
 - At the end of the dive the chase cam (`CarCamera`) takes over, with the same pose and FOV.
 - The mat's felt texture doesn't morph; the grass disc covers it. A shader-based morph is left for M6.
+- **Morph correspondence (fixed in M6).** The first version paired band and track points by arc length from the start point. Bands with loops broke that: untangling reverses whole stretches (2-opt), and tiny loops are widened to the minimum corner radius. Loops crumpled into spikes or flattened into lines mid-morph, then reappeared elsewhere. Now the generator tags every work point with its band arc position (`TrackGenResult.bandParams`). The tag is permuted with the points through 2-opt and carried over to the samples. Each sample morphs from the exact band point it came from, so loops grow out of their own spot. The arc-length pairing remains only as a fallback. Tested by `BandParams_FollowPointsThroughUntangling`. On real throws with 3–6 crossings, samples stay within ~1 % of the band length of their source.
+- Known: the ribbon is lifted 0.5 mm in band space (= ~7.5 m at track scale) to win the depth test over the mat. That shifts it slightly toward the camera, so at the swap the outer parts of the frame jump by up to ~1 % (a few pixels).
 
 **Cars** (`Net/NetworkCar`, `Prefabs/NetworkCar.prefab` = Car prefab variant + `NetworkObject`).
 - The host spawns one per band on the grid in random order. Players own theirs; the host owns the bot cars. Body colour = band colour.
@@ -348,3 +355,17 @@ At release the band is a stretched (by throw speed), slightly wobbly ellipse wit
 - No host checks on owner-reported car movement yet (speed, teleports).
 - The other cars' wheels don't turn or steer on proxies.
 - Ties on progress before the start are broken by object id (the grid order isn't used).
+
+
+## 13. M6 implementation notes & decisions
+**M6a: car audio and tyre effects** (`Scripts/Vehicle/`, all three on `Car.prefab`, so `NetworkCar.prefab` inherits them):
+- `CarFeel` gives the telemetry the audio and effects use. It works the same on a simulated car and on a network proxy (whose `CarController` is disabled). Proxy velocity and angular velocity come from finite differences of the body pose. Each wheel does its own ground raycast. A proxy's throttle is estimated from acceleration against drag. Its front wheels borrow the rear slip angle, because the steer angle isn't sent.
+  - Slip is 0..1 from the slip angle (5.5° → 12°; peak grip is 5–8°), plus launch wheelspin on the rear (throttle below 80 km/h), which also revs the engine.
+  - The car is very planted: a full-lock flick at 104 km/h only reaches ~9°. So squeal and marks mostly come from real slides, launches and spins. That is fine for an F1 car.
+  - `Visible` is off while the car is hidden before the dive swap (`NetworkCar.SetVisible`).
+- The gearbox moved to `CarSpec.GearFor`, so proxies get gear and rpm from their speed.
+- `CarAudio` synthesises everything at startup (no assets yet). The engine is a V10 (pulse train at 9000 rpm with per-cylinder variation and two exhaust resonances) in two 1 s loops: on-load, and off-load with overrun pops. They are crossfaded by load and pitched by rpm. There are also tyre squeal, grass rumble and wind loops. Every layer is 3D (log rolloff, min 12 m, Doppler 0.6), so other cars pass by naturally. Recorded samples can replace the synth later without changing the interface.
+- `CarEffects`: one world-space particle system per car, with particles emitted by hand at each wheel: white smoke on tarmac above slip 0.35, brown dust on grass. Skid marks go into `Skidmarks`, one shared dynamic mesh: a ring buffer of 4096 quads with alpha in vertex colour. It is parented under `TrackWorld.Current`, so it hides and is destroyed with the race world. The time trial clears it on start.
+- Materials: `Smoke.mat` and `Skidmark.mat` (URP Particles/Unlit, transparent) and `Textures/SoftDot.png`.
+- Proxies now also get `roadSurface`, so their effects can tell tarmac from grass.
+
