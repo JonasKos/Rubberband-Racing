@@ -1,4 +1,5 @@
 using RubberbandRacing.Track;
+using RubberbandRacing.UI;
 using RubberbandRacing.Vehicle;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -24,9 +25,16 @@ namespace RubberbandRacing.Race
         public bool Active { get; private set; }
         public CarController Car => _car;
         public LapTracker Tracker => _tracker;
-        public double LastLap => _lastLap;
-        public double BestLap => _bestLap;
-        public int Lap => _lap;
+        public LapTiming Timing { get; private set; } = new LapTiming();
+        public double LastLap => Timing.LastLap;
+        public double BestLap => Timing.BestLap;
+        public int Lap => Timing.Lap;
+        public TrackSamples Samples => _samples;
+        /// <summary>Start line pose (for the minimap).</summary>
+        public GridSlot StartLine => _grid != null ? _grid.StartLine(_startDistance, _reversed) : default;
+        /// <summary>A short message for the HUD: text and a style (good / bad / best / null).</summary>
+        public event System.Action<string, string> Flashed;
+        public double Now => Time.timeAsDouble;
         public int Resets { get; private set; }
         /// <summary>Dev stats since Begin: seconds with a wheel off the ground at speed (crests), and the most a
         /// wheel was off at once.</summary>
@@ -55,15 +63,6 @@ namespace RubberbandRacing.Race
         LapTracker _tracker;
         GameObject _startLine;
 
-        double _lapStart = -1;
-        int _lap;
-        bool _lapValid;
-        readonly double[] _splits = new double[LapTracker.Sectors];
-        double[] _bestSplits;
-        double _lastLap = -1, _bestLap = -1;
-        bool _lastValid;
-        string _message;
-        float _messageUntil;
         float _flipTimer, _stuckTimer;
         CarAutopilot _autopilot;
 
@@ -77,9 +76,8 @@ namespace RubberbandRacing.Race
             _reversed = reversed;
             _width = width;
             _road = road;
-            _bestLap = -1;
-            _bestSplits = null;
-            _lastLap = -1;
+            Timing = new LapTiming();
+            Timing.Changed += OnTiming;
             Resets = 0;
             AirTime = 0f;
             MaxSpeedKmh = 0f;
@@ -128,10 +126,8 @@ namespace RubberbandRacing.Race
             var pole = _grid.Slots(_startDistance, _reversed, 1)[0];
             _car.Teleport(pole.position + Vector3.up * 0.1f, pole.rotation);
             _tracker = new LapTracker(_samples, _startDistance, _reversed, pole.position, Time.fixedTimeAsDouble);
-            _tracker.SectorCrossed += OnSector;
-            _lapStart = -1;
-            _lap = 0;
-            _lapValid = true;
+            _tracker.SectorCrossed += Timing.OnSector;
+            Timing.Restart();
             _flipTimer = _stuckTimer = 0f;
             if (chaseCamera && chaseCamera.enabled) chaseCamera.Snap();
         }
@@ -149,46 +145,22 @@ namespace RubberbandRacing.Race
 
         void Invalidate(string why)
         {
-            if (_lapStart < 0 || !_lapValid) return;
-            _lapValid = false;
-            Flash($"Lap invalidated: {why}");
+            if (Timing.Invalidate()) Flash($"LAP INVALID · {why.ToUpperInvariant()}", "bad");
         }
 
-        void Flash(string text, float seconds = 2.5f)
-        {
-            _message = text;
-            _messageUntil = Time.time + seconds;
-        }
+        void Flash(string text, string style = null) => Flashed?.Invoke(text, style);
 
-        void OnSector(int sector, double time)
+        void OnTiming(LapTiming.Event e)
         {
-            if (sector == 0)
+            if (e.kind == LapTiming.EventKind.LapDone)
             {
-                if (_lapStart >= 0)
-                {
-                    double lapTime = time - _lapStart;
-                    _lastLap = lapTime;
-                    _lastValid = _lapValid;
-                    if (_lapValid && (_bestLap < 0 || lapTime < _bestLap))
-                    {
-                        Flash(_bestLap < 0 ? $"Lap {_lap}: {Format(lapTime)}" : $"New best! {Format(lapTime)} ({Delta(lapTime - _bestLap)})");
-                        _bestLap = lapTime;
-                        _splits[0] = lapTime;
-                        _bestSplits = (double[])_splits.Clone();
-                    }
-                    else Flash($"Lap {_lap}: {Format(lapTime)}{(_lapValid ? "" : " (invalid)")}");
-                }
-                _lapStart = time;
-                _lap++;
-                _lapValid = true;
-                for (int i = 0; i < _splits.Length; i++) _splits[i] = -1;
+                string time = HudFormat.Time(e.time);
+                if (!e.valid) Flash($"LAP {e.lap}  {time}  INVALID", "bad");
+                else if (double.IsNaN(e.delta)) Flash($"LAP {e.lap}  {time}");
+                else if (e.newBest) Flash($"NEW BEST  {time}  {HudFormat.Delta(e.delta)}", "best");
+                else Flash($"LAP {e.lap}  {time}  {HudFormat.Delta(e.delta)}", "bad");
             }
-            else if (_lapStart >= 0)
-            {
-                double split = time - _lapStart;
-                _splits[sector] = split;
-                if (_bestSplits != null && _bestSplits[sector] > 0) Flash($"S{sector}  {Delta(split - _bestSplits[sector])}", 2f);
-            }
+            else if (!double.IsNaN(e.delta)) Flash($"S{e.sector}  {HudFormat.Delta(e.delta)}", e.delta < 0 ? "good" : "bad");
         }
 
         void FixedUpdate()
@@ -217,7 +189,7 @@ namespace RubberbandRacing.Race
             {
                 if (kb.rKey.wasPressedThisFrame) { ResetToTrack("reset"); return; }
                 if (kb.backspaceKey.wasPressedThisFrame) { ToGrid(); return; }
-                if (kb.pKey.wasPressedThisFrame) { Autopilot = !Autopilot; Flash(Autopilot ? "Autopilot on" : "Autopilot off", 1.5f); }
+                if (kb.pKey.wasPressedThisFrame) { Autopilot = !Autopilot; Flash(Autopilot ? "AUTOPILOT ON" : "AUTOPILOT OFF"); }
             }
 
             // Auto reset: upside down, stuck, or fell off the world.
@@ -228,50 +200,6 @@ namespace RubberbandRacing.Race
             if (_flipTimer > flippedResetDelay) ResetToTrack("reset");
             else if (_stuckTimer > stuckResetDelay) ResetToTrack("reset");
             else if (t.position.y < _fallHeight) ResetToTrack("reset");
-        }
-
-        // ------------------------------------------------------------ HUD (placeholder until M6)
-
-        static string Format(double t)
-        {
-            if (t < 0) return "-:--.---";
-            int m = (int)(t / 60.0);
-            return $"{m}:{t - m * 60.0:00.000}";
-        }
-
-        static string Delta(double d) => (d >= 0 ? "+" : "−") + System.Math.Abs(d).ToString("0.000");
-
-        GUIStyle _big, _mid, _box, _center;
-
-        void OnGUI()
-        {
-            if (!Active || !_car) return;
-            _big ??= new GUIStyle(GUI.skin.label) { fontSize = 46, fontStyle = FontStyle.Bold, alignment = TextAnchor.LowerLeft };
-            _mid ??= new GUIStyle(GUI.skin.label) { fontSize = 18, richText = true };
-            _box ??= new GUIStyle(GUI.skin.box) { fontSize = 16, richText = true, alignment = TextAnchor.UpperLeft, padding = new RectOffset(10, 10, 8, 8) };
-            _center ??= new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, richText = true };
-
-            // Speed + gear, bottom left.
-            string gear = _car.Gear < 0 ? "R" : _car.Gear.ToString();
-            GUI.Label(new Rect(24, Screen.height - 110, 400, 60), $"{_car.SpeedKmh:0} km/h", _big);
-            GUI.Label(new Rect(28, Screen.height - 48, 400, 30), $"Gear <b>{gear}</b>   {_car.Rpm:0} rpm{(_car.WheelsOnGrass > 0 ? "   <color=#8f8>grass</color>" : "")}", _mid);
-
-            // Timing, top right.
-            double now = Time.timeAsDouble;
-            double current = _lapStart >= 0 ? now - _lapStart : -1;
-            string valid = _lapStart >= 0 && !_lapValid ? "  <color=#f66>invalid</color>" : "";
-            string text = $"<b>Lap {Mathf.Max(_lap, 1)}</b>{valid}\n" +
-                          $"Current  {Format(current)}\n" +
-                          $"Last     {Format(_lastLap)}{(_lastLap >= 0 && !_lastValid ? " <color=#f66>×</color>" : "")}\n" +
-                          $"Best     {Format(_bestLap)}\n";
-            for (int s = 1; s < LapTracker.Sectors; s++)
-                if (_splits[s] > 0) text += $"S{s}  {Format(_splits[s])}{(_bestSplits != null && _bestSplits[s] > 0 ? "  " + Delta(_splits[s] - _bestSplits[s]) : "")}\n";
-            text += $"<size=12>Track {_samples.length / 1000f:0.00} km · R reset · Backspace grid · P autopilot · Esc exit</size>";
-            GUI.Box(new Rect(Screen.width - 350, 10, 340, 175), text, _box);
-
-            if (_tracker.WrongWay) GUI.Label(new Rect(0, Screen.height * 0.25f, Screen.width, 40), "<color=#f44>WRONG WAY</color>", _center);
-            else if (_lapStart < 0) GUI.Label(new Rect(0, Screen.height * 0.25f, Screen.width, 40), "Cross the line to start the clock", _center);
-            if (Time.time < _messageUntil) GUI.Label(new Rect(0, Screen.height * 0.32f, Screen.width, 40), _message, _center);
         }
 
         void OnDisable() => End();

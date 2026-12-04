@@ -1,6 +1,7 @@
 .band-hud {
     flex-grow: 1;
     -unity-font-style: normal;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-Bold.ttf");
 }
 
 .hint {
@@ -21,10 +22,10 @@
     left: 0;
     right: 0;
     -unity-text-align: middle-center;
-    font-size: 22px;
+    font-size: 26px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
     color: white;
-    -unity-text-outline-width: 0.6px;
-    -unity-text-outline-color: rgba(0, 0, 0, 0.9);
+    text-shadow: 2px 2px 0px rgb(52, 40, 70);
     opacity: 0;
 }
 
@@ -37,11 +38,10 @@
 }
 
 .status {
-    font-size: 20px;
+    font-size: 22px;
     margin-top: 8px;
-    -unity-font-style: bold;
-    -unity-text-outline-width: 0.6px;
-    -unity-text-outline-color: rgba(0, 0, 0, 0.9);
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
+    text-shadow: 2px 2px 0px rgb(52, 40, 70);
 }
 
 .dots {
@@ -50,13 +50,13 @@
 }
 
 .dot {
-    width: 16px;
-    height: 16px;
+    width: 20px;
+    height: 20px;
     margin: 0 5px;
-    border-radius: 8px;
-    background-color: rgb(255, 255, 255);
-    border-width: 1.5px;
-    border-color: rgba(0, 0, 0, 0.6);
+    border-radius: 10px;
+    background-color: rgb(255, 122, 60);
+    border-width: 3px;
+    border-color: rgb(52, 40, 70);
 }
 
 .dot-used {
@@ -86,25 +86,26 @@
     width: 150px;
     margin-bottom: 8px;
     margin-left: 8px;
-    padding: 4px;
-    border-radius: 6px;
-    background-color: rgba(10, 14, 18, 0.72);
+    padding: 5px;
+    border-radius: 10px;
+    background-color: rgb(255, 248, 234);
     border-width: 2px;
-    border-color: rgba(255, 255, 255, 0.08);
+    border-bottom-width: 5px;
+    border-color: rgb(52, 40, 70);
 }
 
 .tile:hover {
-    border-color: rgba(255, 255, 255, 0.35);
+    background-color: rgb(255, 236, 200);
 }
 
 .tile-viewed {
-    border-color: rgb(255, 255, 255);
+    background-color: rgb(255, 214, 120);
 }
 
 .tile-graphic {
     height: 110px;
-    background-color: rgba(30, 60, 45, 0.55);
-    border-radius: 4px;
+    background-color: rgb(120, 182, 150);
+    border-radius: 6px;
 }
 
 .tile-row {
@@ -115,19 +116,20 @@
 }
 
 .tile-name {
-    font-size: 13px;
-    -unity-font-style: bold;
+    font-size: 14px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
+    text-shadow: 2px 2px 0px rgb(52, 40, 70);
     padding: 0;
     margin: 0;
 }
 
 .tile-status {
-    font-size: 11px;
-    color: rgba(255, 255, 255, 0.65);
+    font-size: 12px;
+    color: rgb(120, 100, 135);
     padding: 0;
     margin: 0;
 }
 
 .status-done {
-    color: rgb(120, 230, 120);
+    color: rgb(40, 160, 80);
 }

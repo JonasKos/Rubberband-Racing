@@ -39,7 +39,7 @@ namespace RubberbandRacing.Audio
         /// <summary>Starts blending to a snapshot over <paramref name="seconds"/> (0 = jump).</summary>
         public static void SetSnapshot(Snapshot s, float seconds)
         {
-            if (s == Current) return;
+            if (s == Current && seconds > 0f) return; // a 0 s set always jumps, even mid-blend
             Current = s;
             if (seconds <= 0f) Levels(s).CopyTo(s_level, 0);
             else s_blendRate = 1f / seconds;

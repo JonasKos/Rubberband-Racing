@@ -37,6 +37,9 @@ namespace RubberbandRacing.Net
         public readonly NetworkVariable<float> Progress = new NetworkVariable<float>();
         /// <summary>Race time at the finish (s), or -1 while racing.</summary>
         public readonly NetworkVariable<float> FinishTime = new NetworkVariable<float>(-1f);
+        /// <summary>Best lap (s) as the owner timed it, or -1 (results screen).</summary>
+        public readonly NetworkVariable<float> BestLapNet = new NetworkVariable<float>(-1f,
+            NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
 
         public static readonly List<NetworkCar> All = new List<NetworkCar>();
 
@@ -54,8 +57,12 @@ namespace RubberbandRacing.Net
         public LapTracker Tracker { get; private set; }
         /// <summary>Server: the tracker the standings come from (the owner's one for host-owned cars).</summary>
         public LapTracker ServerTracker { get; private set; }
-        public double LastLap { get; private set; } = -1;
-        public double BestLap { get; private set; } = -1;
+        /// <summary>Owner: lap and sector times.</summary>
+        public LapTiming Timing { get; } = new LapTiming();
+        public double LastLap => Timing.LastLap;
+        public double BestLap => Timing.BestLap;
+        /// <summary>Owner: times the car was put back on the track.</summary>
+        public int Resets { get; private set; }
         public bool Autopilot => _autopilot != null;
         /// <summary>Speed for the HUD: simulated on the owner, from the latest snapshot on a proxy.</summary>
         public float SpeedKmh => IsOwner ? Car.SpeedKmh : (_buffer.Count > 0 ? _buffer[_buffer.Count - 1].vel.magnitude * 3.6f : 0f);
@@ -72,7 +79,6 @@ namespace RubberbandRacing.Net
         CarAutopilot _autopilot;
         float _sendTimer, _flipTimer, _stuckTimer;
         byte _resetSeq, _recvResetSeq;
-        double _lapStart = -1;
         MaterialPropertyBlock _mpb;
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
@@ -224,22 +230,20 @@ namespace RubberbandRacing.Net
             _flipTimer = _stuckTimer = 0f;
             _resetSeq++;
             _sendTimer = 0f;
-            if (IsLocalPlayerCar) BandToyManager.Instance?.ShowMessage("Reset");
+            Resets++;
         }
 
         void OnOwnerSector(int sector, double time)
         {
-            if (sector != 0) return;
-            if (_lapStart >= 0)
-            {
-                LastLap = time - _lapStart;
-                if (BestLap < 0 || LastLap < BestLap) BestLap = LastLap;
-            }
-            _lapStart = time;
+            Timing.OnSector(sector, time);
+            if (sector == 0 && Timing.BestLap >= 0 && !Mathf.Approximately(BestLapNet.Value, (float)Timing.BestLap))
+                BestLapNet.Value = (float)Timing.BestLap;
         }
 
         /// <summary>Owner: current lap time (s), or -1 before the first line crossing.</summary>
-        public double CurrentLapTime => _lapStart >= 0 ? LocalNow - _lapStart : -1;
+        public double CurrentLapTime => Timing.Current(LocalNow);
+        /// <summary>The clock the owner's lap times run on.</summary>
+        public double OwnerNow => LocalNow;
 
         [Rpc(SendTo.NotMe, Delivery = RpcDelivery.Unreliable)]
         void StateRpc(double time, Vector3 pos, Quaternion rot, Vector3 vel, byte resetSeq)

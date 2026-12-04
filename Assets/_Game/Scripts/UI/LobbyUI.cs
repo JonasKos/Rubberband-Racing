@@ -29,7 +29,8 @@ namespace RubberbandRacing.UI
         // Banner
         VisualElement _banner;
         Label _bannerTitle, _bannerSub, _bannerTime;
-        Button _leave;
+        Button _leave, _settingsButton;
+        SettingsPanel _settings;
         // Vote
         VisualElement _vote, _cards;
         readonly List<(ulong id, VisualElement card, Label count, BandShapeGraphic graphic)> _cardList = new List<(ulong, VisualElement, Label, BandShapeGraphic)>();
@@ -111,12 +112,22 @@ namespace RubberbandRacing.UI
             _bannerTime.AddToClassList("banner-time");
             _bannerSub = new Label();
             _bannerSub.AddToClassList("banner-sub");
-            foreach (var l in new[] { _bannerTitle, _bannerTime, _bannerSub }) { l.pickingMode = PickingMode.Ignore; _banner.Add(l); }
+            var sticker = new VisualElement { pickingMode = PickingMode.Ignore };
+            sticker.AddToClassList("banner-sticker");
+            foreach (var l in new[] { _bannerTitle, _bannerTime, _bannerSub }) l.pickingMode = PickingMode.Ignore;
+            sticker.Add(_bannerTitle);
+            sticker.Add(_bannerTime);
+            _banner.Add(sticker);
+            _banner.Add(_bannerSub);
             _root.Add(_banner);
 
             _leave = Btn("Leave", () => Session?.Leave());
             _leave.AddToClassList("leave");
             _root.Add(_leave);
+
+            _settingsButton = Btn("Settings", ToggleSettings);
+            _settingsButton.AddToClassList("settings-button");
+            _root.Add(_settingsButton);
 
             // ── Vote ──
             _vote = new VisualElement();
@@ -127,6 +138,13 @@ namespace RubberbandRacing.UI
             _cards.pickingMode = PickingMode.Ignore;
             _vote.Add(_cards);
             _root.Add(_vote);
+        }
+
+        void ToggleSettings()
+        {
+            if (_settings != null) { _settings.RemoveFromHierarchy(); _settings = null; return; }
+            _settings = new SettingsPanel(ToggleSettings);
+            _root.Add(_settings);
         }
 
         // ── Helpers ────────────────────────────────────────────────────────────────────────
@@ -169,7 +187,13 @@ namespace RubberbandRacing.UI
 
             bool inSession = Session.InSession;
             Show(_menu, !inSession);
-            Show(_leave, inSession);
+            var p = InGame ? Game.Phase.Value : GamePhase.Lobby;
+            bool racing = inSession && (p == GamePhase.Transition || p == GamePhase.Racing || p == GamePhase.Results);
+            // The race HUD owns the screen during the race; settings stay reachable from the lobby and the menu.
+            Show(_leave, inSession && !racing);
+            Show(_settingsButton, !racing);
+            _settingsButton.EnableInClassList("settings-solo", !inSession);
+            if (racing && _settings != null) ToggleSettings();
             if (!inSession)
             {
                 if (_name.focusController?.focusedElement != _name && _name.value != Session.PlayerName) _name.SetValueWithoutNotify(Session.PlayerName);
@@ -212,12 +236,14 @@ namespace RubberbandRacing.UI
 
         void UpdateBanner(GamePhase phase)
         {
-            if (!InGame) { Show(_banner, true); _bannerTitle.text = Session.Status.Length > 0 ? Session.Status : "Connecting…"; _bannerTime.text = ""; _bannerSub.text = ""; return; }
+            if (!InGame) { Show(_banner, true); _bannerTitle.text = Session.Status.Length > 0 ? Session.Status : "Connecting…"; _bannerTime.text = ""; Show(_bannerTime, false); _bannerSub.text = ""; return; }
             // The dive and the race have their own HUD.
             Show(_banner, phase != GamePhase.Lobby && phase != GamePhase.Transition && phase != GamePhase.Racing && phase != GamePhase.Results);
             float t = Game.TimeLeft;
             int secs = Mathf.CeilToInt(t);
             _bannerTime.text = Game.PhaseEnd.Value > 0d ? $"{secs / 60}:{secs % 60:00}" : "";
+            Show(_bannerTime, Game.PhaseEnd.Value > 0d);
+            _bannerTime.EnableInClassList("banner-time-urgent", Game.PhaseEnd.Value > 0d && t <= 5f);
             var winner = GamePhaseManager.FindBand(Game.WinnerBand.Value);
             string winnerName = winner ? winner.DisplayName : "?";
             switch (phase)
@@ -268,6 +294,7 @@ namespace RubberbandRacing.UI
                 if (band == null || band.Band == null) continue;
                 var card = new VisualElement();
                 card.AddToClassList("card");
+                card.style.rotate = new Rotate(((_cards.childCount % 3) - 1) * 1.6f);
                 var g = new BandShapeGraphic { Band = band.Band, LineWidth = 3f };
                 g.AddToClassList("card-graphic");
                 card.Add(g);

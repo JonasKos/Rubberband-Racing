@@ -177,6 +177,18 @@ namespace RubberbandRacing.Audio
             return d;
         }
 
+        /// <summary>Helmet on: a padded thump, then the visor clicking shut.</summary>
+        public static float[] HelmetData()
+        {
+            var thump = ThudData();
+            Synth.Filter(thump, Synth.Biquad.LowPass(500f));
+            var click = Synth.Tone(0.07f, 2400f, 70f, 0.5f, 0.3f, 0.001f);
+            for (int i = 0; i < click.Length; i++) click[i] *= 0.35f;
+            var d = Synth.Sequence((0f, thump), (0.16f, click));
+            Synth.Normalize(d, 0.85f);
+            return d;
+        }
+
         /// <summary>Heavy hit: thud + crunchy noise bursts + carbon/metal rings.</summary>
         public static float[] CrunchData()
         {
@@ -286,7 +298,7 @@ namespace RubberbandRacing.Audio
         static float[] Scale(float[] d, float k) { for (int i = 0; i < d.Length; i++) d[i] *= k; return d; }
 
         // ── Cached clips ─────────────────────────────────────────────────────────────────────
-        static AudioClip s_scrub, s_squeal, s_grass, s_kerb, s_wind, s_breeze, s_scrape, s_blowOff, s_thud, s_crunch, s_turbo,
+        static AudioClip s_scrub, s_squeal, s_grass, s_kerb, s_wind, s_breeze, s_scrape, s_blowOff, s_thud, s_helmet, s_crunch, s_turbo,
             s_beep, s_out, s_tick, s_tickFinal, s_hover, s_click, s_vote, s_up, s_down, s_finish, s_room;
         static AudioClip[] s_crackles, s_birds;
 
@@ -301,6 +313,7 @@ namespace RubberbandRacing.Audio
         public static AudioClip Scrape => Get(ref s_scrape, "Scrape", ScrapeData);
         public static AudioClip BlowOff => Get(ref s_blowOff, "BlowOff", BlowOffData);
         public static AudioClip Thud => Get(ref s_thud, "Thud", ThudData);
+        public static AudioClip Helmet => Get(ref s_helmet, "Helmet", HelmetData);
         public static AudioClip Crunch => Get(ref s_crunch, "Crunch", CrunchData);
         public static AudioClip Turbo => Get(ref s_turbo, "Turbo", () => EngineSynth.Turbo(5));
         public static AudioClip LightBeep => Get(ref s_beep, "LightBeep", LightBeepData);

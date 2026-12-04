@@ -1,0 +1,515 @@
+/* Race HUD: bold arcade-racer look. Big italic numbers, dark clean panels, one yellow accent. */
+
+.hud-root {
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-Bold.ttf");
+    color: white;
+}
+
+.hud-race {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+}
+
+/* ── Top left: position, lap, tower ─────────────────────────────────── */
+.hud-tl {
+    position: absolute;
+    left: 28px;
+    top: 24px;
+    width: 340px;
+}
+
+.pos-block {
+    flex-direction: row;
+    align-items: flex-start;
+    transition-property: scale, color;
+    transition-duration: 0.25s;
+    transform-origin: left top;
+}
+
+.pos {
+    font-size: 104px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: white;
+    -unity-text-outline-width: 1px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.6);
+    text-shadow: 3px 4px 0px rgba(0, 0, 0, 0.45);
+    padding: 0;
+    margin: -22px 0 -18px 0;
+}
+
+.pos-of {
+    font-size: 26px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: rgb(255, 204, 0);
+    text-shadow: 2px 2px 0px rgba(0, 0, 0, 0.5);
+    margin: 4px 0 0 6px;
+    -unity-paragraph-spacing: 0;
+}
+
+.pos-up { scale: 1.12 1.12; }
+.pos-up .pos { color: rgb(110, 255, 150); }
+.pos-down .pos { color: rgb(255, 110, 110); }
+
+.lap-row {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 2px;
+    background-color: rgba(10, 14, 26, 0.82);
+    border-left-width: 5px;
+    border-left-color: rgb(255, 204, 0);
+    padding: 2px 12px;
+    align-self: flex-start;
+}
+
+.lap {
+    font-size: 22px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: white;
+    padding: 0;
+}
+
+.clock {
+    font-size: 20px;
+    color: rgba(255, 255, 255, 0.7);
+    margin-left: 16px;
+    padding: 0;
+}
+
+.tower {
+    margin-top: 12px;
+    background-color: rgba(10, 14, 26, 0.72);
+    padding: 4px 0;
+    width: 300px;
+}
+
+.tower-row {
+    flex-direction: row;
+    align-items: center;
+    height: 28px;
+    padding: 0 10px 0 0;
+}
+
+.tower-focus {
+    background-color: rgba(255, 204, 0, 0.92);
+}
+.tower-focus .tower-name,
+.tower-focus .tower-gap,
+.tower-focus .tower-pos { color: rgb(10, 14, 26); }
+
+.tower-pos {
+    width: 34px;
+    font-size: 17px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    -unity-text-align: middle-center;
+    color: white;
+    padding: 0;
+}
+
+.tower-chip {
+    width: 5px;
+    height: 18px;
+    margin-right: 8px;
+    border-radius: 1px;
+}
+
+.tower-name {
+    flex-grow: 1;
+    font-size: 16px;
+    color: white;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tower-gap {
+    font-size: 14px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-Regular.ttf");
+    color: rgba(255, 255, 255, 0.7);
+    padding: 0;
+}
+
+.tower-finished .tower-gap { color: rgb(110, 255, 150); }
+
+/* ── Top right: timing ──────────────────────────────────────────────── */
+.timing {
+    position: absolute;
+    right: 28px;
+    top: 24px;
+    width: 300px;
+    background-color: rgba(10, 14, 26, 0.82);
+    border-right-width: 5px;
+    border-right-color: rgb(255, 204, 0);
+    padding: 8px 14px 10px 14px;
+}
+
+.timing-current {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+}
+
+.timing-big {
+    font-size: 40px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: white;
+    padding: 0;
+    margin: -6px 0 -4px 0;
+}
+
+.timing-tag {
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.55);
+    padding: 0;
+    margin-bottom: 4px;
+}
+
+.timing-row {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    height: 24px;
+}
+
+.timing-value {
+    font-size: 19px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: white;
+    padding: 0;
+}
+
+.invalid { color: rgb(255, 95, 95); }
+.timing-big.invalid { color: rgb(255, 130, 130); }
+
+.sectors {
+    flex-direction: row;
+    margin: 6px 0 4px 0;
+}
+
+.sector {
+    flex-grow: 1;
+    flex-basis: 0;
+    height: 24px;
+    margin: 0 2px;
+    font-size: 14px;
+    -unity-text-align: middle-center;
+    background-color: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.6);
+    padding: 0;
+    border-bottom-width: 3px;
+    border-bottom-color: rgba(255, 255, 255, 0.15);
+}
+
+.sector-current { border-bottom-color: rgb(255, 204, 0); color: white; }
+.sector-faster { background-color: rgba(40, 200, 90, 0.85); color: white; border-bottom-color: rgb(110, 255, 150); }
+.sector-slower { background-color: rgba(210, 160, 20, 0.85); color: white; border-bottom-color: rgb(255, 214, 90); }
+
+/* ── Bottom right: speed ────────────────────────────────────────────── */
+.speedo {
+    position: absolute;
+    right: 24px;
+    bottom: 16px;
+    width: 250px;
+    height: 250px;
+}
+
+.rpm {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+}
+
+.speedo-center {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    align-items: center;
+    justify-content: center;
+}
+
+.speed {
+    font-size: 78px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: white;
+    text-shadow: 3px 4px 0px rgba(0, 0, 0, 0.45);
+    padding: 0;
+    margin: -10px 0 -16px 0;
+}
+
+.speed-unit {
+    font-size: 15px;
+    color: rgba(255, 255, 255, 0.65);
+    padding: 0;
+    letter-spacing: 2px;
+}
+
+.gear {
+    margin-top: 6px;
+    width: 46px;
+    height: 46px;
+    font-size: 30px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    -unity-text-align: middle-center;
+    background-color: rgba(10, 14, 26, 0.85);
+    border-width: 2px;
+    border-color: rgb(255, 204, 0);
+    border-radius: 6px;
+    color: rgb(255, 204, 0);
+    padding: 0;
+}
+
+.redline .gear { background-color: rgb(230, 40, 40); color: white; border-color: white; }
+
+/* ── Bottom left: minimap ───────────────────────────────────────────── */
+.minimap {
+    position: absolute;
+    left: 24px;
+    bottom: 24px;
+    width: 270px;
+    height: 270px;
+    background-color: rgba(10, 14, 26, 0.55);
+    border-radius: 12px;
+}
+
+/* ── Centre ─────────────────────────────────────────────────────────── */
+.hud-center {
+    position: absolute;
+    left: 0; right: 0;
+    top: 90px;
+    align-items: center;
+}
+
+.lights {
+    flex-direction: row;
+    padding: 10px 14px;
+    background-color: rgb(16, 18, 24);
+    border-radius: 10px;
+    border-width: 3px;
+    border-color: rgb(40, 44, 56);
+}
+
+.pod {
+    margin: 0 7px;
+    padding: 6px;
+    background-color: rgb(28, 31, 40);
+    border-radius: 8px;
+}
+
+.lamp {
+    width: 48px;
+    height: 48px;
+    margin: 4px 0;
+    border-radius: 24px;
+    background-color: rgb(52, 16, 16);
+    border-width: 2px;
+    border-color: rgb(12, 12, 16);
+    transition-property: background-color;
+    transition-duration: 0.06s;
+}
+
+.lamp-on {
+    background-color: rgb(255, 30, 30);
+    border-color: rgb(255, 150, 150);
+}
+
+.lamp-go {
+    background-color: rgb(40, 52, 40);
+}
+
+.go {
+    margin-top: 10px;
+    font-size: 96px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: rgb(110, 255, 150);
+    text-shadow: 4px 5px 0px rgba(0, 0, 0, 0.5);
+}
+
+.wrong-way {
+    margin-top: 40px;
+    font-size: 52px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: white;
+    background-color: rgba(220, 30, 30, 0.9);
+    padding: 0 30px;
+    letter-spacing: 4px;
+}
+
+.big-message {
+    margin-top: 40px;
+    font-size: 64px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: white;
+    text-shadow: 4px 5px 0px rgba(0, 0, 0, 0.5);
+    -unity-text-align: middle-center;
+}
+
+.toast {
+    margin-top: 24px;
+    font-size: 30px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: white;
+    background-color: rgba(10, 14, 26, 0.85);
+    padding: 2px 22px;
+    opacity: 0;
+    translate: 0 -12px;
+    transition-property: opacity, translate;
+    transition-duration: 0.18s;
+}
+
+.toast-in { opacity: 1; translate: 0 0; }
+.toast.good { color: rgb(110, 255, 150); }
+.toast.bad { color: rgb(255, 214, 90); }
+.toast.best { color: rgb(200, 140, 255); }
+
+.hint {
+    position: absolute;
+    left: 0; right: 0;
+    bottom: 8px;
+    font-size: 14px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-Regular.ttf");
+    -unity-text-align: middle-center;
+    color: rgba(255, 255, 255, 0.6);
+    text-shadow: 1px 1px 0px rgba(0, 0, 0, 0.6);
+}
+
+.status {
+    position: absolute;
+    left: 0; right: 0;
+    bottom: 30px;
+    font-size: 18px;
+    -unity-text-align: middle-center;
+    color: rgb(140, 210, 255);
+    text-shadow: 1px 1px 0px rgba(0, 0, 0, 0.7);
+}
+
+/* ── Name tags ──────────────────────────────────────────────────────── */
+.tags {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+}
+
+.tag {
+    position: absolute;
+    width: 200px;
+    margin-left: -100px;
+    margin-top: -26px;
+    font-size: 17px;
+    -unity-text-align: middle-center;
+    -unity-text-outline-width: 1.2px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.85);
+}
+
+/* ── Results ────────────────────────────────────────────────────────── */
+.results {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(5, 8, 16, 0.45);
+    opacity: 0;
+    transition-property: opacity;
+    transition-duration: 0.35s;
+}
+
+.results-in { opacity: 1; }
+
+.results-card {
+    width: 760px;
+    background-color: rgba(10, 14, 26, 0.92);
+    border-top-width: 6px;
+    border-top-color: rgb(255, 204, 0);
+    padding: 18px 26px 16px 26px;
+}
+
+.results-title {
+    font-size: 54px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: white;
+    margin: -8px 0 6px 0;
+    letter-spacing: 3px;
+}
+
+.result-row {
+    flex-direction: row;
+    align-items: center;
+    height: 42px;
+    margin: 2px 0;
+    padding: 0 10px;
+    background-color: rgba(255, 255, 255, 0.06);
+    opacity: 0;
+    translate: -30px 0;
+    transition-property: opacity, translate;
+    transition-duration: 0.25s;
+}
+
+.row-in { opacity: 1; translate: 0 0; }
+
+.result-head {
+    height: 24px;
+    background-color: rgba(0, 0, 0, 0);
+    opacity: 1;
+    translate: 0 0;
+}
+.result-head Label { font-size: 13px; color: rgba(255, 255, 255, 0.5); }
+
+.r-pos {
+    width: 56px;
+    font-size: 26px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    color: white;
+    padding: 0;
+}
+
+.r-name {
+    flex-grow: 1;
+    flex-direction: row;
+    align-items: center;
+    padding: 0;
+}
+
+.r-name-text {
+    font-size: 21px;
+    color: white;
+    padding: 0;
+}
+
+.r-time {
+    width: 150px;
+    font-size: 21px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-BoldItalic.ttf");
+    -unity-text-align: middle-right;
+    color: white;
+    padding: 0;
+}
+
+.r-best {
+    width: 140px;
+    font-size: 17px;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-Regular.ttf");
+    -unity-text-align: middle-right;
+    color: rgba(255, 255, 255, 0.7);
+    padding: 0;
+}
+
+.podium-1 { background-color: rgba(255, 204, 0, 0.28); }
+.podium-1 .r-pos { color: rgb(255, 214, 60); }
+.podium-2 .r-pos { color: rgb(210, 220, 235); }
+.podium-3 .r-pos { color: rgb(230, 150, 90); }
+.result-you { border-left-width: 4px; border-left-color: white; }
+
+.results-footer {
+    margin-top: 12px;
+    font-size: 16px;
+    -unity-text-align: middle-center;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+/* ── Inside the helmet visor (intro) ─────────────────────────────────
+   While the helmet is on, the corner panels sit inside the visor opening; when it fades they glide out. */
+.hud-tl, .timing, .speedo, .minimap {
+    transition-property: left, top, right, bottom;
+    transition-duration: 0.9s;
+    transition-timing-function: ease-in-out-cubic;
+}
+
+.in-visor .hud-tl { left: 300px; top: 170px; }
+.in-visor .timing { right: 300px; top: 170px; }
+.in-visor .speedo { right: 250px; bottom: 210px; }
+.in-visor .minimap { left: 250px; bottom: 230px; }

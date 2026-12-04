@@ -1,48 +1,64 @@
 using System.Collections.Generic;
 using RubberbandRacing.Net;
 using RubberbandRacing.Race;
+using RubberbandRacing.Track;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace RubberbandRacing.UI
 {
     /// <summary>
-    /// Race HUD and results (OnGUI placeholder until the M6 HUD): start lights, position, lap, race clock, standings,
-    /// speed, own lap times, wrong way, name tags over the other cars, and the results table.
+    /// Online race HUD and results (M6d, UI Toolkit through <see cref="RaceHudView"/>): start-light gantry, position,
+    /// lap and race clock, standings tower, own lap/sector timing with deltas, speed/gear/rpm, minimap, wrong way,
+    /// name tags over the other cars, and the results card.
     /// </summary>
     public class RaceHUD : MonoBehaviour
     {
-        GUIStyle _big, _mid, _small, _box, _center, _tag, _row;
-        Texture2D _circle;
+        public PanelSettings panelSettings;
+        public StyleSheet styleSheet;
+        [Tooltip("Above the lobby/throw UI on the same panel.")]
+        public float sortingOrder = 10f;
+        public float tagRange = 400f;
+
+        RaceHudView _view;
+        UIDocument _doc;
         readonly List<NetworkCar> _order = new List<NetworkCar>();
+        readonly List<RaceHudView.StandingRow> _rows = new List<RaceHudView.StandingRow>();
+        readonly List<RaceHudView.ResultRow> _results = new List<RaceHudView.ResultRow>();
+        readonly List<MinimapElement.Dot> _dots = new List<MinimapElement.Dot>();
+        readonly RaceHudView.SectorCell[] _cells = new RaceHudView.SectorCell[LapTiming.Sectors];
+        TrackSamples _mapTrack;
+        bool _mapStartSet;
+        NetworkCar _timingCar;
+        int _seenResets;
+        bool _finishShown;
+        bool _helmetPlayed;
 
         GamePhaseManager Game => GamePhaseManager.Instance;
         RaceManager Race => RaceManager.Instance;
 
-        static string Format(double t)
+        void OnEnable()
         {
-            if (t < 0) return "-:--.---";
-            int m = (int)(t / 60.0);
-            return $"{m}:{t - m * 60.0:00.000}";
+            var go = new GameObject("RaceHUD Document");
+            go.transform.SetParent(transform, false);
+            _doc = go.AddComponent<UIDocument>();
+            _doc.panelSettings = panelSettings;
+            _doc.sortingOrder = sortingOrder;
+            var root = _doc.rootVisualElement;
+            root.pickingMode = PickingMode.Ignore;
+            root.style.position = Position.Absolute;
+            root.style.left = root.style.top = root.style.right = root.style.bottom = 0;
+            BandToyUI.RegisterRoot(root);
+            _view = new RaceHudView(root, styleSheet);
+            RaceHudView.Show(_view.Root, false);
         }
 
-        void Styles()
+        void OnDisable()
         {
-            if (_big != null) return;
-            _big = new GUIStyle(GUI.skin.label) { fontSize = 44, fontStyle = FontStyle.Bold, richText = true };
-            _mid = new GUIStyle(GUI.skin.label) { fontSize = 20, richText = true };
-            _small = new GUIStyle(GUI.skin.label) { fontSize = 14, richText = true };
-            _box = new GUIStyle(GUI.skin.box) { fontSize = 16, richText = true, alignment = TextAnchor.UpperLeft, padding = new RectOffset(12, 12, 10, 10) };
-            _center = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, richText = true };
-            _tag = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            _row = new GUIStyle(GUI.skin.label) { fontSize = 18, richText = true };
-            _circle = new Texture2D(64, 64, TextureFormat.RGBA32, false) { name = "LightCircle" };
-            for (int y = 0; y < 64; y++)
-            for (int x = 0; x < 64; x++)
-            {
-                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(32f, 32f));
-                _circle.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(31f - d)));
-            }
-            _circle.Apply();
+            Unhook();
+            if (_doc) Destroy(_doc.gameObject);
+            _doc = null;
+            _view = null;
         }
 
         void SortCars()
@@ -52,137 +68,253 @@ namespace RubberbandRacing.UI
             _order.Sort((a, b) => (a.Position.Value == 0 ? 99 : a.Position.Value).CompareTo(b.Position.Value == 0 ? 99 : b.Position.Value));
         }
 
-        void OnGUI()
+        void LateUpdate()
         {
+            if (_view == null) return;
             var gm = Game;
             var view = RaceView.Instance;
             var race = Race;
-            if (gm == null || !gm.IsSpawned || race == null || view == null || !view.InRace) return;
-            Styles();
+            bool show = gm != null && gm.IsSpawned && race != null && view != null && view.InRace;
+            RaceHudView.Show(_view.Root, show);
+            if (!show)
+            {
+                Unhook();
+                _mapTrack = null;
+                _finishShown = false;
+                _helmetPlayed = false;
+                _view.StopHelmet();
+                return;
+            }
             SortCars();
             double now = gm.ServerNow;
             var phase = gm.Phase.Value;
+            _view.Tick();
 
-            if (phase == GamePhase.Results) { DrawResults(gm); return; }
+            if (phase == GamePhase.Results)
+            {
+                _view.SetRaceVisible(false);
+                _view.SetLights(false, 0, 0, false);
+                _view.SetWrongWay(false);
+                _view.BigMessage(null);
+                _view.SetHint("");
+                _view.SetStatus("");
+                _view.BeginTags();
+                _view.EndTags();
+                DrawResults(gm);
+                return;
+            }
+            _view.HideResults();
 
-            if (view.DiveDone) DrawNameTags(view);
-            DrawLights(race, now);
-            if (phase != GamePhase.Racing) return;
+            UpdateLights(race, now);
+            bool driving = view.DiveDone && phase == GamePhase.Racing;
+            _view.SetRaceVisible(view.DiveDone);
+            UpdateTags(view, view.DiveDone);
+            UpdateMinimap(gm, view.Target);
+            if (!view.DiveDone) return;
 
             var me = view.Target;
+            // The camera has settled on the car: the helmet goes on.
+            if (!_helmetPlayed) { _helmetPlayed = true; _view.PlayHelmet(me ? me.Color : Color.white); }
+            Hook(me);
             int laps = race.Laps.Value;
             double raceTime = race.RaceTime(now);
 
-            // Top left: position, lap, clock, standings.
+            // Position, lap, clock.
             if (me)
             {
-                string pos = me.Position.Value > 0 ? $"P{me.Position.Value}<size=22>/{_order.Count}</size>" : "";
-                GUI.Label(new Rect(20, 10, 300, 56), pos, _big);
-                string lap = me.Finished ? "Finished" : $"Lap {Mathf.Clamp(me.Lap.Value, 1, laps)}/{laps}";
-                GUI.Label(new Rect(22, 62, 400, 28), $"{lap}    {Format(raceTime)}", _mid);
+                _view.SetPosition(driving ? me.Position.Value : 0, _order.Count);
+                string lap = me.Finished ? "FINISHED" : $"LAP {Mathf.Clamp(me.Lap.Value, 1, laps)}/{laps}";
+                _view.SetLap(lap, raceTime >= 0 ? HudFormat.Time(raceTime) : "");
             }
-            float y = 96;
+
+            // Tower.
+            _rows.Clear();
             float leader = _order.Count > 0 ? _order[0].Progress.Value : 0f;
             float lapLength = RaceTrack.Current != null ? RaceTrack.Current.Samples.length : 4000f;
             foreach (var c in _order)
             {
                 string gap;
-                if (c.Finished) gap = Format(c.FinishTime.Value);
-                else if (c == _order[0]) gap = "Leader";
-                else
+                if (c.Finished) gap = c == _order[0] ? HudFormat.Time(c.FinishTime.Value) : HudFormat.Gap(c.FinishTime.Value - _order[0].FinishTime.Value);
+                else if (c == _order[0]) gap = raceTime >= 0 ? "LEADER" : "";
+                else gap = HudFormat.GapMetres((_order[0].Finished ? (laps + 1) * lapLength : leader) - c.Progress.Value, lapLength);
+                _rows.Add(new RaceHudView.StandingRow
                 {
-                    float behind = (_order[0].Finished ? (laps + 1) * lapLength : leader) - c.Progress.Value;
-                    gap = behind >= lapLength ? $"+{Mathf.FloorToInt(behind / lapLength)} lap" : $"+{behind:0} m";
-                }
-                string col = ColorUtility.ToHtmlStringRGB(c.Color);
-                string name = c == me ? $"<b>{c.DisplayName}</b>" : c.DisplayName;
-                GUI.Label(new Rect(22, y, 360, 22), $"{c.Position.Value,2}  <color=#{col}>■</color> {name}  <color=#ccc>{gap}</color>", _small);
-                y += 20;
+                    position = c.Position.Value, name = c.DisplayName, color = c.Color, gap = gap,
+                    focus = c == me, finished = c.Finished,
+                });
             }
+            _view.SetStandings(_rows);
 
+            // Speed.
             if (me && me.Car)
             {
                 var car = me.Car;
-                GUI.Label(new Rect(24, Screen.height - 104, 400, 56), $"{me.SpeedKmh:0} <size=20>km/h</size>", _big);
-                if (me.IsOwner) GUI.Label(new Rect(26, Screen.height - 46, 400, 28), $"Gear <b>{(car.Gear < 0 ? "R" : car.Gear.ToString())}</b>", _mid);
+                float kmh = me.SpeedKmh;
+                int gear = -2;
+                float rpm = 0f;
+                if (me.IsOwner) { gear = car.Gear; rpm = car.Rpm; }
+                else if (car.spec) gear = car.spec.GearFor(kmh, out rpm);
+                float max = car.spec ? car.spec.maxRpm : 12500f;
+                _view.SetSpeed(kmh, gear, rpm / max);
+            }
 
-                if (me.IsOwner)
+            // Own timing (only the owner times laps).
+            bool own = me && me.IsOwner;
+            if (own)
+            {
+                var t = me.Timing;
+                FillSectors(t, _cells);
+                _view.SetTiming(true, HudFormat.Time(me.CurrentLapTime), false, HudFormat.Time(t.LastLap), false,
+                    HudFormat.Time(t.BestLap), _cells);
+                _view.SetWrongWay(driving && me.Tracker != null && me.Tracker.WrongWay && !me.Finished);
+                if (me.Resets != _seenResets) { _seenResets = me.Resets; if (me.IsLocalPlayerCar) _view.Toast("RESET", "bad", 1.2f); }
+                if (me.Finished && !_finishShown && me.IsLocalPlayerCar)
                 {
-                    string times = $"Current  {Format(me.CurrentLapTime)}\nLast     {Format(me.LastLap)}\nBest     {Format(me.BestLap)}";
-                    GUI.Box(new Rect(Screen.width - 260, 10, 250, 86), times, _box);
-                    if (me.Tracker != null && me.Tracker.WrongWay)
-                        GUI.Label(new Rect(0, Screen.height * 0.25f, Screen.width, 40), "<color=#f44>WRONG WAY</color>", _center);
-                    if (me.Autopilot && !me.Finished)
-                        GUI.Label(new Rect(Screen.width - 260, 100, 250, 22), "<color=#8cf>Autopilot</color>", _small);
+                    _finishShown = true;
+                    _view.BigMessage($"FINISHED P{me.Position.Value}\n<size=60%>{HudFormat.Time(me.FinishTime.Value)}</size>", 5f);
                 }
-                else GUI.Label(new Rect(0, Screen.height - 40, Screen.width, 30), $"Spectating {me.DisplayName} · Tab next car · Esc back", _tag);
+                _view.SetStatus(me.Autopilot && !me.Finished ? "AUTOPILOT" : "");
+                _view.SetHint("R reset · Tab spectate");
             }
-            if (me && me.Finished && me.IsOwner)
-                GUI.Label(new Rect(0, Screen.height * 0.3f, Screen.width, 40), $"Finished P{me.Position.Value} · {Format(me.FinishTime.Value)}", _center);
-            GUI.Label(new Rect(Screen.width - 420, Screen.height - 26, 410, 22), "R reset · Tab spectate", _small);
+            else
+            {
+                _view.SetTiming(false, null, false, null, false, null, null);
+                _view.SetWrongWay(false);
+                _view.SetStatus(me ? $"SPECTATING {me.DisplayName.ToUpperInvariant()}" : "");
+                _view.SetHint("Tab next car · Esc back");
+            }
         }
 
-        void DrawLights(RaceManager race, double now)
+        /// <summary>Sector cells for the timing panel: finished sectors of this lap against the best lap's.</summary>
+        public static void FillSectors(LapTiming t, RaceHudView.SectorCell[] cells)
         {
-            if (race.LightsStart.Value <= 0d || now < race.LightsStart.Value - 0.5) return;
+            int n = cells.Length;
+            int current = -1;
+            if (t.Running)
+            {
+                current = 0;
+                for (int s = 1; s < n; s++) if (t.Splits[s] > 0) current = s;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                var cell = new RaceHudView.SectorCell { current = i == current };
+                // Sector i ends at split i+1 (the last one ends at the line, never shown on a running lap).
+                if (t.Running && i + 1 < n && t.Splits[i + 1] > 0)
+                {
+                    double start = i == 0 ? 0 : t.Splits[i];
+                    double time = t.Splits[i + 1] - start;
+                    var best = t.BestSplits;
+                    if (best != null && best[i + 1] > 0)
+                    {
+                        double bestTime = best[i + 1] - (i == 0 ? 0 : best[i]);
+                        double d = time - bestTime;
+                        cell.time = HudFormat.Delta(d);
+                        cell.sign = d < 0 ? -1 : d > 0 ? 1 : 0;
+                    }
+                    else cell.time = HudFormat.Num(time, "0.0");
+                }
+                cells[i] = cell;
+            }
+        }
+
+        void Hook(NetworkCar car)
+        {
+            if (car == _timingCar) return;
+            Unhook();
+            _timingCar = car;
+            if (car && car.IsOwner)
+            {
+                car.Timing.Changed += OnTiming;
+                _seenResets = car.Resets;
+            }
+        }
+
+        void Unhook()
+        {
+            if (_timingCar) _timingCar.Timing.Changed -= OnTiming;
+            _timingCar = null;
+        }
+
+        void OnTiming(LapTiming.Event e)
+        {
+            if (_view == null || !_timingCar || _timingCar.Finished) return;
+            if (e.kind == LapTiming.EventKind.LapDone)
+            {
+                string delta = double.IsNaN(e.delta) ? "" : "   " + HudFormat.Delta(e.delta);
+                _view.Toast($"LAP {e.lap}  {HudFormat.Time(e.time)}{delta}", e.newBest && !double.IsNaN(e.delta) ? "best" : e.delta > 0 ? "bad" : null, 3f);
+            }
+            else if (!double.IsNaN(e.delta))
+                _view.Toast($"S{e.sector}  {HudFormat.Delta(e.delta)}", e.delta < 0 ? "good" : "bad", 2f);
+        }
+
+        void UpdateLights(RaceManager race, double now)
+        {
+            bool on = race.LightsStart.Value > 0d && now >= race.LightsStart.Value - 0.5;
             double sinceOut = now - race.LightsOut.Value;
-            if (sinceOut > 1.2) return;
-            int lit = race.LitLights(now);
-            float size = 56f, gap = 14f;
-            float total = race.lightCount * size + (race.lightCount - 1) * gap;
-            float x0 = (Screen.width - total) * 0.5f, y0 = Screen.height * 0.12f;
-            GUI.color = new Color(0f, 0f, 0f, 0.6f);
-            GUI.DrawTexture(new Rect(x0 - 14, y0 - 14, total + 28, size + 28), Texture2D.whiteTexture);
-            for (int i = 0; i < race.lightCount; i++)
-            {
-                GUI.color = i < lit ? new Color(1f, 0.1f, 0.1f) : new Color(0.18f, 0.05f, 0.05f);
-                GUI.DrawTexture(new Rect(x0 + i * (size + gap), y0, size, size), _circle);
-            }
-            GUI.color = Color.white;
-            if (sinceOut >= 0) GUI.Label(new Rect(0, y0 + size + 24, Screen.width, 50), "<color=#6f6>GO!</color>", _center);
+            if (on && race.LightsOut.Value > 0d && sinceOut > 1.4) on = false;
+            bool go = race.LightsOut.Value > 0d && sinceOut >= 0;
+            _view.SetLights(on, race.lightCount, race.LitLights(now), go);
         }
 
-        void DrawNameTags(RaceView view)
+        void UpdateMinimap(GamePhaseManager gm, NetworkCar me)
         {
-            var cam = Camera.main;
-            if (!cam) return;
-            foreach (var c in _order)
+            var track = RaceTrack.Current;
+            if (track == null) return;
+            if (_mapTrack != track.Samples)
             {
-                if (c == view.Target) continue;
-                Vector3 world = c.transform.position + Vector3.up * 1.8f;
-                Vector3 sp = cam.WorldToScreenPoint(world);
-                if (sp.z <= 0f || sp.z > 400f) continue;
-                var rect = new Rect(sp.x - 80, Screen.height - sp.y - 20, 160, 20);
-                GUI.color = Color.black;
-                GUI.Label(new Rect(rect.x + 1, rect.y + 1, rect.width, rect.height), c.DisplayName, _tag);
-                GUI.color = c.Color;
-                GUI.Label(rect, c.DisplayName, _tag);
-                GUI.color = Color.white;
+                _mapTrack = track.Samples;
+                var winner = GamePhaseManager.FindBand(gm.WinnerBand.Value);
+                _view.Minimap.SetTrack(track.Samples, winner ? winner.Color : new Color(0.95f, 0.55f, 0.2f));
+                _mapStartSet = false;
             }
+            if (!_mapStartSet && gm.StartChosen.Value)
+            {
+                var line = track.grid.StartLine(gm.StartDistance.Value, gm.StartReversed.Value);
+                _view.Minimap.SetStart(line.position, line.rotation * Vector3.right);
+                _mapStartSet = true;
+            }
+            _dots.Clear();
+            foreach (var c in _order)
+                _dots.Add(new MinimapElement.Dot { position = c.transform.position, color = c.Color, focus = c == me });
+            _view.Minimap.SetDots(_dots);
+        }
+
+        void UpdateTags(RaceView view, bool on)
+        {
+            _view.BeginTags();
+            var cam = Camera.main;
+            var panel = _view.Root.panel;
+            if (on && cam && panel != null)
+            {
+                foreach (var c in _order)
+                {
+                    if (c == view.Target) continue;
+                    Vector3 world = c.transform.position + Vector3.up * 1.6f;
+                    Vector3 vp = cam.WorldToViewportPoint(world);
+                    if (vp.z <= 0f || vp.z > tagRange || vp.x < -0.1f || vp.x > 1.1f || vp.y < -0.1f || vp.y > 1.1f) continue;
+                    Vector2 p = RuntimePanelUtils.CameraTransformWorldToPanel(panel, world, cam);
+                    float alpha = Mathf.Clamp01((tagRange - vp.z) / (tagRange * 0.3f));
+                    _view.Tag(p, c.DisplayName, c.Color, alpha);
+                }
+            }
+            _view.EndTags();
         }
 
         void DrawResults(GamePhaseManager gm)
         {
-            float w = 520, h = 90 + _order.Count * 30;
-            var r = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.4f, w, h);
-            GUI.color = new Color(0f, 0f, 0f, 0.75f);
-            GUI.DrawTexture(r, Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            GUI.Label(new Rect(r.x, r.y + 10, w, 36), "Results", _center);
-            float y = r.y + 54;
+            _results.Clear();
             double winner = _order.Count > 0 && _order[0].Finished ? _order[0].FinishTime.Value : -1;
             foreach (var c in _order)
             {
-                string col = ColorUtility.ToHtmlStringRGB(c.Color);
-                string time = !c.Finished ? "DNF" : c == _order[0] ? Format(c.FinishTime.Value) : $"+{c.FinishTime.Value - winner:0.000}";
-                string you = c.IsLocalPlayerCar ? "  (you)" : "";
-                GUI.Label(new Rect(r.x + 24, y, 60, 28), $"<b>P{c.Position.Value}</b>", _row);
-                GUI.Label(new Rect(r.x + 84, y, 280, 28), $"<color=#{col}>■</color> {c.DisplayName}{you}", _row);
-                GUI.Label(new Rect(r.x + 360, y, 140, 28), time, _row);
-                y += 30;
+                string time = !c.Finished ? "DNF" : c == _order[0] ? HudFormat.Time(c.FinishTime.Value) : HudFormat.Gap(c.FinishTime.Value - winner);
+                _results.Add(new RaceHudView.ResultRow
+                {
+                    position = c.Position.Value, name = c.DisplayName, color = c.Color, time = time,
+                    best = c.BestLapNet.Value > 0f ? HudFormat.Time(c.BestLapNet.Value) : "—",
+                    you = c.IsLocalPlayerCar,
+                });
             }
-            int secs = Mathf.CeilToInt(gm.TimeLeft);
-            GUI.Label(new Rect(r.x, r.yMax - 4, w, 26), $"Back to the lobby in {secs} s", _tag);
+            _view.ShowResults(_results, $"Back to the lobby in {Mathf.CeilToInt(gm.TimeLeft)} s");
         }
     }
 }

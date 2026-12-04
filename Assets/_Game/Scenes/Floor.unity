@@ -295,6 +295,8 @@ MonoBehaviour:
   lookHeight: 1
   yawLag: 0.15
   heightLag: 0.25
+  pitchLag: 0.25
+  pitchFollow: 0.8
   baseFov: 62
   fastFov: 76
   fastSpeed: 90
@@ -517,6 +519,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 11540a4cb8fe42e42b51413be9de4157, type: 3}
   m_Name: 
   m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.UI.RaceHUD
+  panelSettings: {fileID: 11400000, guid: ed164bd72b4e6034baf9e1ab39e1bdb5, type: 2}
+  styleSheet: {fileID: 7433441132597879392, guid: 1d705f5cddc69064bbf8524c3b645e54, type: 3}
+  sortingOrder: 10
+  tagRange: 400
 --- !u!114 &806597838
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -599,6 +605,11 @@ MonoBehaviour:
   releaseWindow: 0.07
   curveToSpin: 1.5
   maxSpin: 30
+  trailMinSpeed: 0.35
+  trailFullSpeed: 1.5
+  trailTurnRate: 7
+  trailReturnRate: 1.5
+  stretchFollow: 8
 --- !u!114 &1240781828
 MonoBehaviour:
   m_ObjectHideFlags: 0
