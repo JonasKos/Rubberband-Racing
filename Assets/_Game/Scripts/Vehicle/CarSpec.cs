@@ -77,6 +77,16 @@ namespace RubberbandRacing.Vehicle
         public float idleRpm = 4000f;
         public float maxRpm = 12500f;
 
+        /// <summary>Automatic gearbox: gear (1-based) and engine rpm for a forward speed.</summary>
+        public int GearFor(float kmh, out float rpm)
+        {
+            var tops = gearTopSpeeds;
+            int g = 0;
+            while (g < tops.Length - 1 && kmh > tops[g] * 0.98f) g++;
+            rpm = Mathf.Clamp(maxRpm * kmh / tops[g], idleRpm, maxRpm);
+            return g + 1;
+        }
+
         public static CarSpec CreateDefault()
         {
             var s = CreateInstance<CarSpec>();

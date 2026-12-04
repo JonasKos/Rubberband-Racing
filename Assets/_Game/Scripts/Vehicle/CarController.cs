@@ -251,12 +251,9 @@ namespace RubberbandRacing.Vehicle
         void UpdateGearbox()
         {
             float kmh = SpeedKmh;
-            var tops = spec.gearTopSpeeds;
             if (Reversing || ForwardSpeed < -0.5f) { Gear = -1; Rpm = Mathf.Lerp(spec.idleRpm, spec.maxRpm, kmh / 50f); return; }
-            int g = 0;
-            while (g < tops.Length - 1 && kmh > tops[g] * 0.98f) g++;
-            Gear = g + 1;
-            Rpm = Mathf.Clamp(spec.maxRpm * kmh / tops[g], spec.idleRpm, spec.maxRpm);
+            Gear = spec.GearFor(kmh, out float rpm);
+            Rpm = rpm;
         }
 
         void UpdateWheelVisuals(float rayLen)

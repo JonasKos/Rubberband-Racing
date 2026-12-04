@@ -75,6 +75,7 @@ namespace RubberbandRacing.Race
             Resets = 0;
             _autopilot = null;
 
+            Skidmarks.ClearAll();
             _car = Instantiate(carPrefab);
             _car.name = "Car (player)";
             _car.roadSurface = road;

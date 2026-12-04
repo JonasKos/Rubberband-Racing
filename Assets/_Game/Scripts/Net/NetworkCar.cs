@@ -126,6 +126,7 @@ namespace RubberbandRacing.Net
         public void SetVisible(bool visible)
         {
             foreach (var r in GetComponentsInChildren<Renderer>(true)) r.enabled = visible;
+            if (TryGetComponent<CarFeel>(out var feel)) feel.Visible = visible;
         }
 
         /// <summary>Waits for the local copy of the track and the chosen start (they arrive in separate messages).</summary>
@@ -139,9 +140,9 @@ namespace RubberbandRacing.Net
 
             float start = gm.StartDistance.Value;
             bool rev = gm.StartReversed.Value;
+            Car.roadSurface = world.Road; // proxies too: their tyre effects tell tarmac from grass
             if (IsOwner)
             {
-                Car.roadSurface = world.Road;
                 var slot = track.grid.Slots(start, rev, Slot.Value + 1)[Slot.Value];
                 Car.Teleport(slot.position + Vector3.up * 0.1f, slot.rotation);
                 Tracker = new LapTracker(track.Samples, start, rev, slot.position, LocalNow);

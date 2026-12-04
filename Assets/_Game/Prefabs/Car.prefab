@@ -103,6 +103,9 @@ GameObject:
   - component: {fileID: 6338846023805606197}
   - component: {fileID: 8473706020379534186}
   - component: {fileID: 5545747735676797364}
+  - component: {fileID: 5544046209571949842}
+  - component: {fileID: 5913560127550194109}
+  - component: {fileID: 536488402020334394}
   m_Layer: 2
   m_Name: Car
   m_TagString: Untagged
@@ -213,6 +216,59 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Vehicle.CarPlayerInput
   stickDeadzone: 0.08
+--- !u!114 &5544046209571949842
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 566261322539293816}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bf9391386b08f0946b48a2833b555ef6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Vehicle.CarFeel
+  slipAngleRange: {x: 5.5, y: 12}
+--- !u!114 &5913560127550194109
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 566261322539293816}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a423f3f4b4dcb464cac2c80198b581cd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Vehicle.CarAudio
+  volume: 0.8
+  engineVolume: 0.55
+  tyreVolume: 0.5
+  grassVolume: 0.6
+  windVolume: 0.35
+  minDistance: 12
+  maxDistance: 600
+  doppler: 0.6
+--- !u!114 &536488402020334394
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 566261322539293816}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6218f96b87795ac4188024f9c133cd75, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Vehicle.CarEffects
+  skidMaterial: {fileID: 2100000, guid: f4925fbbc9d092d46948aa3ef725505c, type: 2}
+  smokeMaterial: {fileID: 2100000, guid: a8b26a6a0fefe224b8859c85a0813d62, type: 2}
+  smokeRate: 45
+  dustRate: 32
+  smokeColor: {r: 0.88, g: 0.88, b: 0.9, a: 0.7}
+  dustColor: {r: 0.47, g: 0.41, b: 0.27, a: 0.75}
+  skidWidth: 0.38
+  markThreshold: 0.35
 --- !u!1 &3051526186201089723
 GameObject:
   m_ObjectHideFlags: 0
