@@ -135,7 +135,7 @@ Assets/_Game/
 | **M3** ✅ | Driving (offline) | Arcade F1 car with chase cam, reset and lap timer; time trial on generated tracks |
 | **M4** ✅ | Net: lobby | Sessions/Relay join code; simultaneous throws with streamed bands + tiles; vote + reroll; start pick; phase timers |
 | **M5** ✅ | Net: race + dive transition | Scale-swap dive into the start point; grid; lights; laps; positions; results; back to lobby. **First full playable loop.** |
-| **M6** | Feel & polish | Engine/tyre audio, VFX, HUD, minimap, art pass, trackside dressing |
+| **M6** | Feel & polish | Audio, HUD/UI, a real art direction (sky, lighting, post), terrain, foliage, trackside dressing, car model, floor scene art, dive polish, performance. Split into M6a–M6k (section 13) |
 | **M7** | Extras | AI bots on the racing line, ghosts, track sharing (seed + points), chaos mode, weather |
 
 ## 6. Main risks
@@ -152,12 +152,9 @@ Assets/_Game/
 - **M3 done** (signed off as a proof of concept after playtesting; fine-tune the feel in M6). The autopilot laps all 8 saved tracks in 57–81 s with no resets. 28 EditMode tests pass. See section 10.
 - **M4 done** (pending a hands-on playtest with real players; start pick reworked after first feedback: click on the band, always clockwise, no track overlay). Verified with the Editor as host and a Windows build as client, both over LAN/localhost and over Relay with a join code: the client's streamed band, its candidate, votes, a client start pick and the confirmed start all reach the other side. 35 EditMode tests pass. See section 11.
 - **M5 done** (pending a hands-on playtest with real players). The first full playable loop. Verified with the Editor as host and a Windows build as client (LAN/localhost, both on autoplay, plus a bot): dive, start lights, a 1-lap race with the client's car tracked on the host, results and back to the lobby on both sides. 37 EditMode tests pass. See section 12.
-- **M6 in progress**, in chunks, each signed off at proof-of-concept quality:
-  - **M6a car audio + tyre effects: built** (pending a listen). Verified in TrackLab and in a host + client race. See section 13.
-  - M6b HUD, minimap and results screen in UI Toolkit (replaces the OnGUI `RaceHUD`; also the time trial HUD).
-  - M6c art pass: car model, track and grass materials, sky, lighting, post-processing.
-  - M6d trackside dressing: barriers, run-off, grandstands and trees placed along the spline.
-  - M6e the dive: a proper material morph (felt → grass), plus band/throw look tuning left over from M1.
+- **M6 in progress**, split into M6a–M6k (detailed in section 13), each signed off at proof-of-concept quality:
+  - **M6a car audio + tyre effects: built and committed.** Feedback after a listen: the engine is **too high-pitched and annoying**. That is reworked in M6b. See section 14 for what was built.
+  - Next: **M6b audio pass**.
 
 ## 8. M1 implementation notes & decisions
 **Scale.** Real tabletop units (metres). The band's relaxed circumference is 0.24 m with 64 nodes. The play mat is 2.4 × 3 m on a wooden floor. Throws start from a hand point above the mat's near edge. The band renders as a flat 4.5 × 0.8 mm strip. It rolls up onto its edge in tight bends: roll grows with in-plane curvature, follows the bend direction (so it passes through flat where a curve reverses), plus a little noise so it never lies perfectly flat. The rolled cross-section is lifted to rest on the floor. This is render-only; the physics is unchanged. Settings are on `BandRenderer`. The look gets a proper art pass in M6.
@@ -357,7 +354,105 @@ At release the band is a stretched (by throw speed), slightly wobbly ellipse wit
 - Ties on progress before the start are broken by object id (the grid order isn't used).
 
 
-## 13. M6 implementation notes & decisions
+## 13. M6 polish plan
+The goal is for the game to look and sound properly good, not like a prototype. **Two worlds, two looks** (decided 2026-12-04):
+- **The circuit:** a clean, bright **arcade-stadium racer** look, in the spirit of Trackmania (our own original assets and designs; nothing copied from it).
+- **The throw:** a **child's bedroom / play area**. The band is flicked onto a play rug among toys, and the dive goes from the rug down into the stadium.
+
+The order puts the "look foundation" (sky, light, post) before content, because every later asset is judged under that light. Each chunk ends with before/after screenshots from a fixed set of camera shots (grid, a fast corner, a bridge, the dive at 2 s, the floor during a throw).
+
+### Ground rules for assets
+- **Folders:** `Assets/_Game/Art/{Sky,Terrain,Foliage,Trackside,Car,Floor,VFX}` and `Assets/_Game/Audio/{Engine,Tyres,Ambience,UI,Music}`. Third-party packs stay in their own folders until we curate them into `_Game`.
+- **Licences:** prefer CC0 (Poly Haven HDRIs/textures/models, ambientCG textures, Kenney and Quaternius models). Then Unity Asset Store packs with the standard licence. Sounds from Freesound only if CC0/CC-BY (credit it). Every asset gets a line in `Docs/AssetCredits.md` (source, licence, author).
+- **No real brands:** no F1 team liveries, sponsor logos, real circuit names or real car designs. Billboards carry made-up brands.
+- **Performance budget:** 60 fps at 1080p on a mid-range PC (GTX 1660 / RX 6600 class) with 8 cars on track. Measured at the end of every chunk; fixed properly in M6k.
+- **Art direction (decided):**
+  - **Circuit = arcade stadium.** Bright and readable at 300 km/h. Big open sky with a strong sun, crisp shadows, saturated but clean colours, smooth simple surfaces (glossy asphalt, painted concrete, plastic-like barriers) rather than gritty realism. Bold graphic track furniture: coloured kerbs and road borders, big arrow/chevron boards on corners, start/finish and sector arches, banners and flags, large modern grandstands. Punchy post-processing (bloom, contrast, slight saturation), and speed effects that sell velocity. Assets are stylised-clean (simple forms with good materials), not low-poly and not photoreal.
+  - **Floor = child's bedroom.** A warm, sunny kid's room seen at toy scale: a play rug (a road-map or colourful patterned rug) as the throw area, a wooden floor around it, toys scattered at the edges (building blocks, toy cars, a ball, crayons, a plush toy, a toy box), the edge of a bed and a window with daylight. It should read instantly as "a kid playing on the floor", cosy and soft (warm light, a little depth of field), so the cut to the clean stadium is a fun contrast.
+
+### M6b Audio pass (rework of M6a's sound)
+- **Engine:** replace the synthesised V10 whine. It sits too high (a 750 Hz firing note pitched up to 1.4×) and sounds thin.
+  - Preferred: **recorded loops** at several rpm points (e.g. 4 on-load + 4 off-load, 3–12k rpm) crossfaded by rpm, with only a small pitch shift inside each band. This is the standard approach for racing games. Source: a licensed engine sound pack (Asset Store) or CC0/CC-BY recordings.
+  - Fallback: re-voice the synth lower and rounder. Modern V6 turbo hybrid character: half the firing frequency, strong low harmonics, a high band filtered off, a turbo whistle as a separate quiet layer.
+  - Two perspectives: **own car** (low-passed, more intake/turbo, less exhaust, louder and "inside") and **other cars** (exhaust-heavy, with distance filtering).
+  - Gear shifts: a short ignition cut (volume dip + crackle) on every upshift. Downshifts blip.
+- **Mixer** (`Audio/Main.mixer`): groups Master → {Engines, Tyres, Impacts, Ambience, UI, Music}. Snapshots: *Floor* (room tone, band sounds up), *Dive* (engines fade in from silence through the swap), *Race*, *Results* (engines ducked, music up). Volume sliders in a settings menu.
+- **Engines of others:** voice limit (the nearest 4 at full quality, the rest on a cheaper single loop). A low-pass by distance on top of the log rolloff, so far cars sound far.
+- **Tyres:** squeal from recorded loops (two layers: scrub and full slide). Kerb rumble when a wheel is on a kerb (needs kerb detection in `CarFeel`). Gravel crunch distinct from grass. Wheelspin layer at launch.
+- **Impacts:** car–car and car–barrier hits by impulse (light thud / heavy crunch), scrapes while sliding along a barrier.
+- **Race ambience:** stadium crowd near the grandstands (3D, placed in M6h) that cheers on overtakes and at the finish, PA/announcer-style stings (non-verbal), wind and birds far from the stands. **Start sequence:** a beep per red light, a low "lights out" tone, a crowd swell.
+- **Bedroom:** room tone, birds outside the window, the band's sounds re-voiced (creak, snap, tap on the rug), toy clatter when the band hits a toy.
+- **Music:** a playful lobby/menu track (bedroom), an upbeat arcade track for the race (toggle) and a results sting.
+- **UI sounds:** hover, click, vote cast, countdown ticks, position gained/lost (subtle).
+
+### M6c HUD, minimap and results (UI Toolkit)
+Replaces the OnGUI `RaceHUD` and the time trial HUD.
+- **Style:** the race HUD is bold arcade-racer style (big italic numbers, clean panels, high contrast, quick animated transitions). The lobby, throw and vote screens take the bedroom theme (playful: paper/sticker/crayon touches, rounded shapes), so the UI follows the two worlds.
+- **Layout:** position + lap (top left), standings tower with gaps and colour chips (left), speed/gear/rpm bar (bottom centre or bottom right), lap/sector times with deltas (top right), start lights as a proper gantry graphic.
+- **Minimap:** the track polyline drawn with Painter2D (like the band tiles), car dots in band colours, the start line, your car highlighted. Option: draw the track *as the original band* in rubber colour, which ties back to the theme.
+- **Results:** podium order, times/gaps, best lap, a "back to lobby" timer. Later: replay the dive in reverse (track shrinks back into the band).
+- **Lobby/menu:** a real look (fonts, panels, colours) for the screens that are placeholders since M4. A settings menu (audio, graphics quality, controls).
+- **Fonts:** one display font for numbers/titles and one UI font (both free licences, listed in the credits file).
+
+### M6d Look foundation: sky, lighting, post-processing (circuit)
+- 2–3 mood shots first (grid, a fast corner, wide stadium shot) to lock the look before content.
+- **Sky:** a bright clear or fair-weather sky: a CC0 HDRI (Poly Haven) or a stylised gradient sky + soft cloud layer shader, whichever reads cleaner. It is also the ambient light source.
+- **Sun:** one strong directional light, fairly high, slightly warm; crisp shadows (cascades tuned for the chase cam: sharp to ~80 m, out to ~600 m).
+- **Ambient:** skybox ambient + one realtime reflection probe rendered once after the track world is built (tracks are generated, so nothing is baked). Glossy surfaces need the reflections.
+- **Post-processing** (URP Volume): Neutral/ACES tonemapping with a contrasty curve, bloom on highlights and lights, saturation up a little, **speed effects** (subtle radial motion blur and FOV kick at high speed, plus speed lines/particles near the camera), light vignette. SSAO for contact shadows.
+- **Atmosphere:** light haze toward the horizon so the circuit edge and terrain fade cleanly.
+
+### M6e Track surface and materials
+- **Asphalt:** smooth, slightly glossy dark asphalt with a fine tiling texture (no heavy cracks), and a subtle darker racing line from the autopilot's line.
+- **Road borders:** a bold painted border along both edges (white line + a coloured strip), and **kerbs** as raised, glossy, high-contrast blocks (red/white, or a team-colour variant per track) on every corner apex and exit.
+- **Markings:** start/finish line, grid boxes, sector lines, big painted arrows on the road before tricky corners.
+- **Run-off:** clean coloured run-off areas (painted tarmac or bright gravel) on the outside of fast corners. Gravel slows the car (physics surface type) and throws dust.
+- **Bridges:** chunky clean bridge structures (deck, pillars, side barriers) instead of skirts, so loops/crossings in the band become a feature.
+
+### M6f Terrain
+- **A stadium park:** mostly flat, well-kept bright grass around the circuit (stadium feel), rising into soft rolling hills at a distance so the horizon is never empty. About 8 × 8 km centred on the track, plus a low-detail ring beyond.
+- **Generated from the track**, deterministic (every client builds the same one). Flat and exactly at road height under the road, run-off and stands.
+- **Implementation:** Unity Terrain (heightmap + splatmap) built during the start pick. Fallback if too slow: our own chunked mesh with LODs.
+- **Surfaces:** a clean lawn grass (with subtle mowing stripes near the track) and a slightly different grass further out, sand/gravel at run-offs, a few paths. Stylised-clean textures, not muddy.
+- The ground collider is the terrain collider. Off-track physics keeps "not the road = grass", plus gravel.
+
+### M6g Foliage
+- **Trees:** 2–4 stylised-clean species (rounded broadleaf, tall conical pines) with LODs and impostors. Placed in clusters and tree lines outside the stadium zone (> 80 m from the centreline), never in sight lines.
+- **Small greenery:** bushes and hedges around stands and buildings, low grass tufts and flowers in the outer areas (instanced, faded out at ~150 m, wind sway in the shader). Keep the area near the track clean, like a stadium.
+- **Rendering:** GPU instancing / GPU Resident Drawer, LOD cross-fade, a per-shot budget.
+- Placement is deterministic from the track seed.
+- **The dive:** after the swap, trees grow in a wave outward from the start point (it matches the spreading grass), so they never pop.
+
+### M6h Trackside dressing (stadium)
+- **Barriers:** clean, chunky barriers along the track edge: concrete walls with coloured caps, plastic/foam blocks at corners, fencing in front of stands. Instanced segments along the spline, with colliders (cars bounce off; sparks on scrapes).
+- **Corner signs:** big arrow/chevron boards on the outside of corners, sized and coloured by corner severity, so the track reads at speed.
+- **Arches:** a start/finish arch with the start lights on it (the HUD lights mirror it), and sector arches that light up as you pass (they also give the HUD's sector timing a physical moment).
+- **Stadium:** large modern grandstands along the main straight and the best corners, light towers, big screens showing the race (render texture), flags, banners and inflatable structures with made-up brands. Crowds as cheap animated instances.
+- **Placement rules** from the track data (corner severity, approach speed, straights), deterministic from the seed; nothing on the road, run-off or sight lines.
+
+### M6i Car model
+- An original, **chunky arcade open-wheel racer** (not a copy of any real or game car): big wheels, clean surfaces, glossy paint. Either an Asset Store/CC0 model adapted, or made in Blender. Separate wheel pivots (as today), a driver helmet, LODs.
+- **Livery:** the band colour as the main colour, a dark secondary, a number and the player name as decals.
+- **Proxies:** wheels turn and steer on network cars too (estimated from `CarFeel`), suspension movement.
+- **VFX:** stylised tyre smoke (soft flipbook), sparks on hits and kerbs, dust on gravel/grass, glowing brake discs, exhaust flame pops on downshifts, speed trails at very high speed.
+
+### M6j The child's bedroom (floor scene) and the dive
+- **The room:** a kid's bedroom built around the throw area at real scale: wooden floor, the **play rug** (the 2.4 × 3 m mat becomes a colourful kid's rug; a road-map rug is a nice wink at the game), bed edge, toy box, shelf, a window with sunlight and soft shadows, wallpaper or painted walls, a few posters/drawings (original art).
+- **Toys** as set dressing and backdrop at the rug's edges: wooden building blocks, toy cars, a ball, crayons, a plush animal, a toy train track. They stay off the throw area (or later become obstacles the band can land on, which could be a fun M7 idea).
+- **Lighting and post:** warm indoor light from the window plus a soft room light, gentle depth of field (toy/tilt-shift feel), soft bloom. Its own Volume profile, separate from the circuit's.
+- **The band:** a glossy coloured rubber material with better thickness and roll in bends (left over from M1), a contact shadow on the rug.
+- **Hands/fingers:** a friendly stylised hand (a kid's hand fits the theme).
+- **Audio:** room tone, distant household sounds, a kid-like playful music track in the lobby (ties into M6b).
+- **The dive:** a real material morph from the start point outward (rug → stadium grass, band rubber → asphalt) instead of the grass disc; the room fades into the sky; trees grow in after the swap; a whoosh in the audio; fix the ~1 % ribbon-lift pop at the swap.
+- **Results → lobby:** optionally the reverse (pull back out of the track into the band on the rug) so the loop feels closed.
+
+### M6k Performance and quality settings
+- Quality presets (Low/Medium/High/Ultra): shadow distance/cascades, foliage density and draw distance, SSAO, post effects, render scale.
+- Profile the worst shot (grid start with 8 cars, near grandstands, dense trees) with the Profiler and Frame Debugger; fix the top items.
+- Generation cost: the track, terrain, foliage and dressing must all be built during the start pick (≤ 15 s, ideally < 3 s) without a frame hitch. Spread the work over frames or a background thread.
+- Final build check on a mid-range PC and a laptop.
+
+## 14. M6 implementation notes & decisions
 **M6a: car audio and tyre effects** (`Scripts/Vehicle/`, all three on `Car.prefab`, so `NetworkCar.prefab` inherits them):
 - `CarFeel` gives the telemetry the audio and effects use. It works the same on a simulated car and on a network proxy (whose `CarController` is disabled). Proxy velocity and angular velocity come from finite differences of the body pose. Each wheel does its own ground raycast. A proxy's throttle is estimated from acceleration against drag. Its front wheels borrow the rear slip angle, because the steer angle isn't sent.
   - Slip is 0..1 from the slip angle (5.5° → 12°; peak grip is 5–8°), plus launch wheelspin on the rear (throttle below 80 km/h), which also revs the engine.
