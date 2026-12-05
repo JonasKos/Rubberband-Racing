@@ -207,15 +207,11 @@ MonoBehaviour:
   cam: {fileID: 469730534}
   picker: {fileID: 393899037}
   timeTrial: {fileID: 393899040}
-  roadMaterial: {fileID: 2100000, guid: 5fb234b784f4728418c9e8460409a17f, type: 2}
-  skirtMaterial: {fileID: 2100000, guid: ce29b2f7e7b1d664bbb505bce034982b, type: 2}
-  kerbRedMaterial: {fileID: 2100000, guid: 135bc8ac9e056d64d9fb27ca8d706be0, type: 2}
-  kerbWhiteMaterial: {fileID: 2100000, guid: 5bef79b84424ee34ca73bae6b183bc6f, type: 2}
+  art: {fileID: 11400000, guid: e641d81e8096f5642b2ac418918febff, type: 2}
   overlayMaterial: {fileID: 2100000, guid: 87f44e503b097ae4e902e47126821b6c, type: 2}
   bandOverlayColor: {r: 1, g: 0.25, b: 0.6, a: 1}
   centrelineColor: {r: 1, g: 1, b: 1, a: 0.6}
   flatGround: {fileID: 0}
-  grassMaterial: {fileID: 0}
 --- !u!4 &393899039
 Transform:
   m_ObjectHideFlags: 0
@@ -667,6 +663,7 @@ MonoBehaviour:
   shadowDistance: 600
   cascadeEnds: {x: 22, y: 75, z: 230}
   profile: {fileID: 11400000, guid: 101e97c89a25a154687e8b145940c393, type: 2}
+  floorExposure: 0.8
   antialiasing: 2
   speedRange: {x: 45, y: 90}
   maxMotionBlur: 0.3

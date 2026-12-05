@@ -106,6 +106,8 @@ MonoBehaviour:
   tractionControl: 1
   grassGrip: 0.55
   grassDrag: 25
+  gravelGrip: 0.45
+  gravelDrag: 40
   gearTopSpeeds:
   - 95
   - 130

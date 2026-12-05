@@ -8,3 +8,4 @@ Every third-party asset in the project, with source, licence and author (plan se
 | Titan One | `Assets/_Game/Art/UI/Fonts/` | [Google Fonts](https://github.com/google/fonts/tree/main/ofl/titanone) | SIL Open Font License 1.1 (`OFL-TitanOne.txt`) | Rodrigo Fuenzalida |
 
 All sounds are synthesised in code at startup (M6a/M6b); there are no recorded audio assets yet.
+The track textures in `Assets/_Game/Art/Track/Textures/` (asphalt, gravel, concrete) are generated from noise by `TrackArtBuilder` (M6f); no third-party images.

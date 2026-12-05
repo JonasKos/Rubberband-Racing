@@ -20,9 +20,8 @@ namespace RubberbandRacing.Race
         public FloorCameraController floorCamera;
         public CarCamera carCamera;
         public PhaseView phaseView;
-        [Header("Track materials")]
-        public Material roadMaterial;
-        public Material skirtMaterial, kerbRedMaterial, kerbWhiteMaterial, grassMaterial, startLineMaterial;
+        [Tooltip("The race world's materials (M6f).")]
+        public TrackArt art;
 
         public static RaceView Instance { get; private set; }
         /// <summary>The car the camera follows (own car, or a spectated one).</summary>
@@ -111,11 +110,7 @@ namespace RubberbandRacing.Race
         void BuildWorld(RaceTrack track)
         {
             if (_world) Destroy(_world.gameObject);
-            _world = TrackWorld.Build(track.Samples, track.Width, track.Layout.field, new TrackWorld.Materials
-            {
-                road = roadMaterial, skirt = skirtMaterial, kerbRed = kerbRedMaterial, kerbWhite = kerbWhiteMaterial,
-                grass = grassMaterial, startLine = startLineMaterial,
-            });
+            _world = TrackWorld.Build(track.Samples, track.Width, track.Layout.field, art);
             _world.SetVisible(false);
             TrackWorld.Current = _world;
             _worldTrack = track;
@@ -139,7 +134,7 @@ namespace RubberbandRacing.Race
             if (carCamera) _dive.endFov = carCamera.baseFov;
             if (_world && _world.Ground != null) { var g = _world.Ground; _dive.SetGround(g.HeightAt); }
             _dive.Begin(_cam, track, nodes, winner ? winner.Color : Color.white, _gm.StartDistance.Value, _gm.StartReversed.Value,
-                () => ChasePose(track), roadMaterial, grassMaterial);
+                () => ChasePose(track), art ? art.road : null, art ? art.grass : null);
         }
 
         /// <summary>Where the chase cam will sit behind the local car (or pole if this client has no car).</summary>
@@ -188,7 +183,14 @@ namespace RubberbandRacing.Race
             if (CircuitLook.Instance && _dive && !_dive.Done) CircuitLook.Instance.SetHaze(0f);
             if (_world) _world.SetVisible(true);
             foreach (var c in NetworkCar.All) c.SetVisible(true);
-            if (CircuitLook.Instance && _cam) CircuitLook.Instance.Enter(_cam);
+            if (CircuitLook.Instance && _cam)
+            {
+                CircuitLook.Instance.Enter(_cam);
+                // A first capture right away (the world is still flat): until a probe is rendered, rough surfaces
+                // like the gravel pick up a stale default reflection and turn cyan. Captured again at the dive's end.
+                var grid = RaceTrack.Current != null ? RaceTrack.Current.grid : null;
+                if (grid != null) CircuitLook.Instance.RefreshReflections(grid.StartLine(_gm.StartDistance.Value, _gm.StartReversed.Value).position);
+            }
             else if (_cam && carCamera)
             {
                 _cam.clearFlags = CameraClearFlags.SolidColor;

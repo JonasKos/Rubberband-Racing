@@ -112,6 +112,8 @@ namespace RubberbandRacing.Race
 
         void BuildStartLine()
         {
+            // The track world paints the proper markings (M6f); a plain bar only without one.
+            if (TrackWorld.Current) { TrackWorld.Current.SetStartLine(_grid, _startDistance, _reversed); return; }
             var line = _grid.StartLine(_startDistance, _reversed);
             _startLine = GameObject.CreatePrimitive(PrimitiveType.Cube);
             _startLine.name = "StartLine";

@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d85c85974af3def498f3ed5d2dfe7dda, type: 3}
+  m_Name: TrackArt
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Track.TrackArt
+  road: {fileID: 2100000, guid: 5fb234b784f4728418c9e8460409a17f, type: 2}
+  skirt: {fileID: 2100000, guid: ce29b2f7e7b1d664bbb505bce034982b, type: 2}
+  grass: {fileID: 2100000, guid: 69426428fa851e1438ac808bf348adf3, type: 2}
+  kerbRed: {fileID: 2100000, guid: 135bc8ac9e056d64d9fb27ca8d706be0, type: 2}
+  kerbWhite: {fileID: 2100000, guid: 5bef79b84424ee34ca73bae6b183bc6f, type: 2}
+  paintWhite: {fileID: 2100000, guid: 77e8a232d2904d0449e0a4125b1896bf, type: 2}
+  paintBlack: {fileID: 2100000, guid: e77136749a46a8c48934ef37f711981d, type: 2}
+  paintAccent: {fileID: 2100000, guid: bd7da069592da5f46b7eaac815b2f4fe, type: 2}
+  gravel: {fileID: 2100000, guid: ceb61208664a49c41a01ba58ea212dd6, type: 2}
+  concrete: {fileID: 2100000, guid: f01a79cc4a5b0764fb0a99cc0b39ae52, type: 2}
+  racingLine: {fileID: 2100000, guid: 76c4340b575b2e94e9e58623618df957, type: 2}
+  accents:
+  - {r: 0.1, g: 0.45, b: 0.95, a: 1}
+  - {r: 0.95, g: 0.55, b: 0.05, a: 1}
+  - {r: 0.15, g: 0.75, b: 0.35, a: 1}
+  - {r: 0.85, g: 0.15, b: 0.55, a: 1}
+  - {r: 0.55, g: 0.25, b: 0.9, a: 1}
+  - {r: 0.05, g: 0.7, b: 0.8, a: 1}
+  roadAverage: {r: 0.22209248, g: 0.22209248, b: 0.24174026, a: 1}
+  gravelAsGrass: {r: 0.3533287, g: 0.64923614, b: 0.34089386, a: 1}

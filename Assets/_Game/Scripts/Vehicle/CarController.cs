@@ -1,3 +1,4 @@
+using RubberbandRacing.Track;
 using UnityEngine;
 
 namespace RubberbandRacing.Vehicle
@@ -28,7 +29,7 @@ namespace RubberbandRacing.Vehicle
         public Transform[] wheelVisuals = new Transform[4];
         [Tooltip("Layers the wheels stand on. The car itself should be on a layer left out of this.")]
         public LayerMask groundMask = ~(1 << 2);
-        [Tooltip("Wheel hits on this collider count as tarmac; anything else is grass. Null = everything is tarmac.")]
+        [Tooltip("Wheel hits on this collider count as tarmac; registered colliders (gravel) have their own surface, anything else is grass. Null = everything is tarmac.")]
         public Collider roadSurface;
 
         public CarInput input;
@@ -41,13 +42,16 @@ namespace RubberbandRacing.Vehicle
         public float Rpm { get; private set; }
         public float SteerAngle { get; private set; }
         public int WheelsOnGround { get; private set; }
+        /// <summary>Wheels off the tarmac (grass or gravel).</summary>
         public int WheelsOnGrass { get; private set; }
+        public int WheelsOnGravel { get; private set; }
         public bool Reversing { get; private set; }
         public Rigidbody Body => _rb;
 
         struct WheelState
         {
             public bool grounded, onGrass;
+            public Surface surface;
             public float compression, lastCompression, spin;
             public RaycastHit hit;
         }
@@ -132,7 +136,7 @@ namespace RubberbandRacing.Vehicle
 
             // ---- suspension raycasts
             float rayLen = s.restLength + s.wheelRadius;
-            int grounded = 0, grass = 0;
+            int grounded = 0, grass = 0, gravel = 0;
             for (int i = 0; i < 4; i++)
             {
                 ref var w = ref _w[i];
@@ -140,12 +144,15 @@ namespace RubberbandRacing.Vehicle
                 w.lastCompression = w.compression;
                 w.grounded = Physics.Raycast(origin, -up, out w.hit, rayLen, groundMask, QueryTriggerInteraction.Ignore);
                 w.compression = w.grounded ? Mathf.Min(rayLen - w.hit.distance, s.restLength) : 0f;
-                w.onGrass = w.grounded && roadSurface && w.hit.collider != roadSurface;
+                w.surface = w.grounded ? TrackSurfaces.Of(w.hit.collider, roadSurface) : Surface.Tarmac;
+                w.onGrass = w.surface != Surface.Tarmac;
                 if (w.grounded) grounded++;
                 if (w.onGrass) grass++;
+                if (w.surface == Surface.Gravel) gravel++;
             }
             WheelsOnGround = grounded;
             WheelsOnGrass = grass;
+            WheelsOnGravel = gravel;
 
             for (int i = 0; i < 4; i++)
             {
@@ -181,7 +188,7 @@ namespace RubberbandRacing.Vehicle
                 Vector3 pv = _rb.GetPointVelocity(p);
                 float vf = Vector3.Dot(pv, wheelFwd), vl = Vector3.Dot(pv, wheelRight);
 
-                float mu = s.grip * (front ? 1f : s.rearGripBias) * (w.onGrass ? s.grassGrip : 1f);
+                float mu = s.grip * (front ? 1f : s.rearGripBias) * (w.surface == Surface.Gravel ? s.gravelGrip : w.onGrass ? s.grassGrip : 1f);
                 float maxF = mu * load;
 
                 // Lateral: slip angle → curve. Also never more than what stops the sideways motion this step.
@@ -220,7 +227,11 @@ namespace RubberbandRacing.Vehicle
 
                 _rb.AddForceAtPosition(wheelFwd * fx + wheelRight * fy, p);
                 // Ploughing through grass: drag on the car, not a tyre force (so it doesn't eat cornering grip).
-                if (w.onGrass) _rb.AddForceAtPosition(-wheelFwd * (Mathf.Sign(vf) * Mathf.Min(s.grassDrag * Mathf.Abs(vf), stopLong)), p);
+                if (w.onGrass)
+                {
+                    float drag = w.surface == Surface.Gravel ? s.gravelDrag : s.grassDrag;
+                    _rb.AddForceAtPosition(-wheelFwd * (Mathf.Sign(vf) * Mathf.Min(drag * Mathf.Abs(vf), stopLong)), p);
+                }
                 w.spin += vf / s.wheelRadius * dt * Mathf.Rad2Deg;
             }
 

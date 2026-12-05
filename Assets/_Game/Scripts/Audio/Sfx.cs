@@ -66,6 +66,32 @@ namespace RubberbandRacing.Audio
             return d;
         }
 
+        /// <summary>
+        /// Gravel (M6f): a dense crunch of small stone clicks over a low rumble, 2 s long so the clicks don't
+        /// repeat audibly. Darker than a hiss: clicks are band-limited to ~2.4 kHz.
+        /// </summary>
+        public static float[] GravelData()
+        {
+            int len = 2 * R;
+            var d = Synth.WhiteNoise(len, 71);
+            Synth.FilterLoop(d, Synth.Biquad.LowPass(300f));
+            for (int i = 0; i < len; i++) d[i] *= 0.6f;
+            var rng = new System.Random(72);
+            var clicks = new float[len];
+            for (int k = 0; k < 900; k++)
+            {
+                int at = rng.Next(len);
+                float a = 0.2f + 0.8f * (float)rng.NextDouble();
+                int dur = 60 + rng.Next(160);
+                for (int i = 0; i < dur; i++) clicks[(at + i) % len] += a * Synth.Noise(rng) * Mathf.Exp(-i / (dur * 0.25f));
+            }
+            Synth.FilterLoop(clicks, Synth.Biquad.LowPass(2400f));
+            Synth.FilterLoop(clicks, Synth.Biquad.HighPass(350f));
+            for (int i = 0; i < len; i++) d[i] += 0.5f * clicks[i];
+            Synth.Normalize(d, 0.7f);
+            return d;
+        }
+
         /// <summary>Kerb rumble: a hard buzz of thumps at 25 Hz (pitched by speed at runtime).</summary>
         public static float[] KerbData()
         {
@@ -298,7 +324,7 @@ namespace RubberbandRacing.Audio
         static float[] Scale(float[] d, float k) { for (int i = 0; i < d.Length; i++) d[i] *= k; return d; }
 
         // ── Cached clips ─────────────────────────────────────────────────────────────────────
-        static AudioClip s_scrub, s_squeal, s_grass, s_kerb, s_wind, s_breeze, s_scrape, s_blowOff, s_thud, s_helmet, s_crunch, s_turbo,
+        static AudioClip s_gravel, s_scrub, s_squeal, s_grass, s_kerb, s_wind, s_breeze, s_scrape, s_blowOff, s_thud, s_helmet, s_crunch, s_turbo,
             s_beep, s_out, s_tick, s_tickFinal, s_hover, s_click, s_vote, s_up, s_down, s_finish, s_room;
         static AudioClip[] s_crackles, s_birds;
 
@@ -308,6 +334,7 @@ namespace RubberbandRacing.Audio
         public static AudioClip Squeal => Get(ref s_squeal, "TyreSqueal", SquealData);
         public static AudioClip Grass => Get(ref s_grass, "GrassRumble", GrassData);
         public static AudioClip Kerb => Get(ref s_kerb, "KerbRumble", KerbData);
+        public static AudioClip Gravel => Get(ref s_gravel, "Gravel", GravelData);
         public static AudioClip Wind => Get(ref s_wind, "Wind", WindData);
         public static AudioClip Breeze => Get(ref s_breeze, "Breeze", BreezeData);
         public static AudioClip Scrape => Get(ref s_scrape, "Scrape", ScrapeData);

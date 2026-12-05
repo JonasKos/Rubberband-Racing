@@ -18,6 +18,8 @@ namespace RubberbandRacing.Vehicle
         public float dustRate = 32f;
         public Color smokeColor = new Color(0.88f, 0.88f, 0.9f, 0.7f);
         public Color dustColor = new Color(0.47f, 0.41f, 0.27f, 0.75f);
+        [Tooltip("Pale dust thrown up from gravel run-off (more of it than from grass).")]
+        public Color gravelDustColor = new Color(0.86f, 0.78f, 0.62f, 0.8f);
         public float skidWidth = 0.38f;
         [Tooltip("Slip needed before a tyre leaves a mark / smokes.")]
         public float markThreshold = 0.35f;
@@ -105,7 +107,9 @@ namespace RubberbandRacing.Vehicle
                 if (w.onGrass)
                 {
                     _lastMark[i] = -1;
-                    Emit(i, dustRate * Mathf.Clamp01(speed / 50f) * dt * (speed > 3f ? 1f : 0f), w, dustColor, 1.1f, 1.6f);
+                    bool gravel = w.surface == Track.Surface.Gravel;
+                    Emit(i, dustRate * (gravel ? 1.8f : 1f) * Mathf.Clamp01(speed / 50f) * dt * (speed > 3f ? 1f : 0f), w,
+                        gravel ? gravelDustColor : dustColor, gravel ? 1.6f : 1.1f, gravel ? 2.2f : 1.6f);
                     continue;
                 }
 

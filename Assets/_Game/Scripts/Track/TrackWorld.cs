@@ -1,67 +1,170 @@
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace RubberbandRacing.Track
 {
     /// <summary>
-    /// The full-size race world built from a track: road (with its MeshCollider), kerbs, start line and the hilly
-    /// grass ground (<see cref="GroundBuilder"/>, with colliders) plus a flat plain beyond it to the horizon. The colliders work from the moment it is built; the renderers can be hidden
-    /// so the world can be prepared while the floor is still on screen (plan 3.6: build before the dive).
+    /// The full-size race world built from a track: road (with its MeshCollider), painted borders, the racing line,
+    /// raised kerbs, arrows, gravel run-off (its own collider, a gravel surface), bridge decks with parapets and
+    /// pillars, the start/finish and grid markings, and the hilly grass ground (<see cref="GroundBuilder"/>, with
+    /// colliders) plus a flat plain beyond it to the horizon. The colliders work from the moment it is built; the
+    /// renderers can be hidden so the world can be prepared while the floor is still on screen (plan 3.6).
     /// </summary>
     public class TrackWorld : MonoBehaviour
     {
-        public struct Materials
-        {
-            public Material road, skirt, kerbRed, kerbWhite, grass, startLine;
-        }
-
         public MeshCollider Road { get; private set; }
         public bool Visible { get; private set; } = true;
         public KerbMap Kerbs { get; private set; }
         public GroundSurface Ground { get; private set; }
+        public TrackDressing Dressing { get; private set; }
+        public TrackSamples Samples { get; private set; }
+        public Color Accent { get; private set; }
         /// <summary>The race world of the round in progress (null on the floor).</summary>
         public static TrackWorld Current { get; set; }
 
-        Materials _materials;
+        TrackArt _art;
         float _width;
-        GameObject _startLine, _plain, _ground;
+        GameObject _markings, _plain, _ground;
+        Transform _overlays;
+        MeshCollider _runoff, _parapets;
         /// <summary>Extra depth (m, world) the ground keeps below the road while the world is squashed in the swell.</summary>
         const float SwellGroundDrop = 0.3f;
+        /// <summary>A material slot that fades from what lies under it to its own colour over the swell (M6f).</summary>
+        struct Fade { public Renderer r; public int slot, prop; public Color from, to; public bool isFloat; }
+        readonly List<Fade> _fades = new List<Fade>();
+        float _fade = 1f;
+        /// <summary>Extra height (m, world) the paint and kerbs keep above the road while squashed (same reason).</summary>
+        const float SwellOverlayLift = 0.12f;
 
-        public static TrackWorld Build(TrackSamples samples, float width, HeightField field, Materials m, float groundSize = 120000f)
+        public static TrackWorld Build(TrackSamples samples, float width, HeightField field, TrackArt art, Transform parent = null, float groundSize = 120000f)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var root = new GameObject("TrackWorld");
+            if (parent) root.transform.SetParent(parent, false);
             var world = root.AddComponent<TrackWorld>();
-            world._materials = m;
+            world._art = art;
             world._width = width;
+            world.Samples = samples;
             world.Ground = new GroundSurface(samples, width, field);
+            var d = world.Dressing = TrackDressing.Plan(samples, width);
+            world.Accent = art ? art.Accent(d.AccentIndex) : Color.blue;
+            var deck = TrackDetailBuilder.DeckSamples(samples, world.Ground);
 
-            var road = new GameObject("Road", typeof(MeshFilter), typeof(MeshRenderer));
-            road.transform.SetParent(root.transform, false);
-            road.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildRoad(samples, width, world.Ground);
-            road.GetComponent<MeshRenderer>().sharedMaterials = new[] { m.road, m.skirt ? m.skirt : m.road };
+            var road = Part(root.transform, "Road", TrackMeshBuilder.BuildRoad(samples, width, world.Ground, deck),
+                art ? art.road : null, art && art.skirt ? art.skirt : art ? art.road : null);
+            road.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On; // bridges shade the road below
             world.Road = road.AddComponent<MeshCollider>();
             world.Road.sharedMesh = TrackMeshBuilder.BuildRoadCollider(samples, width);
 
-            var kerbs = new GameObject("Kerbs", typeof(MeshFilter), typeof(MeshRenderer));
-            kerbs.transform.SetParent(root.transform, false);
-            kerbs.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildKerbs(samples, width);
-            kerbs.GetComponent<MeshRenderer>().sharedMaterials = new[] { m.kerbRed, m.kerbWhite };
-            world.Kerbs = KerbMap.Current = new KerbMap(samples, width);
+            // Everything painted on or standing on the road edge, lifted together during the swell.
+            world._overlays = new GameObject("Overlays").transform;
+            world._overlays.SetParent(root.transform, false);
+            var o = world._overlays;
+            var paint = Part(o, "Paint", TrackDetailBuilder.BuildPaint(samples, width), art ? art.paintWhite : null, art ? art.paintAccent : null);
+            world.Tint(paint, 1);
+            var line = Part(o, "RacingLine", TrackDetailBuilder.BuildRacingLine(d), art ? art.racingLine : null);
+            var arrows = Part(o, "Arrows", TrackDetailBuilder.BuildArrows(d), art ? art.paintWhite : null);
+            var kerbs = Part(o, "Kerbs", TrackDetailBuilder.BuildKerbs(d, deck), art ? art.kerbRed : null, art ? art.kerbWhite : null);
+            world.AddFades(paint);
+            world.AddFades(arrows);
+            world.AddFades(kerbs);
+            world._fades.Add(new Fade { r = line.GetComponent<Renderer>(), slot = 0, prop = StrengthId, from = Color.clear, to = Color.white, isFloat = true });
+            world.Kerbs = KerbMap.Current = new KerbMap(d);
+
+            var bridges = TrackDetailBuilder.BuildBridges(samples, width, world.Ground, deck);
+            var bridgeGo = Part(root.transform, "Bridges", bridges.visual, art ? art.concrete : null, art ? art.paintAccent : null);
+            bridgeGo.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+            world.Tint(bridgeGo, 1);
+            world.AddFades(bridgeGo);
+            if (bridges.collider.vertexCount > 0)
+            {
+                world._parapets = bridgeGo.AddComponent<MeshCollider>();
+                world._parapets.sharedMesh = bridges.collider;
+            }
+            else Destroy(bridges.collider);
 
             // Hilly grass around the track, then a flat plain to the horizon (a thin box under the lowest ground; the
             // ground's outer ring flattens out to 0, so it only shows far away).
-            world._ground = GroundBuilder.Build(root.transform, world.Ground, m.grass, out float minGround);
+            world._ground = GroundBuilder.Build(root.transform, world.Ground, art ? art.grass : null, out float minGround);
+            // Gravel lies on the ground, so it moves with it in the swell.
+            var runoffMesh = TrackDetailBuilder.BuildRunoff(d, world.Ground, deck);
+            if (runoffMesh.vertexCount > 0)
+            {
+                var runoff = Part(world._ground.transform, "Runoff", runoffMesh, art ? art.gravel : null);
+                runoff.GetComponent<MeshRenderer>().receiveShadows = true;
+                world._runoff = runoff.AddComponent<MeshCollider>();
+                world._runoff.sharedMesh = runoffMesh;
+                TrackSurfaces.Register(world._runoff, Surface.Gravel);
+                if (art && art.gravel)
+                    world._fades.Add(new Fade { r = runoff.GetComponent<Renderer>(), slot = 0, prop = BaseColorId, from = art.gravelAsGrass, to = art.gravel.GetColor(BaseColorId) });
+            }
+            else Destroy(runoffMesh);
+
             var plain = GameObject.CreatePrimitive(PrimitiveType.Cube);
             plain.name = "Plain";
             plain.transform.SetParent(root.transform, false);
             plain.transform.localPosition = new Vector3(0f, Mathf.Min(minGround, 0f) - 1.5f, 0f);
             plain.transform.localScale = new Vector3(groundSize, 1f, groundSize);
-            if (m.grass) plain.GetComponent<Renderer>().sharedMaterial = m.grass;
+            if (art && art.grass) plain.GetComponent<Renderer>().sharedMaterial = art.grass;
             world._plain = plain;
 
-            Debug.Log($"[TrackWorld] Built in {sw.ElapsedMilliseconds} ms");
+            Debug.Log($"[TrackWorld] Built in {sw.ElapsedMilliseconds} ms ({d.Corners.Count} corners, {d.Arrows.Count} arrows)");
             return world;
+        }
+
+        static GameObject Part(Transform parent, string name, Mesh mesh, params Material[] materials)
+        {
+            var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.GetComponent<MeshRenderer>();
+            r.sharedMaterials = materials;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            return go;
+        }
+
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), StrengthId = Shader.PropertyToID("_Strength");
+
+        /// <summary>Every slot of a renderer fades from the road's colour to its own (or the accent where tinted).</summary>
+        void AddFades(GameObject go)
+        {
+            var r = go.GetComponent<MeshRenderer>();
+            var mats = r.sharedMaterials;
+            Color from = _art ? _art.roadAverage : new Color(0.25f, 0.25f, 0.27f);
+            for (int s = 0; s < mats.Length; s++)
+            {
+                if (!mats[s] || !mats[s].HasProperty(BaseColorId)) continue;
+                bool accent = _art && mats[s] == _art.paintAccent;
+                _fades.Add(new Fade { r = r, slot = s, prop = BaseColorId, from = from, to = accent ? Accent : mats[s].GetColor(BaseColorId) });
+            }
+        }
+
+        /// <summary>0 = the details look like what lies under them (road / grass, racing line off), 1 = their own colours.</summary>
+        public void SetDetailFade(float k)
+        {
+            k = Mathf.Clamp01(k);
+            if (Mathf.Approximately(k, _fade)) return;
+            _fade = k;
+            var mpb = new MaterialPropertyBlock();
+            foreach (var f in _fades)
+            {
+                if (!f.r) continue;
+                f.r.GetPropertyBlock(mpb, f.slot);
+                if (f.isFloat) mpb.SetFloat(f.prop, k);
+                else mpb.SetColor(f.prop, Color.Lerp(f.from, f.to, k));
+                f.r.SetPropertyBlock(mpb, f.slot);
+            }
+        }
+
+        /// <summary>The track's accent colour on one material slot of a renderer.</summary>
+        void Tint(GameObject go, int slot)
+        {
+            var r = go.GetComponent<MeshRenderer>();
+            var mpb = new MaterialPropertyBlock();
+            r.GetPropertyBlock(mpb, slot);
+            mpb.SetColor(BaseColorId, Accent);
+            r.SetPropertyBlock(mpb, slot);
         }
 
         /// <summary>
@@ -73,11 +176,14 @@ namespace RubberbandRacing.Track
             float k = Mathf.Clamp(amount, 0.002f, 1f);
             // The plain would end up level with the squashed road and ground; it isn't needed until the hills are up.
             if (_plain) _plain.SetActive(amount >= 1f);
+            // The paint, kerbs and gravel come in with the hills, so nothing pops at the swap.
+            SetDetailFade(amount);
             if (amount >= 1f)
             {
                 transform.localPosition = Vector3.zero;
                 transform.localScale = Vector3.one;
                 if (_ground) _ground.transform.localPosition = Vector3.zero;
+                if (_overlays) _overlays.localPosition = Vector3.zero;
             }
             else
             {
@@ -85,25 +191,27 @@ namespace RubberbandRacing.Track
                 transform.localScale = new Vector3(1f, k, 1f);
                 // Squashed, the 0.15 m between road and ground shrinks to a fraction of a millimetre and the ground
                 // shows through the road in patches (seen from hundreds of metres up at the swap). Drop the ground by
-                // a fixed world distance that fades out as the hills rise (local offset × k = world offset).
+                // a fixed world distance that fades out as the hills rise (local offset × k = world offset). The paint
+                // and kerbs, a few cm above the road, are lifted the same way.
                 if (_ground) _ground.transform.localPosition = new Vector3(0f, -SwellGroundDrop * (1f - k) / k, 0f);
+                if (_overlays) _overlays.localPosition = new Vector3(0f, SwellOverlayLift * (1f - k) / k, 0f);
             }
         }
 
-        /// <summary>Puts the start/finish line across the road (the start is picked after the world is built).</summary>
+        /// <summary>The checkered start/finish line, grid boxes and sector lines (the start is picked after the world is built).</summary>
         public void SetStartLine(StartGrid grid, float startDistance, bool reversed)
         {
-            if (_startLine) Destroy(_startLine);
-            var line = grid.StartLine(startDistance, reversed);
-            _startLine = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            _startLine.name = "StartLine";
-            Destroy(_startLine.GetComponent<Collider>());
-            _startLine.transform.SetParent(transform, false);
-            _startLine.transform.SetPositionAndRotation(line.position + Vector3.up * (TrackMeshBuilder.RoadLift + 0.01f), line.rotation);
-            _startLine.transform.localScale = new Vector3(_width, 0.01f, 1.2f);
-            var r = _startLine.GetComponent<Renderer>();
-            if (_materials.startLine) r.sharedMaterial = _materials.startLine;
-            r.enabled = Visible;
+            if (_markings) { Destroy(_markings.GetComponent<MeshFilter>().sharedMesh); Destroy(_markings); }
+            var mesh = TrackDetailBuilder.BuildStartMarkings(grid, Samples, _width, startDistance, reversed);
+            _markings = Part(_overlays ? _overlays : transform, "StartMarkings", mesh,
+                _art ? _art.paintWhite : null, _art ? _art.paintBlack : null, _art ? _art.paintAccent : null);
+            Tint(_markings, 2);
+            _markings.GetComponent<MeshRenderer>().enabled = Visible;
+            _fades.RemoveAll(f => !f.r);
+            AddFades(_markings);
+            float k = _fade;
+            _fade = -1f;
+            SetDetailFade(k);
         }
 
         public void SetVisible(bool visible)
@@ -116,10 +224,12 @@ namespace RubberbandRacing.Track
         {
             if (Current == this) Current = null;
             if (Kerbs != null && KerbMap.Current == Kerbs) KerbMap.Current = null;
+            TrackSurfaces.Unregister(_runoff);
             // Generated meshes aren't assets; free them with the world.
             foreach (var f in GetComponentsInChildren<MeshFilter>(true))
                 if (f.sharedMesh && f.sharedMesh.name.StartsWith("Track")) Destroy(f.sharedMesh);
             if (Road && Road.sharedMesh) Destroy(Road.sharedMesh);
+            if (_parapets && _parapets.sharedMesh) Destroy(_parapets.sharedMesh);
         }
     }
 }

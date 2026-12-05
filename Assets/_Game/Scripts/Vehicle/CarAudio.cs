@@ -26,6 +26,7 @@ namespace RubberbandRacing.Vehicle
         [Range(0f, 1f)] public float turboVolume = 0.05f;
         [Range(0f, 1f)] public float tyreVolume = 0.45f;
         [Range(0f, 1f)] public float grassVolume = 0.6f;
+        [Range(0f, 1f)] public float gravelVolume = 0.7f;
         [Range(0f, 1f)] public float kerbVolume = 0.55f;
         [Range(0f, 1f)] public float windVolume = 0.15f;
         [Range(0f, 1f)] public float impactVolume = 0.8f;
@@ -49,9 +50,9 @@ namespace RubberbandRacing.Vehicle
         CarController _car;
         AudioSource[] _on, _off;
         AudioSource[] _sources;
-        AudioSource _turbo, _scrub, _squeal, _spin, _grass, _kerb, _wind, _scrape, _shots;
+        AudioSource _turbo, _scrub, _squeal, _spin, _grass, _gravel, _kerb, _wind, _scrape, _shots;
         AudioLowPassFilter _lpf;
-        float _rpm, _load, _boost, _scrubLevel, _squealLevel, _spinLevel, _grassLevel, _kerbLevel, _scrapeLevel, _scrapeTarget;
+        float _rpm, _load, _boost, _scrubLevel, _squealLevel, _spinLevel, _grassLevel, _gravelLevel, _kerbLevel, _scrapeLevel, _scrapeTarget;
         float _cutTimer, _blipTimer, _lastHit;
         int _lastGear = 1, _crackle;
         bool _own, _full = true;
@@ -87,6 +88,7 @@ namespace RubberbandRacing.Vehicle
             _squeal = Loop(Sfx.Squeal, minDistance * 0.7f);
             _spin = Loop(Sfx.Scrub, minDistance * 0.7f);
             _grass = Loop(Sfx.Grass, minDistance * 0.5f);
+            _gravel = Loop(Sfx.Gravel, minDistance * 0.5f);
             _kerb = Loop(Sfx.Kerb, minDistance * 0.5f);
             _wind = Loop(Sfx.Wind, 4f);
             _scrape = Loop(Sfx.Scrape, minDistance * 0.6f);
@@ -208,13 +210,14 @@ namespace RubberbandRacing.Vehicle
                 0.85f + 0.25f * _boost);
 
             // ── tyres
-            float slip = 0f, grass = 0f, kerb = 0f, speed = live ? _feel.Speed : 0f;
+            float slip = 0f, grass = 0f, gravel = 0f, kerb = 0f, speed = live ? _feel.Speed : 0f;
             if (live)
             {
                 foreach (var wh in _feel.Wheels)
                 {
                     if (!wh.grounded) continue;
-                    if (wh.onGrass) grass += 0.25f;
+                    if (wh.surface == Track.Surface.Gravel) gravel += 0.25f;
+                    else if (wh.onGrass) grass += 0.25f;
                     else slip = Mathf.Max(slip, wh.slip);
                     if (wh.onKerb) kerb += 0.25f;
                 }
@@ -225,11 +228,13 @@ namespace RubberbandRacing.Vehicle
             _squealLevel = Mathf.MoveTowards(_squealLevel, Mathf.InverseLerp(0.4f, 1f, slip), 5f * dt);
             _spinLevel = Mathf.MoveTowards(_spinLevel, spin, 6f * dt);
             _grassLevel = Mathf.MoveTowards(_grassLevel, grass * Mathf.Clamp01(speed / 25f), 4f * dt);
+            _gravelLevel = Mathf.MoveTowards(_gravelLevel, gravel * Mathf.Clamp01(speed / 20f), 5f * dt);
             _kerbLevel = Mathf.MoveTowards(_kerbLevel, Mathf.Clamp01(kerb * 2f) * Mathf.Clamp01(speed / 15f), 12f * dt);
             Set(_scrub, tyreBus * _scrubLevel * 0.55f, 0.8f + 0.4f * _scrubLevel + speed * 0.002f);
             Set(_squeal, tyreBus * _squealLevel, 0.85f + 0.25f * _squealLevel + speed * 0.0015f);
             Set(_spin, tyreBus * _spinLevel * 1.2f, 0.6f + 0.6f * _spinLevel);
             Set(_grass, tyreMix * grassVolume * _grassLevel, 0.7f + Mathf.Clamp01(speed / 60f) * 0.6f);
+            Set(_gravel, tyreMix * gravelVolume * _gravelLevel, 0.75f + Mathf.Clamp01(speed / 60f) * 0.5f);
             Set(_kerb, tyreMix * kerbVolume * _kerbLevel, Mathf.Clamp(speed / 50f, 0.4f, 2.5f));
 
             // ── wind: only for the car you're in

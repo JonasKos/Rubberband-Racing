@@ -21,12 +21,13 @@ namespace RubberbandRacing.Track
         public Camera cam;
         public StartPointPicker picker;
         public TimeTrial timeTrial;
-        public Material roadMaterial, skirtMaterial, kerbRedMaterial, kerbWhiteMaterial, overlayMaterial;
+        [Tooltip("The race world's materials (M6f), shared with the online race.")]
+        public TrackArt art;
+        public Material overlayMaterial;
         public Color bandOverlayColor = new Color(1f, 0.25f, 0.6f);
         public Color centrelineColor = new Color(1f, 1f, 1f, 0.6f);
-        [Tooltip("The scene's flat ground; hidden, and its material reused for the generated hills.")]
+        [Tooltip("The scene's flat ground; hidden while a generated track is shown.")]
         public Renderer flatGround;
-        public Material grassMaterial;
 
         string[] _files = new string[0];
         int _index;
@@ -47,7 +48,6 @@ namespace RubberbandRacing.Track
         {
             if (!cam) cam = Camera.main;
             if (!flatGround) { var g = GameObject.Find("Ground"); if (g) flatGround = g.GetComponent<Renderer>(); }
-            if (!grassMaterial && flatGround) grassMaterial = flatGround.sharedMaterial;
             if (flatGround) flatGround.gameObject.SetActive(false);
             string folder = BandShape.DefaultFolder;
             if (Directory.Exists(folder))
@@ -83,23 +83,12 @@ namespace RubberbandRacing.Track
             _trackRoot = new GameObject("GeneratedTrack");
             if (_result.samples == null) return;
 
-            var road = new GameObject("Road", typeof(MeshFilter), typeof(MeshRenderer));
-            road.transform.SetParent(_trackRoot.transform, false);
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var ground = new GroundSurface(_result.samples, settings.trackWidth, _result.layout.field);
-            road.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildRoad(_result.samples, settings.trackWidth, ground);
-            road.GetComponent<MeshRenderer>().sharedMaterials = new[] { roadMaterial, skirtMaterial ? skirtMaterial : roadMaterial };
-            GroundBuilder.Build(_trackRoot.transform, ground, grassMaterial, out _);
-            Debug.Log($"[TrackLab] Road + ground built in {sw.ElapsedMilliseconds} ms");
+            var world = TrackWorld.Build(_result.samples, settings.trackWidth, _result.layout.field, art, _trackRoot.transform);
+            TrackWorld.Current = world;
+            _roadCollider = world.Road;
+            Debug.Log($"[TrackLab] Track world built in {sw.ElapsedMilliseconds} ms");
             BuildProfile();
-            _roadCollider = road.AddComponent<MeshCollider>();
-            _roadCollider.sharedMesh = TrackMeshBuilder.BuildRoadCollider(_result.samples, settings.trackWidth);
-
-            var kerbs = new GameObject("Kerbs", typeof(MeshFilter), typeof(MeshRenderer));
-            kerbs.transform.SetParent(_trackRoot.transform, false);
-            kerbs.GetComponent<MeshFilter>().sharedMesh = TrackMeshBuilder.BuildKerbs(_result.samples, settings.trackWidth);
-            kerbs.GetComponent<MeshRenderer>().sharedMaterials = new[] { kerbRedMaterial, kerbWhiteMaterial };
-            KerbMap.Current = new KerbMap(_result.samples, settings.trackWidth);
 
             // The original band, scaled to track size, for comparison.
             _bandLine = MakeLine("BandOverlay", bandOverlayColor, 3f);

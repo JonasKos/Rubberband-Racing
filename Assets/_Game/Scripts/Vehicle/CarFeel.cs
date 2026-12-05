@@ -15,6 +15,8 @@ namespace RubberbandRacing.Vehicle
         public struct Wheel
         {
             public bool grounded, onGrass, onKerb;
+            /// <summary>Tarmac, grass or gravel (onGrass = anything but tarmac).</summary>
+            public Surface surface;
             public Vector3 point, normal, velocity;
             /// <summary>0 = rolling; 1 = clearly sliding (past the grip peak, or spinning up at launch).</summary>
             public float slip;
@@ -132,7 +134,8 @@ namespace RubberbandRacing.Vehicle
                 if (!wh.grounded) { wh.slip = 0f; wh.onGrass = wh.onKerb = false; continue; }
                 wh.point = hit.point;
                 wh.normal = hit.normal;
-                wh.onGrass = _car.roadSurface && hit.collider != _car.roadSurface;
+                wh.surface = TrackSurfaces.Of(hit.collider, _car.roadSurface);
+                wh.onGrass = wh.surface != Surface.Tarmac;
                 if (wh.onGrass) grass++;
                 wh.onKerb = kerbs != null && kerbs.IsOnKerb(hit.point);
                 if (wh.onKerb) kerb++;

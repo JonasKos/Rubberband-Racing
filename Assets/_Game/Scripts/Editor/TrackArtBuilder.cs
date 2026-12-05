@@ -1,0 +1,245 @@
+using System.IO;
+using RubberbandRacing.Track;
+using UnityEditor;
+using UnityEngine;
+
+namespace RubberbandRacing.EditorTools
+{
+    /// <summary>
+    /// Builds the race world's textures and materials (plan M6f) and the <see cref="TrackArt"/> asset that holds them:
+    /// tileable asphalt, gravel and concrete (albedo + normal map, generated from noise, so no third-party assets),
+    /// glossy kerbs, road paint and the racing-line multiply material. Safe to run again; it overwrites its own files.
+    /// Menu: Rubberband Racing ▸ Build track art.
+    /// </summary>
+    public static class TrackArtBuilder
+    {
+        const string Folder = "Assets/_Game/Art/Track";
+        const string Materials = "Assets/_Game/Materials";
+
+        [MenuItem("Rubberband Racing/Build track art")]
+        public static string Build()
+        {
+            Directory.CreateDirectory(Folder);
+            Directory.CreateDirectory(Folder + "/Textures");
+
+            var asphaltA = SaveTexture("AsphaltAlbedo", 512, (x, y, s) => Asphalt(x, y, s, false), false);
+            var asphaltN = SaveTexture("AsphaltNormal", 512, (x, y, s) => Asphalt(x, y, s, true), true, 1.4f);
+            var gravelA = SaveTexture("GravelAlbedo", 512, (x, y, s) => Gravel(x, y, s, false), false);
+            var gravelN = SaveTexture("GravelNormal", 512, (x, y, s) => Gravel(x, y, s, true), true, 3f);
+            var concreteA = SaveTexture("ConcreteAlbedo", 256, (x, y, s) => Concrete(x, y, s), false);
+
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+            // Road: existing material (the dive ribbon reads its colour), now textured. The texture averages ~0.85, so
+            // the tint keeps the old overall brightness.
+            var road = Lit(Materials + "/Road.mat", lit, new Color(0.27f, 0.27f, 0.29f), 0.42f, asphaltA, asphaltN, 0.6f, new Vector2(3f, 3f));
+            var skirt = Lit(Materials + "/RoadSkirt.mat", lit, new Color(0.78f, 0.78f, 0.76f), 0.15f, concreteA, null, 0f, new Vector2(0.25f, 0.25f));
+            var kerbRed = Lit(Materials + "/KerbRed.mat", lit, new Color(0.86f, 0.07f, 0.05f), 0.72f, null, null, 0f, Vector2.one);
+            var kerbWhite = Lit(Materials + "/KerbWhite.mat", lit, new Color(0.93f, 0.93f, 0.93f), 0.72f, null, null, 0f, Vector2.one);
+            var white = Lit(Folder + "/PaintWhite.mat", lit, new Color(0.92f, 0.92f, 0.9f), 0.5f, null, null, 0f, Vector2.one);
+            var black = Lit(Folder + "/PaintBlack.mat", lit, new Color(0.04f, 0.04f, 0.045f), 0.5f, null, null, 0f, Vector2.one);
+            var accent = Lit(Folder + "/PaintAccent.mat", lit, new Color(0.1f, 0.45f, 0.95f), 0.55f, null, null, 0f, Vector2.one);
+            var gravel = Lit(Folder + "/Gravel.mat", lit, new Color(0.93f, 0.86f, 0.72f), 0.08f, gravelA, gravelN, 1f, Vector2.one);
+            var concrete = Lit(Folder + "/Concrete.mat", lit, new Color(0.86f, 0.86f, 0.84f), 0.25f, concreteA, null, 0f, new Vector2(0.25f, 0.25f));
+
+            var mulShader = AssetDatabase.LoadAssetAtPath<Shader>(Folder + "/RoadMultiply.shader");
+            var line = LoadOrCreate(Folder + "/RacingLine.mat", mulShader);
+            line.shader = mulShader;
+            line.SetFloat("_Strength", 1f);
+            EditorUtility.SetDirty(line);
+
+            string artPath = Folder + "/TrackArt.asset";
+            var art = AssetDatabase.LoadAssetAtPath<TrackArt>(artPath);
+            if (!art) { art = ScriptableObject.CreateInstance<TrackArt>(); AssetDatabase.CreateAsset(art, artPath); }
+            art.road = road;
+            art.skirt = skirt;
+            art.grass = AssetDatabase.LoadAssetAtPath<Material>(Materials + "/Grass.mat");
+            art.kerbRed = kerbRed;
+            art.kerbWhite = kerbWhite;
+            art.paintWhite = white;
+            art.paintBlack = black;
+            art.paintAccent = accent;
+            art.gravel = gravel;
+            art.concrete = concrete;
+            art.racingLine = line;
+            // What the details fade in from at the dive's swap (M6f): colour maths in linear space, tint × texture mean.
+            Color roadMean = Mean(asphaltA), gravelMean = Mean(gravelA);
+            Color roadLin = road.GetColor("_BaseColor").linear, grassLin = art.grass ? art.grass.GetColor("_BaseColor").linear : new Color(0.05f, 0.15f, 0.03f);
+            art.roadAverage = new Color(roadLin.r * roadMean.r, roadLin.g * roadMean.g, roadLin.b * roadMean.b).gamma;
+            art.gravelAsGrass = new Color(grassLin.r / gravelMean.r, grassLin.g / gravelMean.g, grassLin.b / gravelMean.b).gamma;
+            EditorUtility.SetDirty(art);
+            AssetDatabase.SaveAssets();
+            return artPath;
+        }
+
+        /// <summary>Average linear colour of a texture (read from its PNG, so it needn't be readable).</summary>
+        static Color Mean(Texture2D tex)
+        {
+            var t = new Texture2D(2, 2);
+            t.LoadImage(File.ReadAllBytes(AssetDatabase.GetAssetPath(tex)));
+            var px = t.GetPixels();
+            Color sum = Color.clear;
+            foreach (var c in px) sum += c.linear;
+            Object.DestroyImmediate(t);
+            return sum / px.Length;
+        }
+
+        // ── materials ───────────────────────────────────────────────────────────────────────
+        static Material LoadOrCreate(string path, Shader shader)
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!m) { m = new Material(shader); AssetDatabase.CreateAsset(m, path); }
+            return m;
+        }
+
+        static Material Lit(string path, Shader lit, Color color, float smoothness, Texture2D albedo, Texture2D normal, float bump, Vector2 tiling)
+        {
+            var m = LoadOrCreate(path, lit);
+            m.shader = lit;
+            m.SetColor("_BaseColor", color);
+            m.SetColor("_Color", color);
+            m.SetFloat("_Smoothness", smoothness);
+            m.SetFloat("_Metallic", 0f);
+            m.SetTexture("_BaseMap", albedo);
+            m.SetTexture("_MainTex", albedo);
+            m.SetTextureScale("_BaseMap", tiling);
+            m.SetTextureScale("_MainTex", tiling);
+            m.SetTexture("_BumpMap", normal);
+            m.SetFloat("_BumpScale", bump);
+            if (normal) m.EnableKeyword("_NORMALMAP"); else m.DisableKeyword("_NORMALMAP");
+            m.enableInstancing = true;
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        // ── textures ────────────────────────────────────────────────────────────────────────
+        /// <summary>Writes a PNG made from a sampler (returns a 0..1 colour, or a height for normal maps) and imports it.</summary>
+        static Texture2D SaveTexture(string name, int size, System.Func<int, int, int, Color> sample, bool normal, float strength = 1f)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false, normal);
+            var px = new Color[size * size];
+            if (!normal)
+            {
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++) px[y * size + x] = sample(x, y, size);
+            }
+            else
+            {
+                var hgt = new float[size * size];
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++) hgt[y * size + x] = sample(x, y, size).r;
+                float H(int x, int y) => hgt[((y + size) % size) * size + (x + size) % size];
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        float dx = (H(x + 1, y) - H(x - 1, y)) * strength, dy = (H(x, y + 1) - H(x, y - 1)) * strength;
+                        var n = new Vector3(-dx, -dy, 1f).normalized;
+                        px[y * size + x] = new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1f);
+                    }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            string path = $"{Folder}/Textures/{name}.png";
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+            imp.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            imp.sRGBTexture = !normal;
+            imp.wrapMode = TextureWrapMode.Repeat;
+            imp.mipmapEnabled = true;
+            imp.anisoLevel = 8;
+            imp.filterMode = FilterMode.Trilinear;
+            imp.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        // Tileable value noise: a lattice of `period` cells over the texture, wrapped.
+        static float Hash(int x, int y, int seed)
+        {
+            unchecked
+            {
+                uint h = (uint)(x * 374761393 + y * 668265263 + seed * 1442695041);
+                h = (h ^ (h >> 13)) * 1274126177;
+                return ((h ^ (h >> 16)) & 0xffffff) / (float)0xffffff;
+            }
+        }
+
+        static float Value(float u, float v, int period, int seed)
+        {
+            float x = u * period, y = v * period;
+            int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+            float fx = x - x0, fy = y - y0;
+            fx = fx * fx * (3f - 2f * fx);
+            fy = fy * fy * (3f - 2f * fy);
+            int W(int a) => ((a % period) + period) % period;
+            float a00 = Hash(W(x0), W(y0), seed), a10 = Hash(W(x0 + 1), W(y0), seed);
+            float a01 = Hash(W(x0), W(y0 + 1), seed), a11 = Hash(W(x0 + 1), W(y0 + 1), seed);
+            return Mathf.Lerp(Mathf.Lerp(a00, a10, fx), Mathf.Lerp(a01, a11, fx), fy);
+        }
+
+        static float Fbm(float u, float v, int period, int octaves, int seed)
+        {
+            float sum = 0f, amp = 0.5f, norm = 0f;
+            for (int o = 0; o < octaves; o++)
+            {
+                sum += amp * Value(u, v, period << o, seed + o * 17);
+                norm += amp;
+                amp *= 0.5f;
+            }
+            return sum / norm;
+        }
+
+        /// <summary>Fine, clean asphalt: mottling, a fine grain and scattered light/dark aggregate.</summary>
+        static Color Asphalt(int x, int y, int size, bool height)
+        {
+            float u = (float)x / size, v = (float)y / size;
+            float mottle = Fbm(u, v, 4, 3, 11) - 0.5f;
+            float grain = Hash(x, y, 7) - 0.5f;
+            float light = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.80f, 0.90f, Value(u, v, 160, 21)));
+            float dark = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.80f, 0.92f, Value(u, v, 200, 33)));
+            if (height)
+            {
+                float h = 0.5f + 0.35f * light + 0.25f * dark + 0.12f * grain;
+                return new Color(h, h, h, 1f);
+            }
+            float g = 0.84f + 0.10f * mottle + 0.10f * grain + 0.22f * light - 0.18f * dark;
+            return new Color(g, g, g * 1.01f, 1f);
+        }
+
+        /// <summary>Bright pea gravel: round stones (cellular) in warm beige tones with dark gaps.</summary>
+        static Color Gravel(int x, int y, int size, bool height)
+        {
+            const int Cells = 48;
+            float u = (float)x / size * Cells, v = (float)y / size * Cells;
+            int cx = Mathf.FloorToInt(u), cy = Mathf.FloorToInt(v);
+            float best = 9f, second = 9f;
+            int bx = 0, by = 0;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int gx = cx + dx, gy = cy + dy;
+                    int wx = ((gx % Cells) + Cells) % Cells, wy = ((gy % Cells) + Cells) % Cells;
+                    float px = gx + 0.15f + 0.7f * Hash(wx, wy, 41), py = gy + 0.15f + 0.7f * Hash(wx, wy, 43);
+                    float d = (px - u) * (px - u) + (py - v) * (py - v);
+                    if (d < best) { second = best; best = d; bx = wx; by = wy; }
+                    else if (d < second) second = d;
+                }
+            float edge = Mathf.Sqrt(second) - Mathf.Sqrt(best);
+            float stone = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.22f, edge));
+            if (height) { float h = stone * (0.6f + 0.4f * Mathf.Sqrt(Mathf.Max(0f, 1f - best * 2.5f))); return new Color(h, h, h, 1f); }
+            float tone = Hash(bx, by, 47);
+            var c = Color.Lerp(new Color(0.80f, 0.72f, 0.58f), new Color(0.98f, 0.94f, 0.86f), tone);
+            if (Hash(bx, by, 53) > 0.85f) c = new Color(0.62f, 0.58f, 0.54f);
+            c *= 0.85f + 0.15f * Hash(x, y, 59);
+            return Color.Lerp(new Color(0.35f, 0.30f, 0.24f), c, stone);
+        }
+
+        /// <summary>Smooth light concrete with a faint cloudy variation.</summary>
+        static Color Concrete(int x, int y, int size)
+        {
+            float u = (float)x / size, v = (float)y / size;
+            float g = 0.9f + 0.08f * (Fbm(u, v, 4, 4, 71) - 0.5f) + 0.04f * (Hash(x, y, 73) - 0.5f);
+            return new Color(g, g, g * 0.99f, 1f);
+        }
+    }
+}

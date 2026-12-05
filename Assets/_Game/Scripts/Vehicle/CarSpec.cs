@@ -70,6 +70,9 @@ namespace RubberbandRacing.Vehicle
         public float grassGrip = 0.55f;
         [Tooltip("Extra drag on grass (N per m/s per wheel on grass). Not a tyre force.")]
         public float grassDrag = 25f;
+        [Tooltip("Gravel run-off (M6f): less grip than grass and much more drag, so a trap catches a car that runs wide.")]
+        public float gravelGrip = 0.45f;
+        public float gravelDrag = 40f;
 
         [Header("Gearbox (sound/HUD only)")]
         [Tooltip("Top speed of each gear in km/h.")]
