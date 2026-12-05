@@ -119,19 +119,22 @@ namespace RubberbandRacing.Tests
         }
 
         [Test]
-        public void ShallowCrossing_IsUntangled()
+        public void ShallowCrossing_StillBecomesABridge()
         {
-            // squash 0.25 → crossing angle ≈ 28°, below the bridge threshold.
+            // squash 0.25 → crossing angle ≈ 28°. It used to be untangled; loops are never cut open now.
             var band = FigureEight(0.25f);
             var bc = Polyline.FindCrossings(band);
             Assert.AreEqual(1, bc.Count);
-            Assert.Less(bc[0].angleDeg, S.bridgeMinAngle);
+            Assert.Less(bc[0].angleDeg, 35f);
 
             var r = TrackGenerator.Generate(band, S);
-            Assert.GreaterOrEqual(r.report.untangled, 1);
-            Assert.AreEqual(0, r.report.bridges);
-            Assert.AreEqual(0, Polyline.FindCrossings(FlatSamples(r.samples)).Count, r.report.ToString());
-            AssertNoIssuesExcept(r.report, TrackIssueKind.NoStartStraight);
+            Assert.AreEqual(0, r.report.untangled);
+            Assert.AreEqual(1, r.report.bridges);
+            var flat = FlatSamples(r.samples);
+            var crossings = Polyline.FindCrossings(flat);
+            Assert.AreEqual(1, crossings.Count, r.report.ToString());
+            float dh = Mathf.Abs(r.samples.positions[crossings[0].segA].y - r.samples.positions[crossings[0].segB].y);
+            Assert.GreaterOrEqual(dh, S.bridgeClearance * 0.9f);
         }
 
         [Test]
@@ -225,13 +228,15 @@ namespace RubberbandRacing.Tests
         }
 
         [Test]
-        public void StartGrid_PureCircleHasNoValidStart()
+        public void StartGrid_PureCircle_StillGetsABestEffortStart()
         {
+            // No proper straight anywhere: the track is never refused for that, the best stretch is used (flagged).
             var circle = new List<Vector3>();
             for (int i = 0; i < 400; i++) { float a = i * Mathf.PI * 2f / 400; circle.Add(new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 640f); }
             var grid = new StartGrid(TrackSamples.FromPolyline(circle, 2f), S);
-            Assert.Less(grid.Fallback(false), 0f);
-            Assert.Less(grid.NearestValid(0f, true), 0f);
+            Assert.IsTrue(grid.Relaxed(false) && grid.Relaxed(true));
+            Assert.GreaterOrEqual(grid.Fallback(false), 0f);
+            Assert.GreaterOrEqual(grid.NearestValid(0f, true), 0f);
         }
 
         [Test]
@@ -249,14 +254,12 @@ namespace RubberbandRacing.Tests
             Parametric(t => (new Vector2(Mathf.Cos(t), Mathf.Sin(t)) + loopSize * new Vector2(Mathf.Cos(loops * t), Mathf.Sin(loops * t))) * 0.03f);
 
         [Test]
-        public void BandParams_FollowPointsThroughUntangling()
+        public void BandParams_FollowPointsThroughALoopyBand()
         {
             var band = Loopy();
-            // Few bridges allowed, so most of the loops must be untangled.
-            var few = S.Clone();
-            few.maxBridges = 2;
-            var r = TrackGenerator.Generate(band, few);
-            Assert.Greater(r.report.untangled, 0, "the shape must need untangling for this test to mean anything");
+            var r = TrackGenerator.Generate(band, S);
+            Assert.AreEqual(0, r.report.untangled);
+            Assert.AreEqual(Polyline.FindCrossings(band).Count, r.report.bridges, "every loop is a bridge");
             var t = r.samples;
             Assert.AreEqual(t.Count, r.bandParams.Length);
 
@@ -283,8 +286,9 @@ namespace RubberbandRacing.Tests
                 worst = Mathf.Max(worst, (onBand - sample).magnitude / cum[m]);
             }
             foreach (var b in bins) Assert.IsTrue(b, "every part of the band maps to some piece of track");
-            Assert.AreEqual(2 * r.report.untangled, jumps, "each 2-opt untangle leaves exactly two junctions");
-            Assert.Less(worst, 0.02f, "samples stay within 2 % of the band's length of where they came from");
+            Assert.AreEqual(0, jumps, "nothing is untangled, so the band maps onto the track without junctions");
+            // Small loops are grown (InflateLoops), so their pieces sit further from the band point they came from.
+            Assert.Less(worst, 0.05f, "samples stay within 5 % of the band's length of where they came from");
         }
 }
 }

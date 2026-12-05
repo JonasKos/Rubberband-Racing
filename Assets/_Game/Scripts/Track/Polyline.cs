@@ -63,6 +63,34 @@ namespace RubberbandRacing.Track
             return result;
         }
 
+        /// <summary>
+        /// Resamples a closed polyline to about <paramref name="count"/> points while keeping every original vertex, so
+        /// the shape (and every crossing, even one passing right by a vertex) is exactly the same. Each segment gets a
+        /// share of the points by its length. <paramref name="arc"/> gets each point's arc-length fraction (0..1).
+        /// </summary>
+        public static List<Vector2> ResampleKeepingVertices(IReadOnlyList<Vector2> p, int count, out List<float> arc)
+        {
+            int n = p.Count;
+            float total = Length(p);
+            var result = new List<Vector2>(count + n);
+            arc = new List<float>(count + n);
+            float along = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 a = p[i], b = p[(i + 1) % n];
+                float len = Vector2.Distance(a, b);
+                int k = Mathf.Max(1, Mathf.RoundToInt(len / Mathf.Max(total, 1e-9f) * count));
+                for (int j = 0; j < k; j++)
+                {
+                    float f = (float)j / k;
+                    result.Add(Vector2.Lerp(a, b, f));
+                    arc.Add(total > 0f ? (along + len * f) / total : 0f);
+                }
+                along += len;
+            }
+            return result;
+        }
+
         /// <summary>Same as <see cref="Resample"/> but for XZ points with a height in y (arc length measured in XZ).</summary>
         public static List<Vector3> Resample(IReadOnlyList<Vector3> p, int count)
         {
@@ -146,6 +174,53 @@ namespace RubberbandRacing.Track
                 }
             }
             return list;
+        }
+
+        /// <summary>
+        /// Number of self-crossings of a closed polyline, using a uniform grid over the segments' bounding boxes
+        /// (fast enough to check after every relax iteration).
+        /// </summary>
+        public static int CountCrossings(IReadOnlyList<Vector2> p)
+        {
+            int n = p.Count;
+            if (n < 4) return 0;
+            float len = 0f;
+            Vector2 lo = p[0], hi = p[0];
+            for (int i = 0; i < n; i++)
+            {
+                len += Vector2.Distance(p[i], p[(i + 1) % n]);
+                lo = Vector2.Min(lo, p[i]);
+                hi = Vector2.Max(hi, p[i]);
+            }
+            float cell = Mathf.Max(len / n * 4f, 1e-4f);
+            int nx = Mathf.Clamp(Mathf.CeilToInt((hi.x - lo.x) / cell) + 1, 1, 512), ny = Mathf.Clamp(Mathf.CeilToInt((hi.y - lo.y) / cell) + 1, 1, 512);
+            cell = Mathf.Max((hi.x - lo.x) / Mathf.Max(nx - 1, 1), (hi.y - lo.y) / Mathf.Max(ny - 1, 1), cell);
+            var cells = new Dictionary<int, List<int>>();
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 a = p[i], b = p[(i + 1) % n];
+                int x0 = (int)((Mathf.Min(a.x, b.x) - lo.x) / cell), x1 = (int)((Mathf.Max(a.x, b.x) - lo.x) / cell);
+                int y0 = (int)((Mathf.Min(a.y, b.y) - lo.y) / cell), y1 = (int)((Mathf.Max(a.y, b.y) - lo.y) / cell);
+                for (int x = x0; x <= x1; x++)
+                    for (int y = y0; y <= y1; y++)
+                    {
+                        int key = x * 4096 + y;
+                        if (!cells.TryGetValue(key, out var list)) cells[key] = list = new List<int>(4);
+                        list.Add(i);
+                    }
+            }
+            var seen = new HashSet<long>();
+            int count = 0;
+            foreach (var list in cells.Values)
+                for (int u = 0; u < list.Count; u++)
+                    for (int v = u + 1; v < list.Count; v++)
+                    {
+                        int i = Mathf.Min(list[u], list[v]), j = Mathf.Max(list[u], list[v]);
+                        if (j - i < 2 || (i == 0 && j == n - 1)) continue;
+                        if (!seen.Add((long)i * n + j)) continue;
+                        if (SegmentIntersection(p[i], p[(i + 1) % n], p[j], p[(j + 1) % n], out _, out _)) count++;
+                    }
+            return count;
         }
 
         /// <summary>

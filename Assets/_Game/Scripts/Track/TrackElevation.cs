@@ -17,7 +17,7 @@ namespace RubberbandRacing.Track
         public HeightField field;
         /// <summary>Relief the field was fitted to (m) and the final range of the road heights.</summary>
         public float targetRelief, relief;
-        /// <summary>0 = full relief, 1–2 = reduced, 3 = flat field (bridges only).</summary>
+        /// <summary>0 = full relief, 1–2 = reduced, 3 = flat field (bridges only), 4–8 = flat with ever steeper ramps and sharper crests.</summary>
         public int attempt;
         /// <summary>Why the stronger attempts were rejected (empty when the first one worked).</summary>
         public string rejected = "";
@@ -38,6 +38,8 @@ namespace RubberbandRacing.Track
         /// <summary>Why the last <see cref="Shape"/> was rejected (debugging aid; not thread-safe).</summary>
         public static string LastFailure;
         static readonly float[] ReliefSteps = { 1f, 0.6f, 0.3f, 0f };
+        /// <summary>Last resorts for knots of loops: grade, crest and dip limits scaled by these (no hills).</summary>
+        static readonly float[] SteepSteps = { 1.35f, 1.7f, 2.1f, 3f, 4f };
 
         /// <summary>Returns null when hills are off or nothing could be solved (the caller then uses the flat profile).</summary>
         public static ElevationResult Compute(IReadOnlyList<Vector2> pts, IReadOnlyList<BridgeSpan> bridges, uint seed, bool raceReversed,
@@ -48,12 +50,25 @@ namespace RubberbandRacing.Track
             float relief = Mathf.Lerp(s.reliefMin, s.reliefMax, field.hilliness);
             var speed = SpeedProfile.Estimate(pts, raceReversed, s);
             string rejected = "";
-            for (int attempt = 0; attempt < ReliefSteps.Length; attempt++)
+            for (int attempt = 0; attempt < ReliefSteps.Length + SteepSteps.Length; attempt++)
             {
-                float r = relief * ReliefSteps[attempt];
+                // After the relief steps: no hills, and ever steeper ramps, so a crazy knot of loops still gets its
+                // bridges (loops are never untangled; plan M6i follow-up).
+                bool steep = attempt >= ReliefSteps.Length;
+                float r = steep ? 0f : relief * ReliefSteps[attempt];
+                var ss = s;
+                if (steep)
+                {
+                    float k = SteepSteps[attempt - ReliefSteps.Length];
+                    ss = s.Clone();
+                    ss.maxGradeTarget *= k;
+                    ss.crestMaxG *= k;
+                    ss.minSagRadius /= k;
+                    ss.embankmentSlope *= k;
+                }
                 if (r > 0f) field.FitTo(pts, r);
                 else { field.amplitude = 0f; field.baseHeight = 0f; }
-                var h = Shape(pts, bridges, field, speed, s, flatFrom, flatCount);
+                var h = Shape(pts, bridges, field, speed, ss, flatFrom, flatCount);
                 if (h == null) { rejected += $"[{r:0} m: {LastFailure}] "; continue; }
                 float min = float.MaxValue, max = float.MinValue;
                 foreach (var v in h) { min = Mathf.Min(min, v); max = Mathf.Max(max, v); }
@@ -97,7 +112,7 @@ namespace RubberbandRacing.Track
                 gradeLimAt[i] = gradeLim * Mathf.Lerp(0.5f, 1f, Mathf.InverseLerp(45f, 200f, r));
             }
             if (flatFrom >= 0 && flatCount > 1)
-                for (int k = 0; k < flatCount - 1; k++) gradeLimAt[(flatFrom + k) % n] = 0.002f * dx;
+                for (int k = 0; k < flatCount - 1; k++) gradeLimAt[(flatFrom + k) % n] = 0.004f * dx; // ≤ 1 m over the 240 m grid (1.5 allowed)
             float need = s.bridgeClearance + 0.6f;
 
             bool flat = flatFrom >= 0 && flatCount > 1;

@@ -47,6 +47,39 @@ namespace RubberbandRacing.Track
                 validForward[i] = WindowOk(i - window, i + ahead);
                 validReversed[i] = WindowOk(i - ahead, i + window);
             }
+            // A knot of loops may leave no proper straight. Never refuse the track for that (crazy bands are the
+            // point of the game): the best stretch there is becomes the place to start.
+            RelaxedForward = MarkBestEffort(validForward, false);
+            RelaxedReversed = MarkBestEffort(validReversed, true);
+        }
+
+        /// <summary>No proper grid straight in that direction: the start goes on the best stretch available.</summary>
+        public bool RelaxedForward { get; private set; }
+        public bool RelaxedReversed { get; private set; }
+        public bool Relaxed(bool reversed) => reversed ? RelaxedReversed : RelaxedForward;
+
+        bool MarkBestEffort(bool[] valid, bool reversed)
+        {
+            if (System.Array.IndexOf(valid, true) >= 0) return false;
+            int n = t.Count, best = 0;
+            float bestScore = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                int from = reversed ? i - ahead : i - window, len = window + ahead;
+                int a = ((from % n) + n) % n;
+                float minH = float.MaxValue, maxH = float.MinValue;
+                for (int k = 0; k <= len; k++)
+                {
+                    float h = t.positions[(a + k) % n].y;
+                    minH = Mathf.Min(minH, h);
+                    maxH = Mathf.Max(maxH, h);
+                }
+                float score = TurnOver(a, len) / Mathf.Max(s.gridMaxHeadingChange, 1f) + (maxH - minH) / Mathf.Max(s.gridMaxHeightChange, 0.1f);
+                if (score < bestScore) { bestScore = score; best = i; }
+            }
+            int pad = Mathf.Max(1, Mathf.RoundToInt(6f / t.spacing));
+            for (int k = -pad; k <= pad; k++) valid[((best + k) % n + n) % n] = true;
+            return true;
         }
 
         float HeadingDelta(int i)

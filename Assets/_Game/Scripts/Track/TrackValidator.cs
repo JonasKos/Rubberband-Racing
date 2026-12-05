@@ -31,6 +31,10 @@ namespace RubberbandRacing.Track
         public readonly List<TrackIssue> issues = new List<TrackIssue>();
         public int bandCrossings;
         public int untangled;
+        /// <summary>Diagnostics: crossings after the initial smoothing and loop growing (always equal to the band's).</summary>
+        public int crossingsAfterSmoothing;
+        /// <summary>Why the height solve's last attempt failed (when the flat fallback profile was used).</summary>
+        public string elevationFailure;
         public int bridges;
         public bool relaxNotConverged;
         /// <summary>A stretch was straightened to make room for the start grid.</summary>
@@ -170,9 +174,11 @@ namespace RubberbandRacing.Track
 
             // A start grid has to fit somewhere.
             r.longestStraight = StartGrid.LongestStraight(t, s);
-            r.startStretches = new StartGrid(t, s).Runs(raceReversed).Count;
-            if (StartGrid.FallbackStart(t, s, false) < 0f && StartGrid.FallbackStart(t, s, true) < 0f)
-                r.Add(TrackIssueKind.NoStartStraight, $"No {s.gridLength:0} m straight for the grid (longest {r.longestStraight:0} m).", Vector3.zero);
+            var grid = new StartGrid(t, s);
+            r.startStretches = grid.Relaxed(raceReversed) ? 0 : grid.Runs(raceReversed).Count;
+            // The grid still has a (best-effort) place to start; this reports that it isn't a proper straight.
+            if (grid.Relaxed(raceReversed))
+                r.Add(TrackIssueKind.NoStartStraight, $"No {s.gridLength:0} m straight for the grid (longest {r.longestStraight:0} m); starting on the best stretch.", Vector3.zero);
         }
     }
 }
