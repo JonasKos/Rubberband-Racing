@@ -291,6 +291,39 @@ namespace RubberbandRacing.Audio
         /// <summary>Room tone: very soft, dark noise (6 s loop).</summary>
         public static float[] RoomToneData() => NoiseBed(6f, 250f, 40f, 0.1f, 101);
 
+        /// <summary>
+        /// A stadium crowd (M6i): many voice-band noise groups, each with its own syllable-like chatter envelope at
+        /// 3–7 Hz, so it murmurs rather than hisses. 8 s loop (the envelopes wrap with whole steps per loop).
+        /// </summary>
+        public static float[] CrowdData()
+        {
+            int len = Mathf.RoundToInt(8f * R);
+            var d = new float[len];
+            var rng = new System.Random(77);
+            for (int v = 0; v < 18; v++)
+            {
+                var n = Synth.WhiteNoise(len, 300 + v);
+                float centre = 320f + 1300f * (float)rng.NextDouble();
+                Synth.FilterLoop(n, Synth.Biquad.BandPass(centre, 1.4f));
+                Synth.FilterLoop(n, Synth.Biquad.LowPass(3200f));
+                int steps = Mathf.RoundToInt(8f * (3f + 4f * (float)rng.NextDouble()));
+                var lv = new float[steps];
+                for (int k = 0; k < steps; k++) lv[k] = (float)rng.NextDouble();
+                for (int i = 0; i < len; i++)
+                {
+                    float p = (float)i / len * steps;
+                    int k0 = (int)p % steps, k1 = (k0 + 1) % steps;
+                    float f = p - Mathf.Floor(p);
+                    f = f * f * (3f - 2f * f);
+                    float env = Mathf.Lerp(lv[k0], lv[k1], f);
+                    d[i] += n[i] * (0.25f + env * env);
+                }
+            }
+            Synth.FilterLoop(d, Synth.Biquad.HighPass(160f));
+            Synth.NormalizeRms(d, 0.18f, 0.6f);
+            return d;
+        }
+
         /// <summary>A bird phrase: a few fast FM chirps (each seed is a different call).</summary>
         public static float[] BirdData(int seed)
         {
@@ -325,7 +358,7 @@ namespace RubberbandRacing.Audio
 
         // ── Cached clips ─────────────────────────────────────────────────────────────────────
         static AudioClip s_gravel, s_scrub, s_squeal, s_grass, s_kerb, s_wind, s_breeze, s_scrape, s_blowOff, s_thud, s_helmet, s_crunch, s_turbo,
-            s_beep, s_out, s_tick, s_tickFinal, s_hover, s_click, s_vote, s_up, s_down, s_finish, s_room;
+            s_beep, s_out, s_tick, s_tickFinal, s_hover, s_click, s_vote, s_up, s_down, s_finish, s_room, s_crowd;
         static AudioClip[] s_crackles, s_birds;
 
         static AudioClip Get(ref AudioClip c, string name, System.Func<float[]> make) => c ? c : c = Synth.ToClip(name, make());
@@ -354,6 +387,7 @@ namespace RubberbandRacing.Audio
         public static AudioClip PositionDown => Get(ref s_down, "PositionDown", () => Chime(523f, 392f));
         public static AudioClip Finish => Get(ref s_finish, "Finish", () => Chime(523f, 659f, 784f, 1047f));
         public static AudioClip RoomTone => Get(ref s_room, "RoomTone", RoomToneData);
+        public static AudioClip Crowd => Get(ref s_crowd, "Crowd", CrowdData);
 
         public static AudioClip Crackle(int i)
         {

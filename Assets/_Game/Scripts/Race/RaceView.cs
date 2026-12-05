@@ -189,7 +189,7 @@ namespace RubberbandRacing.Race
                 // A first capture right away (the world is still flat): until a probe is rendered, rough surfaces
                 // like the gravel pick up a stale default reflection and turn cyan. Captured again at the dive's end.
                 var grid = RaceTrack.Current != null ? RaceTrack.Current.grid : null;
-                if (grid != null) CircuitLook.Instance.RefreshReflections(grid.StartLine(_gm.StartDistance.Value, _gm.StartReversed.Value).position);
+                if (grid != null) CircuitLook.Instance.RefreshReflections(grid.StartLine(_gm.StartDistance.Value, _gm.StartReversed.Value).position, true);
             }
             else if (_cam && carCamera)
             {

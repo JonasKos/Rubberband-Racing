@@ -237,6 +237,9 @@ namespace RubberbandRacing.UI
 
         void OnTiming(LapTiming.Event e)
         {
+            // The arch over the line flashes as the local car passes it (M6i).
+            var arches = TrackWorld.Current ? TrackWorld.Current.Arches : null;
+            if (arches) arches.Pulse(e.kind == LapTiming.EventKind.LapDone ? 0 : e.sector);
             if (_view == null || !_timingCar || _timingCar.Finished) return;
             if (e.kind == LapTiming.EventKind.LapDone)
             {
@@ -254,6 +257,9 @@ namespace RubberbandRacing.UI
             if (on && race.LightsOut.Value > 0d && sinceOut > 1.4) on = false;
             bool go = race.LightsOut.Value > 0d && sinceOut >= 0;
             _view.SetLights(on, race.lightCount, race.LitLights(now), go);
+            // The start arch's gantry shows the same lights.
+            var arches = TrackWorld.Current ? TrackWorld.Current.Arches : null;
+            if (arches) arches.SetStartLights(race.LitLights(now), go);
         }
 
         void UpdateMinimap(GamePhaseManager gm, NetworkCar me)

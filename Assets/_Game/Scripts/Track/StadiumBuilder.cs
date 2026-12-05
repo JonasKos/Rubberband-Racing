@@ -1,0 +1,578 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace RubberbandRacing.Track
+{
+    /// <summary>
+    /// Meshes for the trackside dressing (plan M6i) from a <see cref="StadiumPlan"/>: barriers (and their collider),
+    /// banners, corner signs, grandstands with a crowd, flags and light towers, and the start/finish and sector arches.
+    /// Everything uses the vertex-coloured <c>RubberbandRacing/Dressing</c> shader (colours, atlas UVs and animation
+    /// in the vertex data). No MonoBehaviour.
+    /// </summary>
+    public static class StadiumBuilder
+    {
+        // ── palette (gamma) ─────────────────────────────────────────────────────────────────
+        static readonly Color Concrete = new Color(0.80f, 0.80f, 0.78f, 0.22f);
+        static readonly Color ConcreteDark = new Color(0.55f, 0.56f, 0.57f, 0.2f);
+        static readonly Color Steel = new Color(0.30f, 0.32f, 0.35f, 0.45f);
+        static readonly Color SteelLight = new Color(0.78f, 0.80f, 0.82f, 0.55f);
+        static readonly Color White = new Color(0.94f, 0.94f, 0.92f, 0.45f);
+        static readonly Color SignBack = new Color(0.18f, 0.19f, 0.21f, 0.3f);
+        static readonly Color[] SignColors = { new Color(1f, 0.80f, 0.08f, 0.5f), new Color(1f, 0.48f, 0.05f, 0.5f), new Color(0.92f, 0.12f, 0.10f, 0.5f) };
+        static readonly Color[] Shirts =
+        {
+            new Color(0.92f, 0.20f, 0.18f), new Color(0.15f, 0.40f, 0.90f), new Color(0.98f, 0.82f, 0.15f), new Color(0.95f, 0.95f, 0.93f),
+            new Color(0.15f, 0.70f, 0.35f), new Color(0.98f, 0.50f, 0.10f), new Color(0.12f, 0.12f, 0.14f), new Color(0.60f, 0.25f, 0.80f),
+            new Color(0.20f, 0.75f, 0.85f), new Color(0.95f, 0.45f, 0.65f),
+        };
+        static readonly Color[] Skins =
+        {
+            new Color(0.96f, 0.80f, 0.66f), new Color(0.86f, 0.64f, 0.48f), new Color(0.66f, 0.45f, 0.30f), new Color(0.42f, 0.28f, 0.18f),
+        };
+
+        // ── a mesh accumulator with normals, colours and two UV sets ────────────────────────
+        public class Buf
+        {
+            readonly List<Vector3> _v = new List<Vector3>(), _n = new List<Vector3>();
+            readonly List<Color> _c = new List<Color>();
+            readonly List<Vector2> _uv = new List<Vector2>();
+            readonly List<Vector4> _anim = new List<Vector4>();
+            readonly List<int> _tri = new List<int>();
+            public int VertexCount => _v.Count;
+
+            /// <summary>Colour in gamma (converted to linear for the shader); alpha = smoothness.</summary>
+            public int Add(Vector3 p, Vector3 n, Color c, Vector2 uv, Vector4 anim = default)
+            {
+                _v.Add(p); _n.Add(n);
+                var l = c.linear;
+                l.a = c.a;
+                _c.Add(l); _uv.Add(uv); _anim.Add(anim);
+                return _v.Count - 1;
+            }
+
+            /// <summary>A triangle wound to face along <paramref name="facing"/>.</summary>
+            public void Tri(int a, int b, int c, Vector3 facing)
+            {
+                if (Vector3.Dot(Vector3.Cross(_v[b] - _v[a], _v[c] - _v[a]), facing) < 0f) { int s = b; b = c; c = s; }
+                _tri.Add(a); _tri.Add(b); _tri.Add(c);
+            }
+
+            /// <summary>
+            /// A flat quad (p00 → p10 is "u", p00 → p01 is "v"), facing along n, mapped to a UV rect.
+            /// </summary>
+            public void Quad(Vector3 p00, Vector3 p10, Vector3 p01, Vector3 p11, Vector3 n, Color c, Rect uv, Vector4 anim = default)
+            {
+                int a = Add(p00, n, c, new Vector2(uv.xMin, uv.yMin), anim);
+                int b = Add(p10, n, c, new Vector2(uv.xMax, uv.yMin), anim);
+                int d = Add(p01, n, c, new Vector2(uv.xMin, uv.yMax), anim);
+                int e = Add(p11, n, c, new Vector2(uv.xMax, uv.yMax), anim);
+                Tri(a, b, d, n);
+                Tri(d, b, e, n);
+            }
+
+            public void Quad(Vector3 p00, Vector3 p10, Vector3 p01, Vector3 p11, Vector3 n, Color c, Vector4 anim = default)
+            {
+                var w = StadiumAtlas.WhiteUv;
+                Quad(p00, p10, p01, p11, n, c, new Rect(w, Vector2.zero), anim);
+            }
+
+            /// <summary>
+            /// An upright box: bottom centre c, horizontal half-axes ex/ez, from y0 to y1. Sides and top (no bottom).
+            /// </summary>
+            public void Box(Vector3 c, Vector3 ex, Vector3 ez, float y0, float y1, Color col, Vector4 anim = default, bool top = true)
+            {
+                Vector3 Y(Vector3 v, float y) => new Vector3(v.x, y, v.z);
+                Vector3 nx = ex.normalized, nz = ez.normalized;
+                Vector3[] k = { c - ex - ez, c + ex - ez, c + ex + ez, c - ex + ez };
+                Vector3[] nrm = { -nz, nx, nz, -nx };
+                for (int s = 0; s < 4; s++)
+                {
+                    Vector3 a = k[s], b = k[(s + 1) % 4];
+                    Quad(Y(a, y0), Y(b, y0), Y(a, y1), Y(b, y1), nrm[s], col, anim);
+                }
+                if (top) Quad(Y(k[0], y1), Y(k[1], y1), Y(k[3], y1), Y(k[2], y1), Vector3.up, col, anim);
+            }
+
+            /// <summary>A box with arbitrary orientation (centre, three half-axes), all six faces.</summary>
+            public void Block(Vector3 c, Vector3 ax, Vector3 ay, Vector3 az, Color col, Vector4 anim = default)
+            {
+                Vector3[] axes = { ax, ay, az };
+                for (int d = 0; d < 3; d++)
+                {
+                    Vector3 n = axes[d], u = axes[(d + 1) % 3], v = axes[(d + 2) % 3];
+                    for (int s = -1; s <= 1; s += 2)
+                    {
+                        Vector3 f = c + n * s;
+                        Quad(f - u - v, f + u - v, f - u + v, f + u + v, n.normalized * s, col, anim);
+                    }
+                }
+            }
+
+            public Mesh ToMesh(string name)
+            {
+                var m = new Mesh { name = name, indexFormat = IndexFormat.UInt32 };
+                m.SetVertices(_v);
+                m.SetNormals(_n);
+                m.SetColors(_c);
+                m.SetUVs(0, _uv);
+                m.SetUVs(1, _anim);
+                m.SetTriangles(_tri, 0, false);
+                m.RecalculateBounds();
+                return m;
+            }
+        }
+
+        // ── barriers ────────────────────────────────────────────────────────────────────────
+        /// <summary>Cross-sections (lateral from the road-side face, height above the ground) and per-edge colour slot.</summary>
+        static readonly Vector2[] WallProfile =
+        {
+            new Vector2(0f, -0.3f), new Vector2(0f, 0.9f), new Vector2(0.08f, StadiumPlan.WallHeight),
+            new Vector2(StadiumPlan.WallThickness, StadiumPlan.WallHeight), new Vector2(StadiumPlan.WallThickness, -0.3f),
+        };
+        static readonly bool[] WallCap = { false, true, true, false };
+        static readonly Vector2[] FoamProfile =
+        {
+            new Vector2(0f, -0.2f), new Vector2(0f, 0.95f), new Vector2(0.14f, StadiumPlan.FoamHeight),
+            new Vector2(StadiumPlan.FoamThickness - 0.14f, StadiumPlan.FoamHeight), new Vector2(StadiumPlan.FoamThickness, 0.95f),
+            new Vector2(StadiumPlan.FoamThickness, -0.2f),
+        };
+        const float FoamBlock = 2f;
+
+        public struct BarrierMeshes { public Mesh visual, collider; }
+
+        public static BarrierMeshes BuildBarriers(StadiumPlan p, Color accent)
+        {
+            var t = p.Samples;
+            int n = t.Count;
+            var b = new Buf();
+            var col = new Buf();
+            var capColor = new Color(accent.r, accent.g, accent.b, 0.5f);
+            var foamA = new Color(accent.r, accent.g, accent.b, 0.35f);
+            var foamB = new Color(0.95f, 0.95f, 0.93f, 0.35f);
+            for (int side = 0; side < 2; side++)
+            {
+                float s = side == 0 ? -1f : 1f;
+                Vector3 Out(int i) { var r = t.rights[i] * s; r.y = 0f; return r.normalized; }
+                Vector3 At(int i, Vector2 q) => new Vector3(t.positions[i].x, p.BarrierGround[side][i] + q.y, t.positions[i].z) + Out(i) * (p.BarrierOffset[side][i] + q.x);
+                float along = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    int j = (i + 1) % n;
+                    float segLen = Vector3.Distance(t.positions[i], t.positions[j]);
+                    var kind = p.SegmentKind(side, i);
+                    if (kind == StadiumPlan.BarrierKind.None) { along += segLen; continue; }
+                    bool foam = kind == StadiumPlan.BarrierKind.Foam;
+                    var prof = foam ? FoamProfile : WallProfile;
+                    Vector2 centroid = Vector2.zero;
+                    foreach (var q in prof) centroid += q;
+                    centroid /= prof.Length;
+                    Color FoamCol() => Mathf.FloorToInt((along + segLen * 0.5f) / FoamBlock) % 2 == 0 ? foamA : foamB;
+                    for (int e = 0; e < prof.Length - 1; e++)
+                    {
+                        Vector2 qa = prof[e], qb = prof[e + 1];
+                        Vector2 d = qb - qa;
+                        Vector2 n2 = new Vector2(d.y, -d.x).normalized;
+                        if (Vector2.Dot(n2, (qa + qb) * 0.5f - centroid) < 0f) n2 = -n2;
+                        Color c = foam ? FoamCol() : (WallCap[e] ? capColor : Concrete);
+                        Vector3 ni = Out(i) * n2.x + Vector3.up * n2.y, nj = Out(j) * n2.x + Vector3.up * n2.y;
+                        var w = StadiumAtlas.WhiteUv;
+                        int a0 = b.Add(At(i, qa), ni, c, w), a1 = b.Add(At(j, qa), nj, c, w);
+                        int b0 = b.Add(At(i, qb), ni, c, w), b1 = b.Add(At(j, qb), nj, c, w);
+                        Vector3 face = (ni + nj) * 0.5f;
+                        b.Tri(a0, a1, b0, face);
+                        b.Tri(b0, a1, b1, face);
+                    }
+                    // End caps where a run starts or stops.
+                    var tan = new Vector3(t.tangents[i].x, 0f, t.tangents[i].z).normalized;
+                    if (p.SegmentKind(side, (i + n - 1) % n) != kind) Cap(b, prof, k => At(i, k), -tan, foam ? FoamCol() : Concrete);
+                    if (p.SegmentKind(side, j) != kind) Cap(b, prof, k => At(j, k), tan, foam ? FoamCol() : Concrete);
+
+                    // Collider: road-side face (taller than the wall, so cars can't climb it), top and back.
+                    float h = foam ? StadiumPlan.FoamHeight : StadiumPlan.WallHeight, th = foam ? StadiumPlan.FoamThickness : StadiumPlan.WallThickness;
+                    Vector2 f0 = new Vector2(0f, -0.6f), f1 = new Vector2(0f, h + 0.3f), k1 = new Vector2(th, h + 0.3f), k0 = new Vector2(th, -0.6f);
+                    col.Quad(At(i, f0), At(j, f0), At(i, f1), At(j, f1), -Out(i), Concrete);
+                    col.Quad(At(i, f1), At(j, f1), At(i, k1), At(j, k1), Vector3.up, Concrete);
+                    col.Quad(At(i, k1), At(j, k1), At(i, k0), At(j, k0), Out(i), Concrete);
+                    along += segLen;
+                }
+            }
+            BuildBanners(p, b);
+            BuildFences(p, b);
+            return new BarrierMeshes { visual = b.ToMesh("TrackBarriers"), collider = col.ToMesh("TrackBarrierCollider") };
+        }
+
+        static void Cap(Buf b, Vector2[] prof, System.Func<Vector2, Vector3> at, Vector3 facing, Color c)
+        {
+            var w = StadiumAtlas.WhiteUv;
+            int first = b.VertexCount;
+            foreach (var q in prof) b.Add(at(q), facing, c, w);
+            for (int k = 1; k < prof.Length - 1; k++) b.Tri(first, first + k, first + k + 1, facing);
+        }
+
+        /// <summary>Catch fences on the barriers in front of the stands: posts every ~4 m, a top rail and thin wires.</summary>
+        static void BuildFences(StadiumPlan p, Buf b)
+        {
+            var t = p.Samples;
+            int n = t.Count;
+            const float Height = 3.2f, Wire = 0.025f;
+            for (int side = 0; side < 2; side++)
+            {
+                var fence = p.Fence[side];
+                if (fence == null) continue;
+                float s = side == 0 ? -1f : 1f;
+                Vector3 Out(int i) { var r = t.rights[i] * s; r.y = 0f; return r.normalized; }
+                float H(int i) => p.Barrier[side][i] == StadiumPlan.BarrierKind.Foam ? StadiumPlan.FoamHeight : StadiumPlan.WallHeight;
+                // On the top of the barrier, 0.15 m in from its road-side face.
+                Vector3 At(int i, float y) => new Vector3(t.positions[i].x, p.BarrierGround[side][i] + H(i) + y, t.positions[i].z) + Out(i) * (p.BarrierOffset[side][i] + 0.15f);
+                float sincePost = 99f;
+                for (int i = 0; i < n; i++)
+                {
+                    int j = (i + 1) % n;
+                    if (!fence[i] || !fence[j] || p.SegmentKind(side, i) == StadiumPlan.BarrierKind.None) { sincePost = 99f; continue; }
+                    Vector3 face = -Out(i);
+                    if (sincePost >= 4f)
+                    {
+                        b.Box(At(i, 0f), Out(i) * 0.05f, Vector3.Cross(Vector3.up, Out(i)) * 0.05f, At(i, -0.05f).y, At(i, Height).y, Steel);
+                        sincePost = 0f;
+                    }
+                    sincePost += t.spacing;
+                    // Wires (thin ribbons facing the road) and a top rail.
+                    for (int w = 1; w <= 6; w++)
+                    {
+                        float y = Height * w / 6f;
+                        float hw = w == 6 ? 0.06f : Wire;
+                        b.Quad(At(i, y - hw), At(j, y - hw), At(i, y + hw), At(j, y + hw), face, w == 6 ? Steel : SteelLight);
+                        b.Quad(At(j, y - hw), At(i, y - hw), At(j, y + hw), At(i, y + hw), -face, w == 6 ? Steel : SteelLight);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Brand panels on the road-side face of concrete walls along straights.</summary>
+        static void BuildBanners(StadiumPlan p, Buf b)
+        {
+            var t = p.Samples;
+            int n = t.Count;
+            int per = Mathf.Max(1, Mathf.RoundToInt(StadiumPlan.BannerLength / t.spacing));
+            var white = new Color(1f, 1f, 1f, 0.45f);
+            foreach (var bn in p.Banners)
+            {
+                float s = bn.side == 0 ? -1f : 1f;
+                Vector3 At(int i, float y)
+                {
+                    i %= n;
+                    var r = t.rights[i] * s; r.y = 0f; r.Normalize();
+                    return new Vector3(t.positions[i].x, p.BarrierGround[bn.side][i] + y, t.positions[i].z) + r * (p.BarrierOffset[bn.side][i] - 0.03f);
+                }
+                var uv = StadiumAtlas.Brand(bn.brand);
+                for (int k = 0; k < bn.panels; k++)
+                {
+                    int a = bn.first + k * per, e = a + per;
+                    float y0 = 0.12f, y1 = y0 + StadiumPlan.BannerHeight;
+                    Vector3 A0 = At(a, y0), E0 = At(e, y0), A1 = At(a, y1), E1 = At(e, y1);
+                    var r = t.rights[a % n] * s; r.y = 0f;
+                    Vector3 face = -r.normalized;
+                    // Read left to right from the road: the viewer looks along -face.
+                    Vector3 viewRight = Vector3.Cross(Vector3.up, -face);
+                    if (Vector3.Dot(E0 - A0, viewRight) >= 0f) b.Quad(A0, E0, A1, E1, face, white, uv);
+                    else b.Quad(E0, A0, E1, A1, face, white, uv);
+                }
+            }
+        }
+
+        // ── corner signs ────────────────────────────────────────────────────────────────────
+        public static Mesh BuildSigns(StadiumPlan p)
+        {
+            var b = new Buf();
+            foreach (var s in p.Signs)
+            {
+                Vector3 f = s.facing, right = Vector3.Cross(Vector3.up, -f).normalized; // the viewer's right
+                float w = s.width, h = w * 0.42f, bottom = 1.3f;
+                float y0 = s.position.y + bottom, y1 = y0 + h;
+                Vector3 c = s.position;
+                // Posts.
+                foreach (float x in new[] { -w * 0.32f, w * 0.32f })
+                    b.Box(c + right * x - f * 0.12f, right * 0.07f, f * 0.07f, c.y - 0.5f, y1 - 0.1f, Steel);
+                // Board: a thin slab, the chevron face towards the cars.
+                Vector3 mid = new Vector3(c.x, (y0 + y1) * 0.5f, c.z);
+                b.Block(mid - f * 0.04f, right * (w * 0.5f), Vector3.up * (h * 0.5f), f * 0.04f, SignBack);
+                var uv = StadiumAtlas.Chevron;
+                if (s.turn < 0) uv = new Rect(uv.xMax, uv.yMin, -uv.width, uv.height);
+                Vector3 o = f * 0.005f;
+                b.Quad(new Vector3(c.x, y0, c.z) - right * (w * 0.5f) + o, new Vector3(c.x, y0, c.z) + right * (w * 0.5f) + o,
+                    new Vector3(c.x, y1, c.z) - right * (w * 0.5f) + o, new Vector3(c.x, y1, c.z) + right * (w * 0.5f) + o, f, SignColors[s.severity], uv);
+            }
+            return b.ToMesh("TrackSigns");
+        }
+
+        // ── grandstands ─────────────────────────────────────────────────────────────────────
+        /// <summary>One grandstand with its crowd, roof, flags and front banners.</summary>
+        public static Mesh BuildStand(StadiumPlan.Stand s, Color accent, int seed)
+        {
+            var b = new Buf();
+            uint rng = (uint)(seed * 9781 + 7);
+            float Rand() { unchecked { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216f; } }
+
+            float L = s.length, foot = s.foot - s.origin.y;
+            int R = StadiumPlan.StandRows;
+            float P = StadiumPlan.Podium, rd = StadiumPlan.RowDepth, rise = StadiumPlan.RowRise;
+            float vB = 0.6f + R * rd, back = vB + 0.3f, top = P + R * rise, rail = top + 1.1f;
+            Vector3 A = s.along, O = s.outward;
+            Vector3 Pt(float u, float v, float y) => s.Point(u, v, y);
+            var seat = new Color(accent.r, accent.g, accent.b, 0.55f);
+            var accentDark = new Color(accent.r * 0.7f, accent.g * 0.7f, accent.b * 0.7f, 0.5f);
+
+            // Front wall (towards the track), its top and the walkway behind it.
+            b.Quad(Pt(0, 0, foot), Pt(L, 0, foot), Pt(0, 0, P + 0.9f), Pt(L, 0, P + 0.9f), -O, ConcreteDark);
+            b.Quad(Pt(0, 0, P + 0.9f), Pt(L, 0, P + 0.9f), Pt(0, 0.25f, P + 0.9f), Pt(L, 0.25f, P + 0.9f), Vector3.up, Concrete);
+            b.Quad(Pt(0, 0.25f, P), Pt(L, 0.25f, P), Pt(0, 0.25f, P + 0.9f), Pt(L, 0.25f, P + 0.9f), O, Concrete);
+            b.Quad(Pt(0, 0.25f, P), Pt(L, 0.25f, P), Pt(0, 0.6f, P), Pt(L, 0.6f, P), Vector3.up, Concrete);
+            // Brand banners along the front wall.
+            {
+                float bh = 1.3f, bl = bh * 8f, gap = 1.2f;
+                int count = Mathf.FloorToInt((L - gap) / (bl + gap));
+                float start = (L - count * (bl + gap) + gap) * 0.5f;
+                for (int k = 0; k < count; k++)
+                {
+                    float u0 = start + k * (bl + gap);
+                    var uv = StadiumAtlas.Brand(s.brand + k);
+                    // The viewer faces +O (looking at the stand from the track); their right is Cross(up, O) = -A... pick by sign.
+                    Vector3 viewRight = Vector3.Cross(Vector3.up, O);
+                    bool forward = Vector3.Dot(A, viewRight) > 0f;
+                    float ua = forward ? u0 : u0 + bl, ub = forward ? u0 + bl : u0;
+                    b.Quad(Pt(ua, -0.03f, 0.55f), Pt(ub, -0.03f, 0.55f), Pt(ua, -0.03f, 0.55f + bh), Pt(ub, -0.03f, 0.55f + bh), -O, new Color(1, 1, 1, 0.4f), uv);
+                }
+            }
+            // Rows: risers in the seat colour (they face the track), treads in concrete.
+            for (int r = 0; r < R; r++)
+            {
+                float v0 = 0.6f + r * rd, y0 = P + r * rise, y1 = y0 + rise;
+                b.Quad(Pt(0, v0, y0), Pt(L, v0, y0), Pt(0, v0, y1), Pt(L, v0, y1), -O, seat);
+                b.Quad(Pt(0, v0, y1), Pt(L, v0, y1), Pt(0, v0 + rd, y1), Pt(L, v0 + rd, y1), Vector3.up, Concrete);
+            }
+            // Back wall with a rail, and its outside face down to the ground.
+            b.Quad(Pt(0, vB, top), Pt(L, vB, top), Pt(0, vB, rail), Pt(L, vB, rail), -O, Concrete);
+            b.Quad(Pt(0, vB, rail), Pt(L, vB, rail), Pt(0, back, rail), Pt(L, back, rail), Vector3.up, accentDark);
+            b.Quad(Pt(0, back, foot), Pt(L, back, foot), Pt(0, back, rail), Pt(L, back, rail), O, ConcreteDark);
+            // Side walls: one slice per step of the profile.
+            foreach (float u in new[] { 0f, L })
+            {
+                Vector3 nrm = u == 0f ? -A : A;
+                void Slice(float v0, float v1, float y) => b.Quad(Pt(u, v0, foot), Pt(u, v1, foot), Pt(u, v0, y), Pt(u, v1, y), nrm, ConcreteDark);
+                Slice(0f, 0.25f, P + 0.9f);
+                Slice(0.25f, 0.6f, P);
+                for (int r = 0; r < R; r++) Slice(0.6f + r * rd, 0.6f + (r + 1) * rd, P + (r + 1) * rise);
+                Slice(vB, back, rail);
+                // A low parapet along the side, above the rows.
+                b.Quad(Pt(u, 0f, P + 0.9f), Pt(u, back, rail), Pt(u, 0f, P + 1.0f), Pt(u, back, rail + 0.1f), nrm, Concrete);
+            }
+
+            // Roof: columns at the back, a slab rising towards the track, an accent fascia.
+            float roofBack = rail + 4.2f, roofFront = roofBack + 1.2f, thick = 0.5f, vF = 0.9f, vR = back + 0.6f;
+            int cols = Mathf.Max(2, Mathf.RoundToInt(L / 15f) + 1);
+            for (int k = 0; k < cols; k++)
+            {
+                float u = Mathf.Lerp(0.4f, L - 0.4f, (float)k / (cols - 1));
+                Vector3 c = Pt(u, back + 0.25f, 0f);
+                b.Box(c, A * 0.25f, O * 0.25f, s.origin.y + foot, s.origin.y + roofBack, Steel, default, false);
+            }
+            Vector3 RoofP(float u, float v, float dy)
+            {
+                float y = Mathf.Lerp(roofFront, roofBack, Mathf.InverseLerp(vF, vR, v));
+                return Pt(u, v, y + dy);
+            }
+            Vector3 up = Vector3.Cross(RoofP(0, vR, 0) - RoofP(0, vF, 0), A).normalized;
+            if (up.y < 0f) up = -up;
+            b.Quad(RoofP(0, vF, 0), RoofP(L, vF, 0), RoofP(0, vR, 0), RoofP(L, vR, 0), up, SteelLight);
+            b.Quad(RoofP(0, vF, -thick), RoofP(L, vF, -thick), RoofP(0, vR, -thick), RoofP(L, vR, -thick), -up, White);
+            b.Quad(RoofP(0, vF, -thick - 0.7f), RoofP(L, vF, -thick - 0.7f), RoofP(0, vF, 0.1f), RoofP(L, vF, 0.1f), -O, seat);
+            b.Quad(RoofP(0, vR, -thick), RoofP(L, vR, -thick), RoofP(0, vR, 0), RoofP(L, vR, 0), O, Steel);
+            foreach (float u in new[] { 0f, L })
+            {
+                Vector3 nrm = u == 0f ? -A : A;
+                b.Quad(RoofP(u, vF, -thick - 0.7f), RoofP(u, vR, -thick), RoofP(u, vF, 0.1f), RoofP(u, vR, 0f), nrm, seat);
+            }
+            // Flags along the back of the roof.
+            int flags = Mathf.Max(2, Mathf.RoundToInt(L / 12f));
+            for (int k = 0; k <= flags; k++)
+            {
+                float u = Mathf.Lerp(1f, L - 1f, (float)k / flags);
+                Vector3 foot0 = RoofP(u, vR - 0.3f, 0f);
+                float poleTop = foot0.y + 4.5f;
+                b.Box(foot0, A * 0.05f, O * 0.05f, foot0.y - 0.2f, poleTop, Steel);
+                Color fc = k % 3 == 0 ? new Color(accent.r, accent.g, accent.b, 0.3f) : k % 3 == 1 ? new Color(0.96f, 0.96f, 0.94f, 0.3f) : StadiumAtlas.BrandBack[(s.brand + k) % StadiumAtlas.BrandCount];
+                fc.a = 0.3f;
+                float fl = 2.0f, fh = 1.2f, ph = Rand();
+                // The flag streams out along "along" from the pole; two faces, wave weight grows to the tip.
+                for (int f = -1; f <= 1; f += 2)
+                {
+                    Vector3 nrm = O * f;
+                    Vector3 a0 = new Vector3(foot0.x, poleTop - fh, foot0.z), a1 = new Vector3(foot0.x, poleTop, foot0.z);
+                    int seg = 4;
+                    for (int m = 0; m < seg; m++)
+                    {
+                        float x0 = fl * m / seg, x1 = fl * (m + 1) / seg;
+                        var w = StadiumAtlas.WhiteUv;
+                        int i0 = b.Add(a0 + A * x0, nrm, fc, w, new Vector4(ph, 0f, x0 / fl, 0f));
+                        int i1 = b.Add(a0 + A * x1, nrm, fc, w, new Vector4(ph, 0f, x1 / fl, 0f));
+                        int i2 = b.Add(a1 + A * x0, nrm, fc, w, new Vector4(ph, 0f, x0 / fl, 0f));
+                        int i3 = b.Add(a1 + A * x1, nrm, fc, w, new Vector4(ph, 0f, x1 / fl, 0f));
+                        b.Tri(i0, i1, i2, nrm);
+                        b.Tri(i2, i1, i3, nrm);
+                    }
+                }
+            }
+
+            // The crowd: a box body and a box head per spectator, in random shirts, hopping at their own rate.
+            for (int r = 0; r < R; r++)
+            {
+                float v = 0.6f + r * rd + rd * 0.55f, y = P + (r + 1) * rise;
+                for (float u = 0.8f; u < L - 0.6f; u += 0.62f)
+                {
+                    // Aisles every 20 m, and empty seats.
+                    if (Mathf.Repeat(u, 20f) < 1.3f) continue;
+                    if (Rand() > 0.8f) continue;
+                    Color shirt = Shirts[Mathf.FloorToInt(Rand() * Shirts.Length) % Shirts.Length];
+                    if (Rand() < 0.25f) shirt = new Color(accent.r, accent.g, accent.b);
+                    shirt.a = 0.15f;
+                    Color skin = Skins[Mathf.FloorToInt(Rand() * Skins.Length) % Skins.Length];
+                    skin.a = 0.2f;
+                    float hopper = Rand();
+                    var anim = new Vector4(Rand(), hopper < 0.3f ? 0.35f : 0.12f, 0f, 0f);
+                    float bodyH = 0.55f + 0.15f * Rand(), jitter = (Rand() - 0.5f) * 0.12f;
+                    Vector3 c = Pt(u + jitter, v, y);
+                    float baseY = c.y;
+                    b.Box(c, A * 0.21f, O * 0.14f, baseY, baseY + bodyH, shirt, anim);
+                    b.Box(c, A * 0.11f, O * 0.11f, baseY + bodyH, baseY + bodyH + 0.24f, skin, anim);
+                }
+            }
+            return b.ToMesh("TrackStand");
+        }
+
+        // ── light towers ────────────────────────────────────────────────────────────────────
+        public static Mesh BuildTowers(StadiumPlan p)
+        {
+            var b = new Buf();
+            foreach (var tw in p.Towers)
+            {
+                Vector3 f = tw.facing, r = Vector3.Cross(Vector3.up, f).normalized;
+                float h = 30f, y = tw.position.y;
+                b.Box(tw.position, r * 0.4f, f * 0.4f, y - 1f, y + h, Steel);
+                // Head: a frame, the lamp panel facing the track.
+                Vector3 head = tw.position + Vector3.up * (y + h + 1.6f - tw.position.y);
+                b.Block(head - f * 0.2f, r * 2.8f, Vector3.up * 1.8f, f * 0.3f, Steel);
+                Vector3 o = head + f * 0.12f;
+                b.Quad(o - r * 2.6f - Vector3.up * 1.6f, o + r * 2.6f - Vector3.up * 1.6f, o - r * 2.6f + Vector3.up * 1.6f, o + r * 2.6f + Vector3.up * 1.6f,
+                    f, new Color(1f, 0.97f, 0.9f, 0.6f), StadiumAtlas.Lamps, new Vector4(0f, 0f, 0f, 1.6f));
+            }
+            return b.ToMesh("TrackTowers");
+        }
+
+        // ── arches ──────────────────────────────────────────────────────────────────────────
+        public struct ArchMeshes
+        {
+            public Mesh structure;
+            /// <summary>Start lights (start arch only), left to right as the grid sees them.</summary>
+            public Mesh[] lamps;
+            /// <summary>The glowing strips on the beam (lit when a car passes).</summary>
+            public Mesh strip;
+            /// <summary>Leg boxes for colliders: centre, half size, rotation.</summary>
+            public (Vector3 centre, Vector3 half, Quaternion rot)[] legs;
+        }
+
+        /// <summary>The start/finish arch (with start lights) or a sector arch (labelled 1 or 2).</summary>
+        public static ArchMeshes BuildArch(StadiumPlan.ArchPose a, Color accent, int sector, int lights, int brand)
+        {
+            var b = new Buf();
+            bool start = sector == 0;
+            Vector3 f = a.forward, r = a.right;
+            float roadY = a.centre.y;
+            float legW = start ? 0.8f : 0.5f, beamY0 = roadY + (start ? 7.2f : 6.4f), beamH = start ? 2.4f : 1.3f, beamD = start ? 1.0f : 0.5f;
+            var acc = new Color(accent.r, accent.g, accent.b, 0.5f);
+            Vector3 lp = a.centre - r * a.left, rp = a.centre + r * a.rightLeg;
+            lp.y = rp.y = 0f;
+            var legs = new List<(Vector3, Vector3, Quaternion)>();
+            foreach (var (pos, gy) in new[] { (lp, a.groundLeft), (rp, a.groundRight) })
+            {
+                b.Box(pos, r * legW, f * legW, gy - 1f, beamY0 + beamH, start ? White : acc);
+                // An accent band near the foot.
+                b.Box(pos, r * (legW + 0.02f), f * (legW + 0.02f), gy + 0.3f, gy + 1.5f, start ? acc : White, default, false);
+                float mid = (gy - 1f + beamY0 + beamH) * 0.5f;
+                legs.Add((new Vector3(pos.x, mid, pos.z), new Vector3(legW, (beamY0 + beamH - gy + 1f) * 0.5f, legW), Quaternion.LookRotation(f, Vector3.up)));
+            }
+            // Beam.
+            Vector3 c0 = (lp + rp) * 0.5f;
+            float span = (a.left + a.rightLeg) * 0.5f + legW;
+            Vector3 bc = new Vector3(c0.x, beamY0 + beamH * 0.5f, c0.z);
+            b.Block(bc, r * span, Vector3.up * (beamH * 0.5f), f * beamD, start ? acc : White);
+            // Panels on both faces: a brand (start) or the sector label, centred; checkers at the ends of the start beam.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Vector3 n = f * side;
+                Vector3 viewRight = Vector3.Cross(Vector3.up, -n).normalized;
+                Vector3 o = bc + n * (beamD + 0.01f);
+                float ph = beamH * 0.8f, pw = ph * 8f;
+                var uv = start ? StadiumAtlas.Brand(brand) : StadiumAtlas.Sector(sector);
+                pw = Mathf.Min(pw, span * 2f - 2f);
+                b.Quad(o - viewRight * (pw * 0.5f) - Vector3.up * (ph * 0.5f), o + viewRight * (pw * 0.5f) - Vector3.up * (ph * 0.5f),
+                    o - viewRight * (pw * 0.5f) + Vector3.up * (ph * 0.5f), o + viewRight * (pw * 0.5f) + Vector3.up * (ph * 0.5f), n, new Color(1, 1, 1, 0.45f), uv);
+                if (start)
+                {
+                    foreach (float e in new[] { -1f, 1f })
+                    {
+                        Vector3 cc = o + viewRight * (e * (span - beamH * 0.5f - 0.3f));
+                        float hs = beamH * 0.42f;
+                        b.Quad(cc - viewRight * hs - Vector3.up * hs, cc + viewRight * hs - Vector3.up * hs, cc - viewRight * hs + Vector3.up * hs,
+                            cc + viewRight * hs + Vector3.up * hs, n, new Color(1, 1, 1, 0.4f), StadiumAtlas.Checker);
+                    }
+                }
+            }
+            // Glow strips along the bottom edge of both faces.
+            var strip = new Buf();
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Vector3 n = f * side;
+                Vector3 o = new Vector3(bc.x, beamY0 + 0.12f, bc.z) + n * (beamD + 0.02f);
+                float sw = span - 0.3f, sh = 0.11f;
+                strip.Quad(o - r * sw - Vector3.up * sh, o + r * sw - Vector3.up * sh, o - r * sw + Vector3.up * sh, o + r * sw + Vector3.up * sh,
+                    n, new Color(0.9f, 0.9f, 0.9f, 0.6f), new Vector4(0f, 0f, 0f, 1f));
+            }
+
+            Mesh[] lampMeshes = null;
+            if (start && lights > 0)
+            {
+                // A dark board under the beam with a row of lamp pods facing the grid (towards -f).
+                float podW = 0.95f, gap = 0.35f, boardW = lights * (podW + gap) + gap, boardH = 1.5f;
+                float by = beamY0 - boardH * 0.5f - 0.15f;
+                Vector3 bcen = new Vector3(c0.x, by, c0.z);
+                b.Block(bcen, r * (boardW * 0.5f), Vector3.up * (boardH * 0.5f), f * 0.3f, SignBack);
+                // Hangers.
+                foreach (float e in new[] { -0.35f, 0.35f })
+                    b.Box(bcen + r * (e * boardW), r * 0.06f, f * 0.06f, by + boardH * 0.5f, beamY0 + 0.05f, Steel, default, false);
+                lampMeshes = new Mesh[lights];
+                Vector3 viewRight = Vector3.Cross(Vector3.up, f).normalized; // a driver on the grid looks along +f
+                for (int k = 0; k < lights; k++)
+                {
+                    var lb = new Buf();
+                    float x = -boardW * 0.5f + gap + podW * 0.5f + k * (podW + gap);
+                    foreach (int face in new[] { -1, 1 })
+                    {
+                        Vector3 n = f * face;
+                        Vector3 o = bcen + viewRight * x + n * 0.31f;
+                        // Two lamps per pod, one above the other, like a real gantry.
+                        foreach (float dy in new[] { -0.36f, 0.36f })
+                        {
+                            Vector3 cc = o + Vector3.up * dy;
+                            float rr = 0.3f;
+                            lb.Quad(cc - viewRight * rr - Vector3.up * rr, cc + viewRight * rr - Vector3.up * rr, cc - viewRight * rr + Vector3.up * rr,
+                                cc + viewRight * rr + Vector3.up * rr, n, new Color(0.25f, 0.06f, 0.05f, 0.9f), StadiumAtlas.Lens, new Vector4(0f, 0f, 0f, 1f));
+                        }
+                    }
+                    lampMeshes[k] = lb.ToMesh("TrackStartLamp");
+                }
+            }
+            return new ArchMeshes { structure = b.ToMesh("TrackArch"), lamps = lampMeshes, strip = strip.ToMesh("TrackArchStrip"), legs = legs.ToArray() };
+        }
+    }
+}

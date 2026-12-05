@@ -20,6 +20,8 @@ namespace RubberbandRacing.Track
         public Material gravel, concrete;
         [Tooltip("Instanced trees and bushes (RubberbandRacing/Foliage, M6h).")]
         public Material foliage;
+        [Tooltip("Barriers, signs, stands, crowd, towers and arches (RubberbandRacing/Dressing with the stadium atlas, M6i).")]
+        public Material dressing;
         [Tooltip("Multiply material with vertex colours for the darker racing line.")]
         public Material racingLine;
         [Tooltip("Accent colours; each track picks one from its shape, so every client agrees.")]

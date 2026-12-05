@@ -239,8 +239,13 @@ namespace RubberbandRacing.Look
             DynamicGI.UpdateEnvironment();
         }
 
-        /// <summary>Renders the reflection probe once (call when the world stands at full height around the start).</summary>
-        public void RefreshReflections(Vector3 around)
+        /// <summary>
+        /// Renders the reflection probe once (call when the world stands at full height around the start). Normally one
+        /// face per frame; <paramref name="immediate"/> renders all six at once (the dive's swap, M6i: until the probe
+        /// is ready, glossy surfaces show the stale default reflection as a cyan cast, which on the stand roofs, caps
+        /// and arches popped ~40 frames after the swap).
+        /// </summary>
+        public void RefreshReflections(Vector3 around, bool immediate = false)
         {
             if (!Active) return;
             if (!_probe)
@@ -260,6 +265,7 @@ namespace RubberbandRacing.Look
                 _probe.shadowDistance = 300f;
                 _probe.importance = 0;
             }
+            _probe.timeSlicingMode = immediate ? ReflectionProbeTimeSlicingMode.NoTimeSlicing : ReflectionProbeTimeSlicingMode.IndividualFaces;
             _probe.gameObject.SetActive(true);
             _probe.transform.position = around + Vector3.up * 3f;
             _probe.RenderProbe();

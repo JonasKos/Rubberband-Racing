@@ -68,6 +68,7 @@ namespace RubberbandRacing.EditorTools
             art.concrete = concrete;
             art.racingLine = line;
             art.foliage = Foliage();
+            art.dressing = Dressing();
             // What the details fade in from at the dive's swap (M6f): colour maths in linear space, tint × texture mean.
             Color roadMean = Mean(asphaltA), gravelMean = Mean(gravelA);
             Color roadLin = road.GetColor("_BaseColor").linear, grassLin = art.grass ? art.grass.GetColor("_BaseColor").linear : new Color(0.05f, 0.15f, 0.03f);
@@ -134,6 +135,186 @@ namespace RubberbandRacing.EditorTools
             EditorUtility.SetDirty(m);
             return m;
         }
+
+        // ── trackside dressing (M6i) ────────────────────────────────────────────────────────
+        const string TracksideFolder = "Assets/_Game/Art/Trackside";
+
+        /// <summary>The dressing material with its atlas (<see cref="StadiumAtlas"/>): tiles, sector labels, brand banners.</summary>
+        static Material Dressing()
+        {
+            Directory.CreateDirectory(TracksideFolder + "/Textures");
+            var atlas = SaveAtlas();
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(TracksideFolder + "/Dressing.shader");
+            var m = LoadOrCreate(TracksideFolder + "/Dressing.mat", shader);
+            m.shader = shader;
+            m.SetTexture("_BaseMap", atlas);
+            m.SetColor("_BaseColor", Color.white);
+            m.SetColor("_GlowColor", Color.white);
+            m.SetFloat("_FadeToRoad", 0f);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static Texture2D SaveAtlas()
+        {
+            int size = StadiumAtlas.Size;
+            var px = new Color[size * size];
+            for (int i = 0; i < px.Length; i++) px[i] = Color.white;
+            void Fill(RectInt r, System.Func<float, float, Color> f)
+            {
+                // 4×4 supersampling for clean edges.
+                for (int y = 0; y < r.height; y++)
+                    for (int x = 0; x < r.width; x++)
+                    {
+                        Color sum = Color.clear;
+                        for (int sy = 0; sy < 4; sy++)
+                            for (int sx = 0; sx < 4; sx++)
+                                sum += f((x + (sx + 0.5f) / 4f) / r.width, (y + (sy + 0.5f) / 4f) / r.height);
+                        px[(r.y + y) * size + r.x + x] = sum / 16f;
+                    }
+            }
+            Fill(StadiumAtlas.TilePx(0), (u, v) => Color.white);
+            Fill(StadiumAtlas.TilePx(1), Chevrons);
+            Fill(StadiumAtlas.TilePx(2), (u, v) => ((Mathf.FloorToInt(u * 4f) + Mathf.FloorToInt(v * 4f)) % 2 == 0) ? new Color(0.05f, 0.05f, 0.06f) : new Color(0.95f, 0.95f, 0.93f));
+            Fill(StadiumAtlas.TilePx(3), (u, v) =>
+            {
+                // A 4 × 3 grid of round lamps on a dark panel.
+                float gx = u * 4f, gy = v * 3f;
+                float dx = gx - Mathf.Floor(gx) - 0.5f, dy = (gy - Mathf.Floor(gy) - 0.5f) * 0.75f;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                return d < 0.3f ? Color.Lerp(Color.white, new Color(1f, 0.93f, 0.8f), d / 0.3f) : new Color(0.12f, 0.12f, 0.13f);
+            });
+            Fill(StadiumAtlas.TilePx(4), (u, v) =>
+            {
+                float d = Mathf.Sqrt((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f));
+                if (d < 0.40f) return Color.Lerp(Color.white, new Color(0.8f, 0.8f, 0.8f), d / 0.4f);
+                return d < 0.46f ? new Color(0.35f, 0.35f, 0.36f) : new Color(0.06f, 0.06f, 0.07f);
+            });
+            for (int k = 1; k <= 2; k++)
+                Banner(px, size, StadiumAtlas.SectorPx(k), $"SECTOR {k}", new Color(0.1f, 0.1f, 0.12f), new Color(0.97f, 0.97f, 0.95f), false);
+            for (int b = 0; b < StadiumAtlas.BrandCount; b++)
+                Banner(px, size, StadiumAtlas.BrandPx(b), StadiumAtlas.Brands[b], StadiumAtlas.BrandBack[b], StadiumAtlas.BrandText[b], true);
+
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.SetPixels(px);
+            tex.Apply();
+            string path = TracksideFolder + "/Textures/DressingAtlas.png";
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+            imp.textureType = TextureImporterType.Default;
+            imp.sRGBTexture = true;
+            imp.wrapMode = TextureWrapMode.Clamp;
+            imp.mipmapEnabled = true;
+            imp.anisoLevel = 8;
+            imp.filterMode = FilterMode.Trilinear;
+            imp.maxTextureSize = size;
+            imp.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        /// <summary>Three black chevrons pointing right on white, drawn for a board 2.4 times wider than tall.</summary>
+        static Color Chevrons(float u, float v)
+        {
+            const float Aspect = 2.4f;
+            float x = u * Aspect, y = v;
+            var black = new Color(0.04f, 0.04f, 0.05f);
+            if (y < 0.06f || y > 0.94f || x < 0.06f || x > Aspect - 0.06f) return black;
+            for (int k = 0; k < 3; k++)
+            {
+                float cx = 0.55f + k * 0.65f;
+                float off = Mathf.Abs(y - 0.5f);
+                if (off > 0.33f) continue;
+                float line = cx + 0.2f - off * (0.4f / 0.33f);
+                if (x <= line && x >= line - 0.2f) return black;
+            }
+            return Color.white;
+        }
+
+        /// <summary>A banner row: background, optional ring logo (a rubber band), text centred in the rest.</summary>
+        static void Banner(Color[] px, int size, RectInt r, string text, Color back, Color fore, bool logo)
+        {
+            float h = r.height;
+            float logoW = logo ? h * 1.05f : 0f;
+            int glyphs = 0;
+            foreach (char ch in text) glyphs += ch == ' ' ? 4 : 6;
+            glyphs -= 1;
+            float scale = Mathf.Min(h * 0.6f / 7f, (r.width - logoW - h * 0.6f) / glyphs);
+            float textW = glyphs * scale, textH = 7f * scale;
+            float x0 = r.x + logoW + (r.width - logoW - textW) * 0.5f, y0 = r.y + (h - textH) * 0.5f;
+            float lx = r.x + h * 0.6f, ly = r.y + h * 0.5f;
+            for (int y = 0; y < r.height; y++)
+                for (int x = 0; x < r.width; x++)
+                {
+                    float cover = 0f;
+                    for (int sy = 0; sy < 4; sy++)
+                        for (int sx = 0; sx < 4; sx++)
+                        {
+                            float fx = r.x + x + (sx + 0.5f) / 4f, fy = r.y + y + (sy + 0.5f) / 4f;
+                            bool on = false;
+                            if (logo)
+                            {
+                                float d = Mathf.Sqrt((fx - lx) * (fx - lx) + (fy - ly) * (fy - ly));
+                                on = d > h * 0.22f && d < h * 0.33f;
+                            }
+                            if (!on && fx >= x0 && fy >= y0 && fx < x0 + textW && fy < y0 + textH)
+                                on = TextAt(text, (fx - x0) / scale, 7f - (fy - y0) / scale);
+                            if (on) cover += 1f / 16f;
+                        }
+                    // A thin darker frame keeps banners readable against each other.
+                    bool frame = x < 3 || y < 3 || x >= r.width - 3 || y >= r.height - 3;
+                    var bg = frame ? back * 0.7f : back;
+                    bg.a = 1f;
+                    var c = Color.Lerp(bg, fore, cover);
+                    c.a = 1f;
+                    px[(r.y + y) * size + r.x + x] = c;
+                }
+        }
+
+        /// <summary>Is glyph-space point (gx along the text, gy down from the top of a 7-pixel line) inside a letter?</summary>
+        static bool TextAt(string text, float gx, float gy)
+        {
+            float x = 0f;
+            foreach (char ch in text)
+            {
+                float adv = ch == ' ' ? 4f : 6f;
+                if (gx < x + adv)
+                {
+                    if (ch == ' ' || !Font.TryGetValue(ch, out var rows)) return false;
+                    int cx = Mathf.FloorToInt(gx - x), cy = Mathf.FloorToInt(gy);
+                    if (cx < 0 || cx > 4 || cy < 0 || cy > 6) return false;
+                    return rows[cy][cx] == '#';
+                }
+                x += adv;
+            }
+            return false;
+        }
+
+        /// <summary>A blocky 5 × 7 pixel font, just the letters the banners use.</summary>
+        static readonly System.Collections.Generic.Dictionary<char, string[]> Font = new System.Collections.Generic.Dictionary<char, string[]>
+        {
+            ['A'] = new[] { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" },
+            ['B'] = new[] { "####.", "#...#", "#...#", "####.", "#...#", "#...#", "####." },
+            ['C'] = new[] { ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###." },
+            ['E'] = new[] { "#####", "#....", "#....", "####.", "#....", "#....", "#####" },
+            ['F'] = new[] { "#####", "#....", "#....", "####.", "#....", "#....", "#...." },
+            ['G'] = new[] { ".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####" },
+            ['I'] = new[] { ".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###." },
+            ['L'] = new[] { "#....", "#....", "#....", "#....", "#....", "#....", "#####" },
+            ['N'] = new[] { "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#" },
+            ['O'] = new[] { ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." },
+            ['P'] = new[] { "####.", "#...#", "#...#", "####.", "#....", "#....", "#...." },
+            ['R'] = new[] { "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#" },
+            ['S'] = new[] { ".####", "#....", "#....", ".###.", "....#", "....#", "####." },
+            ['T'] = new[] { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." },
+            ['U'] = new[] { "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." },
+            ['W'] = new[] { "#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#" },
+            ['Y'] = new[] { "#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.." },
+            ['Z'] = new[] { "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####" },
+            ['1'] = new[] { "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###." },
+            ['2'] = new[] { ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####" },
+        };
 
         static Material LoadOrCreate(string path, Shader shader)
         {

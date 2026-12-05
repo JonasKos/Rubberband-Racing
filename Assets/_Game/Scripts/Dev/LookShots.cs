@@ -63,6 +63,13 @@ namespace RubberbandRacing.Dev
                 Shoot(name + "_chase_start", null);
 
                 Vector3 fwd = Flat(start.rotation * Vector3.forward);
+                // M6i: the start arch seen from behind the grid, and the first grandstand seen from across the road.
+                Shoot(name + "_arch", Pose(start.position - fwd * 30f + Vector3.up * 3f, start.position + fwd * 40f + Vector3.up * 5f));
+                if (world.Stadium != null && world.Stadium.Stands.Count > 0)
+                {
+                    var st = world.Stadium.Stands[0];
+                    Shoot(name + "_stand", Pose(st.Point(-25f, -28f, 3f), st.Point(st.length * 0.55f, StadiumPlan.StandDepth * 0.4f, 5f)));
+                }
                 Vector3 wide = start.position - fwd * 70f + Vector3.up * 38f;
                 Shoot(name + "_wide", Pose(wide, start.position + fwd * 220f));
 

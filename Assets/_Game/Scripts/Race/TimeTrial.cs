@@ -155,6 +155,8 @@ namespace RubberbandRacing.Race
 
         void OnTiming(LapTiming.Event e)
         {
+            var arches = TrackWorld.Current ? TrackWorld.Current.Arches : null;
+            if (arches) arches.Pulse(e.kind == LapTiming.EventKind.LapDone ? 0 : e.sector);
             if (e.kind == LapTiming.EventKind.LapDone)
             {
                 string time = HudFormat.Time(e.time);

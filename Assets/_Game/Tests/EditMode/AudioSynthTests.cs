@@ -101,6 +101,26 @@ namespace RubberbandRacing.Tests
         }
 
         [Test]
+        public void Crowd_IsALongSeamlessMurmur()
+        {
+            var d = Sfx.CrowdData();
+            Assert.GreaterOrEqual(d.Length, Synth.Rate * 6, "loop too short (repeats audibly)");
+            float maxStep = 0f;
+            for (int i = 1; i < d.Length; i++) maxStep = Mathf.Max(maxStep, Mathf.Abs(d[i] - d[i - 1]));
+            Assert.LessOrEqual(Mathf.Abs(d[0] - d[d.Length - 1]), maxStep * 1.01f, "seam");
+            // It murmurs: the loudness of 50 ms windows varies (a plain hiss would be flat).
+            int w = Synth.Rate / 20;
+            var levels = new List<float>();
+            for (int i = 0; i + w <= d.Length; i += w) levels.Add(Synth.Rms(d, i, w));
+            float mean = 0f;
+            foreach (var l in levels) mean += l;
+            mean /= levels.Count;
+            float sq = 0f;
+            foreach (var l in levels) sq += (l - mean) * (l - mean);
+            Assert.Greater(Mathf.Sqrt(sq / levels.Count) / mean, 0.06f, "chatter, not a flat hiss");
+        }
+
+        [Test]
         public void Sfx_GeneratorsAreFiniteAndNotSilent()
         {
             var all = new Dictionary<string, float[]>
@@ -110,7 +130,7 @@ namespace RubberbandRacing.Tests
                 ["crackle"] = Sfx.CrackleData(1), ["blowoff"] = Sfx.BlowOffData(), ["thud"] = Sfx.ThudData(),
                 ["crunch"] = Sfx.CrunchData(), ["beep"] = Sfx.LightBeepData(), ["out"] = Sfx.LightsOutData(),
                 ["tick"] = Sfx.TickData(false), ["click"] = Sfx.ClickData(), ["vote"] = Sfx.VoteData(),
-                ["room"] = Sfx.RoomToneData(), ["bird"] = Sfx.BirdData(5), ["turbo"] = EngineSynth.Turbo(1),
+                ["room"] = Sfx.RoomToneData(), ["bird"] = Sfx.BirdData(5), ["turbo"] = EngineSynth.Turbo(1), ["crowd"] = Sfx.CrowdData(),
             };
             foreach (var kv in all)
             {

@@ -7,8 +7,9 @@ namespace RubberbandRacing.Track
     /// <summary>
     /// The full-size race world built from a track: road (with its MeshCollider), painted borders, the racing line,
     /// raised kerbs, arrows, gravel run-off (its own collider, a gravel surface), bridge decks with parapets and
-    /// pillars, the start/finish and grid markings, and the hilly grass ground (<see cref="GroundBuilder"/>, with
-    /// colliders) plus a flat plain beyond it to the horizon. The colliders work from the moment it is built; the
+    /// pillars, the start/finish and grid markings, the hilly grass ground (<see cref="GroundBuilder"/>, with
+    /// colliders) plus a flat plain beyond it to the horizon, the park's trees, and the trackside dressing (M6i:
+    /// barriers, signs, grandstands, towers; the arches once the start is picked). The colliders work from the moment it is built; the
     /// renderers can be hidden so the world can be prepared while the floor is still on screen (plan 3.6).
     /// </summary>
     public class TrackWorld : MonoBehaviour
@@ -22,6 +23,10 @@ namespace RubberbandRacing.Track
         public Color Accent { get; private set; }
         /// <summary>The park's trees and bushes (M6h); null without a foliage material.</summary>
         public FoliageRenderer Foliage { get; private set; }
+        /// <summary>Where the barriers, signs, stands and towers stand (M6i).</summary>
+        public StadiumPlan Stadium { get; private set; }
+        /// <summary>The start/finish and sector arches (null until the start is picked, or without a dressing material).</summary>
+        public TrackArches Arches { get; private set; }
         /// <summary>The race world of the round in progress (null on the floor).</summary>
         public static TrackWorld Current { get; set; }
 
@@ -30,7 +35,9 @@ namespace RubberbandRacing.Track
         GameObject _markings, _plain, _ground;
         Transform _overlays;
         Vector3 _startPoint;
-        MeshCollider _runoff, _parapets;
+        MeshCollider _runoff, _parapets, _barriers;
+        GameObject _stadium;
+        Material _archMaterial;
         /// <summary>Extra depth (m, world) the ground keeps below the road while the world is squashed in the swell.</summary>
         const float SwellGroundDrop = 0.3f;
         /// <summary>A material slot that fades from what lies under it to its own colour over the swell (M6f).</summary>
@@ -106,17 +113,61 @@ namespace RubberbandRacing.Track
             }
             else Destroy(runoffMesh);
 
-            // Trees and bushes (M6h), on the ground so they follow it in the swell.
+            // Barriers, banners, corner signs, grandstands and light towers (M6i), on the ground like the gravel.
+            var stadium = world.Stadium = StadiumPlan.Plan(d, world.Ground, deck);
+            if (art && art.dressing) world.BuildStadium(stadium, art.dressing);
+
+            // Trees and bushes (M6h), on the ground so they follow it in the swell, clear of the stands.
             if (art && art.foliage)
             {
-                var plan = FoliagePlacer.Plan(world.Ground, samples);
+                var plan = FoliagePlacer.Plan(world.Ground, samples, stadium.Blocked);
                 world.Foliage = FoliageRenderer.Create(world._ground.transform, plan, art.foliage, world);
             }
 
             world._plain = GroundBuilder.BuildPlain(root.transform, world.Ground, groundMat, groundSize);
 
-            Debug.Log($"[TrackWorld] Built in {sw.ElapsedMilliseconds} ms ({d.Corners.Count} corners, {d.Arrows.Count} arrows, {(world.Foliage ? world.Foliage.InstanceCount : 0)} trees/bushes)");
+            Debug.Log($"[TrackWorld] Built in {sw.ElapsedMilliseconds} ms ({d.Corners.Count} corners, {d.Arrows.Count} arrows, " +
+                $"{stadium.Signs.Count} signs, {stadium.Stands.Count} stands, {(world.Foliage ? world.Foliage.InstanceCount : 0)} trees/bushes)");
             return world;
+        }
+
+        void BuildStadium(StadiumPlan plan, Material mat)
+        {
+            _stadium = new GameObject("Stadium");
+            var root = _stadium.transform;
+            root.SetParent(_ground.transform, false);
+            // The dressing fades in from what lies under it at the dive's swap (the plain lawn, or the road under an arch).
+            if (_art.grass) Shader.SetGlobalColor(DressLawnId, _art.grass.GetColor(BaseColorId));
+            Shader.SetGlobalColor(DressRoadId, _art.roadAverage);
+            Shader.SetGlobalFloat(DressFadeId, 1f);
+
+            var barriers = StadiumBuilder.BuildBarriers(plan, Accent);
+            var bGo = Part(root, "Barriers", barriers.visual, mat);
+            bGo.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+            if (barriers.collider.vertexCount > 0)
+            {
+                _barriers = bGo.AddComponent<MeshCollider>();
+                _barriers.sharedMesh = barriers.collider;
+            }
+            else Destroy(barriers.collider);
+            Part(root, "Signs", StadiumBuilder.BuildSigns(plan), mat).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+            Part(root, "Towers", StadiumBuilder.BuildTowers(plan), mat).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+            for (int k = 0; k < plan.Stands.Count; k++)
+            {
+                var s = plan.Stands[k];
+                var go = Part(root, $"Stand{k + 1}", StadiumBuilder.BuildStand(s, Accent, Dressing.AccentIndex * 13 + k), mat);
+                go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+                // One box keeps cars out of the stand's front and rows.
+                var c = new GameObject("Collider");
+                c.transform.SetParent(go.transform, false);
+                float depth = StadiumPlan.StandDepth + 0.3f, height = StadiumPlan.Podium + StadiumPlan.StandRows * StadiumPlan.RowRise + 1.1f - (s.foot - s.origin.y);
+                c.transform.SetPositionAndRotation(s.Point(s.length * 0.5f, depth * 0.5f, (s.foot - s.origin.y) + height * 0.5f),
+                    Quaternion.LookRotation(s.outward, Vector3.up));
+                c.AddComponent<BoxCollider>().size = new Vector3(s.length, height, depth);
+            }
+            if (plan.Stands.Count > 0) root.gameObject.AddComponent<Audio.StadiumCrowd>().Init(plan);
+            _archMaterial = new Material(mat) { name = "DressingArch" };
+            _archMaterial.SetFloat(FadeToRoadId, 1f);
         }
 
         static GameObject Part(Transform parent, string name, Mesh mesh, params Material[] materials)
@@ -131,6 +182,8 @@ namespace RubberbandRacing.Track
         }
 
         static readonly int GroundDetailId = Shader.PropertyToID("_RbrGroundDetail");
+        static readonly int DressFadeId = Shader.PropertyToID("_RbrDressFade"), DressLawnId = Shader.PropertyToID("_RbrDressFadeLawn"),
+            DressRoadId = Shader.PropertyToID("_RbrDressFadeRoad"), FadeToRoadId = Shader.PropertyToID("_FadeToRoad");
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), StrengthId = Shader.PropertyToID("_Strength");
 
         /// <summary>Every slot of a renderer fades from the road's colour to its own (or the accent where tinted).</summary>
@@ -155,6 +208,9 @@ namespace RubberbandRacing.Track
             _fade = k;
             // The ground's stripes, texture and colour variation too (the grass disc of the dive is plain lawn).
             Shader.SetGlobalFloat(GroundDetailId, k);
+            // The trackside dressing too (it lies flat under the squashed world, coloured like what is under it). Squared:
+            // white roofs and walls would otherwise stand out against the lawn within the first frames of the swell.
+            Shader.SetGlobalFloat(DressFadeId, k * k);
             var mpb = new MaterialPropertyBlock();
             foreach (var f in _fades)
             {
@@ -187,6 +243,10 @@ namespace RubberbandRacing.Track
             if (_plain) _plain.SetActive(amount >= 1f);
             // The paint, kerbs and gravel come in with the hills, so nothing pops at the swap.
             SetDetailFade(amount);
+            // The dressing stays hidden at the swap itself (squashed flat it only adds shading noise on the lawn).
+            bool dress = amount > 0.02f;
+            if (_stadium && _stadium.activeSelf != dress) _stadium.SetActive(dress);
+            if (Arches && Arches.gameObject.activeSelf != dress) Arches.gameObject.SetActive(dress);
             // Trees grow in a wave outward from the start point as the hills rise.
             if (Foliage) Foliage.SetGrow(amount, _startPoint);
             if (amount >= 1f)
@@ -219,6 +279,14 @@ namespace RubberbandRacing.Track
                 _art ? _art.paintWhite : null, _art ? _art.paintBlack : null, _art ? _art.paintAccent : null);
             Tint(_markings, 2);
             _markings.GetComponent<MeshRenderer>().enabled = Visible;
+            // The start/finish arch with the start lights, and the sector arches (M6i), standing over the road.
+            if (Arches) Destroy(Arches.gameObject);
+            Arches = null;
+            if (_archMaterial)
+            {
+                Arches = TrackArches.Build(_overlays ? _overlays : transform, Stadium, startDistance, reversed, _archMaterial, Accent, Dressing.AccentIndex);
+                foreach (var r in Arches.GetComponentsInChildren<Renderer>(true)) r.enabled = Visible;
+            }
             _fades.RemoveAll(f => !f.r);
             AddFades(_markings);
             float k = _fade;
@@ -236,6 +304,9 @@ namespace RubberbandRacing.Track
         {
             if (Current == this) Current = null;
             Shader.SetGlobalFloat(GroundDetailId, 1f);
+            Shader.SetGlobalFloat(DressFadeId, 1f);
+            if (_barriers && _barriers.sharedMesh) Destroy(_barriers.sharedMesh);
+            if (_archMaterial) Destroy(_archMaterial);
             if (Kerbs != null && KerbMap.Current == Kerbs) KerbMap.Current = null;
             TrackSurfaces.Unregister(_runoff);
             // Generated meshes aren't assets; free them with the world.
