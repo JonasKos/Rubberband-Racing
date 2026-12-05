@@ -59,7 +59,7 @@ namespace RubberbandRacing.Track
             Load(0);
         }
 
-        void Load(int index)
+        public void Load(int index)
         {
             if (timeTrial && timeTrial.Active) StopDriving();
             if (_files.Length == 0) { Debug.LogWarning($"[TrackLab] No band shapes in {BandShape.DefaultFolder}. Save some in the Floor scene (F5)."); return; }
@@ -177,7 +177,7 @@ namespace RubberbandRacing.Track
             _zoom = Mathf.Max(b.extents.z, b.extents.x / aspect) * 1.15f + 50f;
         }
 
-        void StartDriving()
+        public void StartDriving()
         {
             if (!timeTrial || _grid == null || !picker) return;
             if (!picker.HasPick) picker.ConfirmFallback();

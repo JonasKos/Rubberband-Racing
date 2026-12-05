@@ -6,7 +6,11 @@ namespace RubberbandRacing.Track
     [CreateAssetMenu(menuName = "Rubberband Racing/Track Art", fileName = "TrackArt")]
     public class TrackArt : ScriptableObject
     {
-        public Material road, skirt, grass;
+        public Material road, skirt;
+        [Tooltip("Plain lawn colour (Lit): the dive's grass disc, and what the ground looks like with its detail faded out.")]
+        public Material grass;
+        [Tooltip("The terrain (RubberbandRacing/Ground): mown stadium lawn, outer grass, texture and variation (M6g).")]
+        public Material ground;
         [Tooltip("Glossy kerb blocks.")]
         public Material kerbRed, kerbWhite;
         [Tooltip("Road paint: lines, arrows and grid boxes; black for the checkered line.")]

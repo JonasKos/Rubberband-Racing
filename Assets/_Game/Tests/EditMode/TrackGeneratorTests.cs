@@ -252,7 +252,10 @@ namespace RubberbandRacing.Tests
         public void BandParams_FollowPointsThroughUntangling()
         {
             var band = Loopy();
-            var r = TrackGenerator.Generate(band, S);
+            // Few bridges allowed, so most of the loops must be untangled.
+            var few = S.Clone();
+            few.maxBridges = 2;
+            var r = TrackGenerator.Generate(band, few);
             Assert.Greater(r.report.untangled, 0, "the shape must need untangling for this test to mean anything");
             var t = r.samples;
             Assert.AreEqual(t.Count, r.bandParams.Length);

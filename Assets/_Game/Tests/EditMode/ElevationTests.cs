@@ -124,10 +124,10 @@ namespace RubberbandRacing.Tests
                 if (Mathf.Abs(g.HeightAt(p.x, p.z) - t.positions[i].y) < 0.6f) near++;
             }
             Assert.Greater(near, total * 0.85f, "shoulders sit at road height");
-            // Far from the track: the field.
+            // Far from the track: the park height (field + backdrop hills, M6g).
             Rect b = g.TrackRect;
             float x = b.xMax + 600f, z = b.center.y;
-            Assert.AreEqual(r.layout.field.Sample(x, z), g.HeightAt(x, z), 1e-3f);
+            Assert.AreEqual(g.FieldAt(x, z), g.HeightAt(x, z), 1e-3f);
         }
 
         [Test]

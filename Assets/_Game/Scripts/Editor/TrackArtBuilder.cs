@@ -15,6 +15,7 @@ namespace RubberbandRacing.EditorTools
     {
         const string Folder = "Assets/_Game/Art/Track";
         const string Materials = "Assets/_Game/Materials";
+        const string TerrainFolder = "Assets/_Game/Art/Terrain";
 
         [MenuItem("Rubberband Racing/Build track art")]
         public static string Build()
@@ -27,6 +28,10 @@ namespace RubberbandRacing.EditorTools
             var gravelA = SaveTexture("GravelAlbedo", 512, (x, y, s) => Gravel(x, y, s, false), false);
             var gravelN = SaveTexture("GravelNormal", 512, (x, y, s) => Gravel(x, y, s, true), true, 3f);
             var concreteA = SaveTexture("ConcreteAlbedo", 256, (x, y, s) => Concrete(x, y, s), false);
+            Directory.CreateDirectory(TerrainFolder + "/Textures");
+            var grassA = SaveTexture("GrassAlbedo", 512, (x, y, s) => Grass(x, y, s, false), false, 1f, TerrainFolder);
+            var grassN = SaveTexture("GrassNormal", 512, (x, y, s) => Grass(x, y, s, true), true, 2.5f, TerrainFolder);
+            var noise = SaveTexture("GroundNoise", 256, (x, y, s) => { float n = Fbm((float)x / s, (float)y / s, 4, 5, 91); return new Color(n, n, n, 1f); }, false, 1f, TerrainFolder, linear: true);
 
             var lit = Shader.Find("Universal Render Pipeline/Lit");
             // Road: existing material (the dive ribbon reads its colour), now textured. The texture averages ~0.85, so
@@ -53,6 +58,7 @@ namespace RubberbandRacing.EditorTools
             art.road = road;
             art.skirt = skirt;
             art.grass = AssetDatabase.LoadAssetAtPath<Material>(Materials + "/Grass.mat");
+            art.ground = Ground(grassA, grassN, noise, art.grass);
             art.kerbRed = kerbRed;
             art.kerbWhite = kerbWhite;
             art.paintWhite = white;
@@ -84,6 +90,37 @@ namespace RubberbandRacing.EditorTools
         }
 
         // ── materials ───────────────────────────────────────────────────────────────────────
+        static readonly Color LawnColor = new Color(0.31f, 0.46f, 0.21f), OuterColor = new Color(0.39f, 0.46f, 0.25f);
+
+        /// <summary>
+        /// The terrain material (M6g) and the plain lawn material that matches it with its detail faded out (the
+        /// dive's grass disc): lawn colour × the grass texture's mean.
+        /// </summary>
+        static Material Ground(Texture2D albedo, Texture2D normal, Texture2D noise, Material plainLawn)
+        {
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(TerrainFolder + "/Ground.shader");
+            var m = LoadOrCreate(TerrainFolder + "/Ground.mat", shader);
+            m.shader = shader;
+            Color mean = Mean(albedo);
+            m.SetColor("_LawnColor", LawnColor);
+            m.SetColor("_OuterColor", OuterColor);
+            m.SetTexture("_GrassTex", albedo);
+            m.SetTexture("_GrassNormal", normal);
+            m.SetTexture("_NoiseTex", noise);
+            m.SetVector("_GrassTexMean", new Vector4(mean.r, mean.g, mean.b, 1f));
+            EditorUtility.SetDirty(m);
+            if (plainLawn)
+            {
+                Color l = LawnColor.linear;
+                var c = new Color(l.r * mean.r, l.g * mean.g, l.b * mean.b).gamma;
+                plainLawn.SetColor("_BaseColor", c);
+                plainLawn.SetColor("_Color", c);
+                plainLawn.SetFloat("_Smoothness", m.GetFloat("_Smoothness"));
+                EditorUtility.SetDirty(plainLawn);
+            }
+            return m;
+        }
+
         static Material LoadOrCreate(string path, Shader shader)
         {
             var m = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -113,7 +150,8 @@ namespace RubberbandRacing.EditorTools
 
         // ── textures ────────────────────────────────────────────────────────────────────────
         /// <summary>Writes a PNG made from a sampler (returns a 0..1 colour, or a height for normal maps) and imports it.</summary>
-        static Texture2D SaveTexture(string name, int size, System.Func<int, int, int, Color> sample, bool normal, float strength = 1f)
+        static Texture2D SaveTexture(string name, int size, System.Func<int, int, int, Color> sample, bool normal, float strength = 1f,
+            string folder = Folder, bool linear = false)
         {
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false, normal);
             var px = new Color[size * size];
@@ -138,13 +176,13 @@ namespace RubberbandRacing.EditorTools
             }
             tex.SetPixels(px);
             tex.Apply();
-            string path = $"{Folder}/Textures/{name}.png";
+            string path = $"{folder}/Textures/{name}.png";
             File.WriteAllBytes(path, tex.EncodeToPNG());
             Object.DestroyImmediate(tex);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
             var imp = (TextureImporter)AssetImporter.GetAtPath(path);
             imp.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
-            imp.sRGBTexture = !normal;
+            imp.sRGBTexture = !normal && !linear;
             imp.wrapMode = TextureWrapMode.Repeat;
             imp.mipmapEnabled = true;
             imp.anisoLevel = 8;
@@ -232,6 +270,28 @@ namespace RubberbandRacing.EditorTools
             if (Hash(bx, by, 53) > 0.85f) c = new Color(0.62f, 0.58f, 0.54f);
             c *= 0.85f + 0.15f * Hash(x, y, 59);
             return Color.Lerp(new Color(0.35f, 0.30f, 0.24f), c, stone);
+        }
+
+        /// <summary>
+        /// Close-mown grass seen from above, mostly brightness (the shader sets the hue): clumps, fine blades as short
+        /// streaks in random directions, a little yellow/blue-green variation and dark gaps between blades.
+        /// </summary>
+        static Color Grass(int x, int y, int size, bool height)
+        {
+            float u = (float)x / size, v = (float)y / size;
+            float clump = Fbm(u, v, 24, 3, 101);
+            float fine = Value(u, v, 180, 103);
+            // Blades: value noise stretched along one axis or the other, mixed by a slow mask (integer stretches keep
+            // it tileable).
+            float mask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.35f, 0.65f, Fbm(u, v, 6, 2, 107)));
+            float blade = Mathf.Lerp(Value(u * 4f, v, 64, 109), Value(u, v * 4f, 64, 111), mask);
+            float lum = 0.55f + 0.35f * blade + 0.15f * (clump - 0.5f) + 0.1f * (fine - 0.5f);
+            if (height) { float h = 0.5f * blade + 0.3f * clump + 0.2f * fine; return new Color(h, h, h, 1f); }
+            lum *= 0.9f + 0.2f * Hash(x, y, 113);
+            float hue = Fbm(u, v, 8, 2, 127);
+            var tint = Color.Lerp(new Color(0.86f, 1f, 0.92f), new Color(1.12f, 1.02f, 0.72f), hue);
+            float g = Mathf.Clamp(lum, 0.25f, 1.15f);
+            return new Color(Mathf.Clamp01(g * tint.r), Mathf.Clamp01(g * tint.g), Mathf.Clamp01(g * tint.b), 1f);
         }
 
         /// <summary>Smooth light concrete with a faint cloudy variation.</summary>

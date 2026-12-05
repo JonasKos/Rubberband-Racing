@@ -47,6 +47,7 @@ namespace RubberbandRacing.Track
             world._width = width;
             world.Samples = samples;
             world.Ground = new GroundSurface(samples, width, field);
+            Shader.SetGlobalFloat(GroundDetailId, 1f);
             var d = world.Dressing = TrackDressing.Plan(samples, width);
             world.Accent = art ? art.Accent(d.AccentIndex) : Color.blue;
             var deck = TrackDetailBuilder.DeckSamples(samples, world.Ground);
@@ -84,9 +85,10 @@ namespace RubberbandRacing.Track
             }
             else Destroy(bridges.collider);
 
-            // Hilly grass around the track, then a flat plain to the horizon (a thin box under the lowest ground; the
-            // ground's outer ring flattens out to 0, so it only shows far away).
-            world._ground = GroundBuilder.Build(root.transform, world.Ground, art ? art.grass : null, out float minGround);
+            // The stadium park around the track (M6g: mown lawn, outer grass, backdrop hills), then a level plain to the
+            // horizon at the height the ground's outer ring flattens to.
+            var groundMat = art ? (art.ground ? art.ground : art.grass) : null;
+            world._ground = GroundBuilder.Build(root.transform, world.Ground, groundMat, out _);
             // Gravel lies on the ground, so it moves with it in the swell.
             var runoffMesh = TrackDetailBuilder.BuildRunoff(d, world.Ground, deck);
             if (runoffMesh.vertexCount > 0)
@@ -101,13 +103,7 @@ namespace RubberbandRacing.Track
             }
             else Destroy(runoffMesh);
 
-            var plain = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            plain.name = "Plain";
-            plain.transform.SetParent(root.transform, false);
-            plain.transform.localPosition = new Vector3(0f, Mathf.Min(minGround, 0f) - 1.5f, 0f);
-            plain.transform.localScale = new Vector3(groundSize, 1f, groundSize);
-            if (art && art.grass) plain.GetComponent<Renderer>().sharedMaterial = art.grass;
-            world._plain = plain;
+            world._plain = GroundBuilder.BuildPlain(root.transform, world.Ground, groundMat, groundSize);
 
             Debug.Log($"[TrackWorld] Built in {sw.ElapsedMilliseconds} ms ({d.Corners.Count} corners, {d.Arrows.Count} arrows)");
             return world;
@@ -124,6 +120,7 @@ namespace RubberbandRacing.Track
             return go;
         }
 
+        static readonly int GroundDetailId = Shader.PropertyToID("_RbrGroundDetail");
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), StrengthId = Shader.PropertyToID("_Strength");
 
         /// <summary>Every slot of a renderer fades from the road's colour to its own (or the accent where tinted).</summary>
@@ -146,6 +143,8 @@ namespace RubberbandRacing.Track
             k = Mathf.Clamp01(k);
             if (Mathf.Approximately(k, _fade)) return;
             _fade = k;
+            // The ground's stripes, texture and colour variation too (the grass disc of the dive is plain lawn).
+            Shader.SetGlobalFloat(GroundDetailId, k);
             var mpb = new MaterialPropertyBlock();
             foreach (var f in _fades)
             {
@@ -223,6 +222,7 @@ namespace RubberbandRacing.Track
         void OnDestroy()
         {
             if (Current == this) Current = null;
+            Shader.SetGlobalFloat(GroundDetailId, 1f);
             if (Kerbs != null && KerbMap.Current == Kerbs) KerbMap.Current = null;
             TrackSurfaces.Unregister(_runoff);
             // Generated meshes aren't assets; free them with the world.

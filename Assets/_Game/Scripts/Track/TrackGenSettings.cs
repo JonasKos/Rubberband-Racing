@@ -30,7 +30,8 @@ namespace RubberbandRacing.Track
         [Header("Crossings")]
         [Tooltip("Crossings at least this steep (degrees) become bridges; shallower ones are untangled.")]
         public float bridgeMinAngle = 35f;
-        public int maxBridges = 2;
+        [Tooltip("Every steep crossing (a loop in the band) becomes a bridge, up to this many; beyond it the shallowest are untangled.")]
+        public int maxBridges = 6;
         [Tooltip("Height of the upper road above the lower one.")]
         public float bridgeClearance = 8f;
         [Tooltip("Length of each ramp up to / down from the flat top.")]

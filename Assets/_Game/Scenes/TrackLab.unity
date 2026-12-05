@@ -182,7 +182,7 @@ MonoBehaviour:
     initialSmoothPasses: 12
     relaxIterations: 80
     bridgeMinAngle: 35
-    maxBridges: 2
+    maxBridges: 6
     bridgeClearance: 8
     bridgeRampLength: 160
     gridLength: 200
