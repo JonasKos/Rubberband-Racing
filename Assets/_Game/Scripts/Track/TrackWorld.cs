@@ -23,7 +23,9 @@ namespace RubberbandRacing.Track
 
         Materials _materials;
         float _width;
-        GameObject _startLine, _plain;
+        GameObject _startLine, _plain, _ground;
+        /// <summary>Extra depth (m, world) the ground keeps below the road while the world is squashed in the swell.</summary>
+        const float SwellGroundDrop = 0.3f;
 
         public static TrackWorld Build(TrackSamples samples, float width, HeightField field, Materials m, float groundSize = 120000f)
         {
@@ -49,7 +51,7 @@ namespace RubberbandRacing.Track
 
             // Hilly grass around the track, then a flat plain to the horizon (a thin box under the lowest ground; the
             // ground's outer ring flattens out to 0, so it only shows far away).
-            GroundBuilder.Build(root.transform, world.Ground, m.grass, out float minGround);
+            world._ground = GroundBuilder.Build(root.transform, world.Ground, m.grass, out float minGround);
             var plain = GameObject.CreatePrimitive(PrimitiveType.Cube);
             plain.name = "Plain";
             plain.transform.SetParent(root.transform, false);
@@ -71,11 +73,20 @@ namespace RubberbandRacing.Track
             float k = Mathf.Clamp(amount, 0.002f, 1f);
             // The plain would end up level with the squashed road and ground; it isn't needed until the hills are up.
             if (_plain) _plain.SetActive(amount >= 1f);
-            if (amount >= 1f) { transform.localPosition = Vector3.zero; transform.localScale = Vector3.one; }
+            if (amount >= 1f)
+            {
+                transform.localPosition = Vector3.zero;
+                transform.localScale = Vector3.one;
+                if (_ground) _ground.transform.localPosition = Vector3.zero;
+            }
             else
             {
                 transform.localPosition = new Vector3(0f, pivotHeight * (1f - k), 0f);
                 transform.localScale = new Vector3(1f, k, 1f);
+                // Squashed, the 0.15 m between road and ground shrinks to a fraction of a millimetre and the ground
+                // shows through the road in patches (seen from hundreds of metres up at the swap). Drop the ground by
+                // a fixed world distance that fades out as the hills rise (local offset × k = world offset).
+                if (_ground) _ground.transform.localPosition = new Vector3(0f, -SwellGroundDrop * (1f - k) / k, 0f);
             }
         }
 

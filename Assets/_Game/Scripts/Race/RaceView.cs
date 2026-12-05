@@ -1,5 +1,6 @@
 using RubberbandRacing.Band;
 using RubberbandRacing.CameraControl;
+using RubberbandRacing.Look;
 using RubberbandRacing.Net;
 using RubberbandRacing.Track;
 using RubberbandRacing.Vehicle;
@@ -98,7 +99,9 @@ namespace RubberbandRacing.Race
             {
                 // Same clock on every client: time since the transition began (late joiners skip ahead).
                 float t = phase == GamePhase.Transition ? (float)(_gm.ServerNow - _gm.PhaseStart.Value) : float.MaxValue;
-                _dive.Step(Mathf.Min(t, _dive.duration + 1f));
+                t = Mathf.Min(t, _dive.duration + 1f);
+                _dive.Step(t);
+                UpdateLook(t);
                 if (_world) _world.SetSwell(_dive.Swell, _dive.SwellPivot);
                 if (_dive.Done) EndDive();
             }
@@ -167,12 +170,26 @@ namespace RubberbandRacing.Race
             };
         }
 
+        /// <summary>
+        /// The circuit's lighting and post blend in over the dive while the floor is still on screen, so the swap doesn't
+        /// change the colours; after it the haze fades in as the camera comes down (M6e).
+        /// </summary>
+        void UpdateLook(float t)
+        {
+            var look = CircuitLook.Instance;
+            if (!look || !_dive) return;
+            if (!_dive.Swapped) look.Blend(_cam, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(_dive.morphStart, _dive.swapTime, t)));
+            else look.SetHaze(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(_dive.swapTime, _dive.duration, t)));
+        }
+
         void Swap()
         {
             SetFloorVisible(false);
+            if (CircuitLook.Instance && _dive && !_dive.Done) CircuitLook.Instance.SetHaze(0f);
             if (_world) _world.SetVisible(true);
             foreach (var c in NetworkCar.All) c.SetVisible(true);
-            if (_cam && carCamera)
+            if (CircuitLook.Instance && _cam) CircuitLook.Instance.Enter(_cam);
+            else if (_cam && carCamera)
             {
                 _cam.clearFlags = CameraClearFlags.SolidColor;
                 _cam.backgroundColor = carCamera.skyColor;
@@ -183,10 +200,13 @@ namespace RubberbandRacing.Race
         {
             if (_dive && !_dive.Swapped) Swap();
             if (_world) _world.SetSwell(1f, 0f);
+            if (CircuitLook.Instance) CircuitLook.Instance.SetHaze(1f);
             if (_dive) Destroy(_dive.gameObject);
             _dive = null;
             _diveDone = true;
             Follow(PickTarget());
+            // The world stands at full height now: capture it once for reflections.
+            if (CircuitLook.Instance && carCamera && carCamera.target) CircuitLook.Instance.RefreshReflections(carCamera.target.transform.position);
         }
 
         // ── Chase cam / spectating ─────────────────────────────────────────────────────────
@@ -247,6 +267,7 @@ namespace RubberbandRacing.Race
         void RestoreCamera()
         {
             if (carCamera) { carCamera.target = null; carCamera.enabled = false; }
+            if (CircuitLook.Instance) CircuitLook.Instance.Exit();
             if (_savedCam && _cam)
             {
                 _cam.fieldOfView = _savedFov;

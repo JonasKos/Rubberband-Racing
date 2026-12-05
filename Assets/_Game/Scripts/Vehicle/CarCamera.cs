@@ -1,3 +1,4 @@
+using RubberbandRacing.Look;
 using UnityEngine;
 
 namespace RubberbandRacing.Vehicle
@@ -38,13 +39,19 @@ namespace RubberbandRacing.Vehicle
             if (!_cam) _cam = GetComponent<Camera>();
             _savedBackground = _cam.backgroundColor;
             _savedClear = _cam.clearFlags;
-            _cam.clearFlags = CameraClearFlags.SolidColor;
-            _cam.backgroundColor = skyColor;
+            // The circuit look (M6e) brings its own sky; the flat colour is the fallback without one.
+            if (CircuitLook.Instance) CircuitLook.Instance.Enter(_cam);
+            else
+            {
+                _cam.clearFlags = CameraClearFlags.SolidColor;
+                _cam.backgroundColor = skyColor;
+            }
             Snap();
         }
 
         void OnDisable()
         {
+            if (CircuitLook.Instance) CircuitLook.Instance.Exit();
             if (!_cam) return;
             _cam.backgroundColor = _savedBackground;
             _cam.clearFlags = _savedClear;
@@ -89,6 +96,7 @@ namespace RubberbandRacing.Vehicle
 
             float speed = target.Body ? target.Body.linearVelocity.magnitude : 0f;
             _cam.fieldOfView = Mathf.Lerp(baseFov, fastFov, Mathf.Clamp01(speed / fastSpeed));
+            if (CircuitLook.Instance) CircuitLook.Instance.SetSpeed(speed);
         }
     }
 }

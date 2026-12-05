@@ -1,0 +1,424 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+namespace RubberbandRacing.Look
+{
+    /// <summary>
+    /// The circuit's look (plan M6e): stylised sky, a strong warm sun with crisp shadows out to ~600 m, trilight ambient
+    /// from the sky colours, a light horizon haze (fog whose colour is also the sky's horizon, so the far ground melts
+    /// into it), a reflection probe rendered once the world stands, and a post-processing Volume (tonemapping, contrast,
+    /// bloom, vignette) with speed effects (motion blur and speed lines that grow with speed).
+    /// <para>The floor scene and the circuit share one camera and one scene, so this switches the environment:
+    /// <see cref="Enter"/> at the dive's swap or when the chase cam starts, <see cref="Exit"/> when going back to the
+    /// floor. Everything it changes is saved and restored, including the shared URP asset's shadow settings (an asset,
+    /// so it would otherwise stay changed after Play mode).</para>
+    /// </summary>
+    public class CircuitLook : MonoBehaviour
+    {
+        [Header("Sky and haze")]
+        public Material skyMaterial;
+        [Tooltip("Haze colour: the fog and the sky's horizon.")]
+        public Color hazeColor = new Color(0.78f, 0.86f, 0.94f);
+        [Tooltip("Exponential-squared fog: clear up close, the horizon fully hazed by the far clip (8 km).")]
+        public float fogDensity = 0.00026f;
+
+        [Header("Sun")]
+        public Light sun;
+        [Tooltip("Sun elevation above the horizon (°).")]
+        public float sunElevation = 52f;
+        [Tooltip("Sun compass direction (°).")]
+        public float sunYaw = 135f;
+        public Color sunColor = new Color(1f, 0.95f, 0.86f);
+        public float sunIntensity = 2.1f;
+
+        [Header("Ambient (trilight)")]
+        public Color ambientSky = new Color(0.52f, 0.66f, 0.86f);
+        public Color ambientEquator = new Color(0.62f, 0.68f, 0.72f);
+        public Color ambientGround = new Color(0.30f, 0.34f, 0.26f);
+        public float ambientIntensity = 1f;
+
+        [Header("Shadows")]
+        public float shadowDistance = 600f;
+        [Tooltip("Cascade ends in metres (4 cascades): sharp near the car, out to the shadow distance.")]
+        public Vector3 cascadeEnds = new Vector3(22f, 75f, 230f);
+
+        [Header("Post-processing")]
+        public VolumeProfile profile;
+        [Tooltip("Exposure under the shared ACES tonemapping on the floor, chosen so the floor keeps about the brightness it had without post.")]
+        public float floorExposure = 0.8f;
+        public AntialiasingMode antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+
+        [Header("Speed effects")]
+        [Tooltip("Speed (m/s) where the effects start, and where they are full.")]
+        public Vector2 speedRange = new Vector2(45f, 90f);
+        public float maxMotionBlur = 0.18f;
+        public Material speedLineMaterial;
+        public float maxSpeedLines = 70f;
+
+        public static CircuitLook Instance { get; private set; }
+        public bool Active { get; private set; }
+        /// <summary>How far the lighting and post have blended from the floor's towards the circuit's (0..1).</summary>
+        public float BlendAmount { get; private set; }
+
+        Volume _volume, _baseVolume;
+        VolumeProfile _profileInstance, _baseProfile;
+        MotionBlur _blur;
+        Material _sky;
+        ReflectionProbe _probe;
+        ParticleSystem _lines;
+        float _speed, _haze = 1f;
+        bool _saved;
+
+        // Saved floor state
+        Camera _cam;
+        Material _savedSky;
+        bool _savedFog;
+        FogMode _savedFogMode;
+        Color _savedFogColor, _savedAmbSky, _savedAmbEq, _savedAmbGround, _savedSunColor;
+        float _savedFogDensity, _savedAmbIntensity, _savedSunIntensity, _savedShadowDistance;
+        AmbientMode _savedAmbMode;
+        DefaultReflectionMode _savedReflMode;
+        Quaternion _savedSunRot;
+        LightShadows _savedSunShadows;
+        float _savedSunShadowStrength;
+        int _savedCascades;
+        Vector3 _savedSplits;
+        CameraClearFlags _savedClear;
+        bool _savedPost;
+        AntialiasingMode _savedAa;
+        UniversalRenderPipelineAsset _urp;
+
+        void Awake()
+        {
+            Instance = this;
+            if (!sun) sun = RenderSettings.sun;
+            if (!sun)
+                foreach (var l in FindObjectsByType<Light>())
+                    if (l.type == LightType.Directional) { sun = l; break; }
+
+            if (skyMaterial) _sky = new Material(skyMaterial) { name = skyMaterial.name + " (runtime)" };
+            if (profile)
+            {
+                // A copy, so the speed effects can change it without touching the asset.
+                _profileInstance = Instantiate(profile);
+                _profileInstance.TryGet(out _blur);
+                var go = new GameObject("CircuitVolume");
+                go.transform.SetParent(transform, false);
+                _volume = go.AddComponent<Volume>();
+                _volume.isGlobal = true;
+                _volume.priority = 10f;
+                _volume.sharedProfile = _profileInstance;
+                _volume.weight = 0f;
+            }
+
+            // Both worlds share one tonemapper. Volume blending can't interpolate an enum (the tonemapping mode switches
+            // as soon as a volume's weight is above 0), so a circuit-only ACES would snap on at the start of the dive.
+            // This base volume gives the floor the same ACES, with its own exposure; the circuit profile then only
+            // blends floats over it (exposure, contrast, saturation, bloom, vignette).
+            _baseProfile = ScriptableObject.CreateInstance<VolumeProfile>();
+            _baseProfile.name = "LookBase (runtime)";
+            _baseProfile.Add<Tonemapping>(true).mode.value = TonemappingMode.ACES;
+            _baseProfile.Add<ColorAdjustments>(true).postExposure.value = floorExposure;
+            var baseGo = new GameObject("LookBaseVolume");
+            baseGo.transform.SetParent(transform, false);
+            _baseVolume = baseGo.AddComponent<Volume>();
+            _baseVolume.isGlobal = true;
+            _baseVolume.priority = 0f;
+            _baseVolume.sharedProfile = _baseProfile;
+            var cam = Camera.main;
+            if (cam) cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
+        }
+
+        /// <summary>
+        /// Blends the lighting (sun, ambient) and the post-processing from the floor's towards the circuit's, while the
+        /// floor is still on screen (the dive before the swap). Without it the swap changes the grass colour in one
+        /// frame: the floor has no post and a weaker sun. Sky, fog and shadow range switch at <see cref="Enter"/>; they
+        /// don't show while the camera looks down at the floor.
+        /// </summary>
+        public void Blend(Camera cam, float amount)
+        {
+            if (Active) return;
+            float k = Mathf.Clamp01(amount);
+            if (k <= 0f && !_saved) return;
+            if (!_saved) { _cam = cam; Save(); }
+            BlendAmount = k;
+            if (_cam)
+            {
+                var data = _cam.GetUniversalAdditionalCameraData();
+                data.renderPostProcessing = true;
+                data.antialiasing = antialiasing;
+            }
+            if (_volume) _volume.weight = k;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = Color.Lerp(SavedAmbient(_savedAmbSky), ambientSky * ambientIntensity, k);
+            RenderSettings.ambientEquatorColor = Color.Lerp(SavedAmbient(_savedAmbEq), ambientEquator * ambientIntensity, k);
+            RenderSettings.ambientGroundColor = Color.Lerp(SavedAmbient(_savedAmbGround), ambientGround * ambientIntensity, k);
+            if (sun)
+            {
+                sun.transform.rotation = Quaternion.Slerp(_savedSunRot, SunRotation(), k);
+                sun.color = Color.Lerp(_savedSunColor, sunColor, k);
+                sun.intensity = Mathf.Lerp(_savedSunIntensity, sunIntensity, k);
+            }
+        }
+
+        // The floor's ambient as trilight colours (it is trilight already; a flat or skybox floor falls back to its sky colour).
+        Color SavedAmbient(Color c) => (_savedAmbMode == AmbientMode.Trilight ? c : _savedAmbSky) * _savedAmbIntensity;
+
+        /// <summary>
+        /// Scales the haze (0..1). The dive fades it in after the swap: at the swap the camera is still kilometres up,
+        /// and full haze there would grey the ground in one frame (the floor before it has none).
+        /// </summary>
+        public void SetHaze(float amount)
+        {
+            _haze = Mathf.Clamp01(amount);
+            if (Active) RenderSettings.fogDensity = fogDensity * _haze;
+        }
+
+        /// <summary>Switch to the circuit look for <paramref name="cam"/> (idempotent).</summary>
+        public void Enter(Camera cam)
+        {
+            if (Active) return;
+            Active = true;
+            if (!_saved) { _cam = cam; Save(); }
+            BlendAmount = 1f;
+
+            if (_sky)
+            {
+                RenderSettings.skybox = _sky;
+                _sky.SetVector("_SunDirection", -(SunRotation() * Vector3.forward));
+                _sky.SetColor("_SunColor", sunColor);
+            }
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogDensity = fogDensity * _haze;
+            RenderSettings.fogColor = hazeColor;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = ambientSky * ambientIntensity;
+            RenderSettings.ambientEquatorColor = ambientEquator * ambientIntensity;
+            RenderSettings.ambientGroundColor = ambientGround * ambientIntensity;
+            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
+            if (sun)
+            {
+                sun.transform.rotation = SunRotation();
+                sun.color = sunColor;
+                sun.intensity = sunIntensity;
+                sun.shadows = LightShadows.Soft;
+                sun.shadowStrength = 0.85f;
+            }
+            if (_urp)
+            {
+                _urp.shadowDistance = shadowDistance;
+                _urp.shadowCascadeCount = 4;
+                _urp.cascade4Split = cascadeEnds / shadowDistance;
+            }
+            if (_cam)
+            {
+                _cam.clearFlags = CameraClearFlags.Skybox;
+                var data = _cam.GetUniversalAdditionalCameraData();
+                data.renderPostProcessing = true;
+                data.antialiasing = antialiasing;
+            }
+            if (_volume) _volume.weight = 1f;
+            DynamicGI.UpdateEnvironment();
+            EnsureSpeedLines();
+            SetSpeed(0f);
+        }
+
+        /// <summary>Back to the floor's environment (idempotent).</summary>
+        public void Exit()
+        {
+            _haze = 1f;
+            if (!Active && !_saved) return;
+            Active = false;
+            BlendAmount = 0f;
+            if (_volume) _volume.weight = 0f;
+            if (_lines) { _lines.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear); _lines.transform.SetParent(transform, false); }
+            if (_probe) _probe.gameObject.SetActive(false);
+            Restore();
+            DynamicGI.UpdateEnvironment();
+        }
+
+        /// <summary>Renders the reflection probe once (call when the world stands at full height around the start).</summary>
+        public void RefreshReflections(Vector3 around)
+        {
+            if (!Active) return;
+            if (!_probe)
+            {
+                var go = new GameObject("CircuitReflections");
+                go.transform.SetParent(transform, false);
+                _probe = go.AddComponent<ReflectionProbe>();
+                _probe.mode = ReflectionProbeMode.Realtime;
+                _probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+                _probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
+                _probe.resolution = 128;
+                _probe.size = new Vector3(20000f, 6000f, 20000f);
+                _probe.clearFlags = ReflectionProbeClearFlags.Skybox;
+                _probe.hdr = true;
+                _probe.nearClipPlane = 1f;
+                _probe.farClipPlane = 8000f;
+                _probe.shadowDistance = 300f;
+                _probe.importance = 0;
+            }
+            _probe.gameObject.SetActive(true);
+            _probe.transform.position = around + Vector3.up * 3f;
+            _probe.RenderProbe();
+        }
+
+        /// <summary>The followed car's speed (m/s) drives motion blur and speed lines.</summary>
+        public void SetSpeed(float metresPerSecond)
+        {
+            _speed = metresPerSecond;
+            float k = Mathf.Clamp01(Mathf.InverseLerp(speedRange.x, speedRange.y, metresPerSecond));
+            k *= k;
+            if (_blur) _blur.intensity.value = maxMotionBlur * k;
+            if (_lines)
+            {
+                var em = _lines.emission;
+                em.rateOverTime = Active ? maxSpeedLines * k : 0f;
+            }
+        }
+
+        Quaternion SunRotation() => Quaternion.Euler(sunElevation, sunYaw, 0f);
+
+        void EnsureSpeedLines()
+        {
+            if (!speedLineMaterial || !_cam) return;
+            if (!_lines)
+            {
+                var go = new GameObject("SpeedLines");
+                _lines = go.AddComponent<ParticleSystem>();
+                _lines.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = _lines.main;
+                main.simulationSpace = ParticleSystemSimulationSpace.Local;
+                main.startLifetime = 0.4f;
+                main.startSpeed = 0f;
+                main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.05f);
+                main.startColor = new Color(1f, 1f, 1f, 0.22f);
+                main.maxParticles = 200;
+                main.playOnAwake = false;
+                var shape = _lines.shape;
+                // A ring ahead of the camera; the particles fly past it, spreading outward on screen.
+                shape.shapeType = ParticleSystemShapeType.Circle;
+                shape.radius = 9f;
+                shape.radiusThickness = 0.35f;
+                shape.position = new Vector3(0f, 0f, 42f);
+                shape.rotation = Vector3.zero;
+                var vel = _lines.velocityOverLifetime;
+                vel.enabled = true;
+                vel.space = ParticleSystemSimulationSpace.Local;
+                vel.x = vel.y = new ParticleSystem.MinMaxCurve(0f);
+                vel.z = new ParticleSystem.MinMaxCurve(-120f);
+                var col = _lines.colorOverLifetime;
+                col.enabled = true;
+                var g = new Gradient();
+                g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.3f), new GradientAlphaKey(1f, 0.7f), new GradientAlphaKey(0f, 1f) });
+                col.color = g;
+                var r = _lines.GetComponent<ParticleSystemRenderer>();
+                r.renderMode = ParticleSystemRenderMode.Stretch;
+                r.velocityScale = 0.045f;
+                r.lengthScale = 1f;
+                r.sharedMaterial = speedLineMaterial;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+            // The shape's circle lies in XY of the system; forward (Z) is the camera's view axis.
+            _lines.transform.SetParent(_cam.transform, false);
+            _lines.transform.localPosition = Vector3.zero;
+            _lines.transform.localRotation = Quaternion.identity;
+            _lines.Play();
+        }
+
+        void Save()
+        {
+            _saved = true;
+            _savedSky = RenderSettings.skybox;
+            _savedFog = RenderSettings.fog;
+            _savedFogMode = RenderSettings.fogMode;
+            _savedFogColor = RenderSettings.fogColor;
+            _savedFogDensity = RenderSettings.fogDensity;
+            _savedAmbMode = RenderSettings.ambientMode;
+            _savedAmbSky = RenderSettings.ambientSkyColor;
+            _savedAmbEq = RenderSettings.ambientEquatorColor;
+            _savedAmbGround = RenderSettings.ambientGroundColor;
+            _savedAmbIntensity = RenderSettings.ambientIntensity;
+            _savedReflMode = RenderSettings.defaultReflectionMode;
+            if (sun)
+            {
+                _savedSunRot = sun.transform.rotation;
+                _savedSunColor = sun.color;
+                _savedSunIntensity = sun.intensity;
+                _savedSunShadows = sun.shadows;
+                _savedSunShadowStrength = sun.shadowStrength;
+            }
+            _urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (_urp)
+            {
+                _savedShadowDistance = _urp.shadowDistance;
+                _savedCascades = _urp.shadowCascadeCount;
+                _savedSplits = _urp.cascade4Split;
+            }
+            if (_cam)
+            {
+                _savedClear = _cam.clearFlags;
+                var data = _cam.GetUniversalAdditionalCameraData();
+                _savedPost = data.renderPostProcessing;
+                _savedAa = data.antialiasing;
+            }
+        }
+
+        void Restore()
+        {
+            if (!_saved) return;
+            _saved = false;
+            RenderSettings.skybox = _savedSky;
+            RenderSettings.fog = _savedFog;
+            RenderSettings.fogMode = _savedFogMode;
+            RenderSettings.fogColor = _savedFogColor;
+            RenderSettings.fogDensity = _savedFogDensity;
+            RenderSettings.ambientMode = _savedAmbMode;
+            RenderSettings.ambientSkyColor = _savedAmbSky;
+            RenderSettings.ambientEquatorColor = _savedAmbEq;
+            RenderSettings.ambientGroundColor = _savedAmbGround;
+            RenderSettings.ambientIntensity = _savedAmbIntensity;
+            RenderSettings.defaultReflectionMode = _savedReflMode;
+            if (sun)
+            {
+                sun.transform.rotation = _savedSunRot;
+                sun.color = _savedSunColor;
+                sun.intensity = _savedSunIntensity;
+                sun.shadows = _savedSunShadows;
+                sun.shadowStrength = _savedSunShadowStrength;
+            }
+            if (_urp)
+            {
+                _urp.shadowDistance = _savedShadowDistance;
+                _urp.shadowCascadeCount = _savedCascades;
+                _urp.cascade4Split = _savedSplits;
+                _urp = null;
+            }
+            if (_cam)
+            {
+                _cam.clearFlags = _savedClear;
+                var data = _cam.GetUniversalAdditionalCameraData();
+                data.renderPostProcessing = _savedPost;
+                data.antialiasing = _savedAa;
+            }
+        }
+
+        // The URP asset is shared and persistent: never leave it changed (Play mode exit, scene unload, quit).
+        void OnDisable() => Exit();
+        void OnApplicationQuit() => Exit();
+
+        void OnDestroy()
+        {
+            Exit();
+            if (Instance == this) Instance = null;
+            if (_profileInstance) Destroy(_profileInstance);
+            if (_baseProfile) Destroy(_baseProfile);
+            if (_sky) Destroy(_sky);
+            if (_lines) Destroy(_lines.gameObject);
+        }
+    }
+}
