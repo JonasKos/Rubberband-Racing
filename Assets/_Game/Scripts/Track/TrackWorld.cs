@@ -20,6 +20,8 @@ namespace RubberbandRacing.Track
         public TrackDressing Dressing { get; private set; }
         public TrackSamples Samples { get; private set; }
         public Color Accent { get; private set; }
+        /// <summary>The park's trees and bushes (M6h); null without a foliage material.</summary>
+        public FoliageRenderer Foliage { get; private set; }
         /// <summary>The race world of the round in progress (null on the floor).</summary>
         public static TrackWorld Current { get; set; }
 
@@ -27,6 +29,7 @@ namespace RubberbandRacing.Track
         float _width;
         GameObject _markings, _plain, _ground;
         Transform _overlays;
+        Vector3 _startPoint;
         MeshCollider _runoff, _parapets;
         /// <summary>Extra depth (m, world) the ground keeps below the road while the world is squashed in the swell.</summary>
         const float SwellGroundDrop = 0.3f;
@@ -103,9 +106,16 @@ namespace RubberbandRacing.Track
             }
             else Destroy(runoffMesh);
 
+            // Trees and bushes (M6h), on the ground so they follow it in the swell.
+            if (art && art.foliage)
+            {
+                var plan = FoliagePlacer.Plan(world.Ground, samples);
+                world.Foliage = FoliageRenderer.Create(world._ground.transform, plan, art.foliage, world);
+            }
+
             world._plain = GroundBuilder.BuildPlain(root.transform, world.Ground, groundMat, groundSize);
 
-            Debug.Log($"[TrackWorld] Built in {sw.ElapsedMilliseconds} ms ({d.Corners.Count} corners, {d.Arrows.Count} arrows)");
+            Debug.Log($"[TrackWorld] Built in {sw.ElapsedMilliseconds} ms ({d.Corners.Count} corners, {d.Arrows.Count} arrows, {(world.Foliage ? world.Foliage.InstanceCount : 0)} trees/bushes)");
             return world;
         }
 
@@ -177,6 +187,8 @@ namespace RubberbandRacing.Track
             if (_plain) _plain.SetActive(amount >= 1f);
             // The paint, kerbs and gravel come in with the hills, so nothing pops at the swap.
             SetDetailFade(amount);
+            // Trees grow in a wave outward from the start point as the hills rise.
+            if (Foliage) Foliage.SetGrow(amount, _startPoint);
             if (amount >= 1f)
             {
                 transform.localPosition = Vector3.zero;
@@ -201,6 +213,7 @@ namespace RubberbandRacing.Track
         public void SetStartLine(StartGrid grid, float startDistance, bool reversed)
         {
             if (_markings) { Destroy(_markings.GetComponent<MeshFilter>().sharedMesh); Destroy(_markings); }
+            _startPoint = grid.StartLine(startDistance, reversed).position;
             var mesh = TrackDetailBuilder.BuildStartMarkings(grid, Samples, _width, startDistance, reversed);
             _markings = Part(_overlays ? _overlays : transform, "StartMarkings", mesh,
                 _art ? _art.paintWhite : null, _art ? _art.paintBlack : null, _art ? _art.paintAccent : null);

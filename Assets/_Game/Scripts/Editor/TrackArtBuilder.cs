@@ -67,6 +67,7 @@ namespace RubberbandRacing.EditorTools
             art.gravel = gravel;
             art.concrete = concrete;
             art.racingLine = line;
+            art.foliage = Foliage();
             // What the details fade in from at the dive's swap (M6f): colour maths in linear space, tint × texture mean.
             Color roadMean = Mean(asphaltA), gravelMean = Mean(gravelA);
             Color roadLin = road.GetColor("_BaseColor").linear, grassLin = art.grass ? art.grass.GetColor("_BaseColor").linear : new Color(0.05f, 0.15f, 0.03f);
@@ -118,6 +119,19 @@ namespace RubberbandRacing.EditorTools
                 plainLawn.SetFloat("_Smoothness", m.GetFloat("_Smoothness"));
                 EditorUtility.SetDirty(plainLawn);
             }
+            return m;
+        }
+
+        const string FoliageFolder = "Assets/_Game/Art/Foliage";
+
+        /// <summary>The instanced tree/bush material (M6h); the meshes are generated at runtime (FoliageMeshes).</summary>
+        static Material Foliage()
+        {
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(FoliageFolder + "/Foliage.shader");
+            var m = LoadOrCreate(FoliageFolder + "/Foliage.mat", shader);
+            m.shader = shader;
+            m.enableInstancing = true;
+            EditorUtility.SetDirty(m);
             return m;
         }
 

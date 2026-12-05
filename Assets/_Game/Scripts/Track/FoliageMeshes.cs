@@ -1,0 +1,255 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace RubberbandRacing.Track
+{
+    /// <summary>
+    /// Procedural stylised-clean tree and bush meshes (plan M6h), two LODs each, built once and shared. Simple
+    /// rounded forms: broadleaf = a trunk with a clump of soft canopy blobs, pine = stacked drooping cones, poplar =
+    /// a tall slim crown, bush = a few low blobs. Canopy normals are bent outwards from the crown's centre so the
+    /// clump shades as one soft shape. Vertex colours carry the albedo (with baked ambient occlusion) in rgb and the
+    /// wind-sway weight in alpha, for the <c>RubberbandRacing/Foliage</c> shader. The pivot is at the base; the
+    /// trunk reaches <see cref="Sink"/> below it so it never floats on a slope.
+    /// </summary>
+    public static class FoliageMeshes
+    {
+        public const float Sink = 2f;
+        static Mesh[,] _cache;
+
+        static readonly Color Bark = new Color(0.36f, 0.25f, 0.17f), BarkPine = new Color(0.33f, 0.22f, 0.16f);
+        static readonly Color Leaf = new Color(0.22f, 0.43f, 0.11f), Needle = new Color(0.12f, 0.29f, 0.11f);
+        static readonly Color PoplarLeaf = new Color(0.27f, 0.47f, 0.11f), BushLeaf = new Color(0.20f, 0.40f, 0.12f);
+
+        /// <summary>The mesh for a kind at a LOD (0 = near, 1 = far).</summary>
+        public static Mesh Get(FoliageKind kind, int lod)
+        {
+            if (_cache == null) _cache = new Mesh[4, 2];
+            ref Mesh m = ref _cache[(int)kind, lod];
+            if (!m) m = Build(kind, lod);
+            return m;
+        }
+
+        public static Mesh Build(FoliageKind kind, int lod)
+        {
+            var b = new Builder();
+            bool near = lod == 0;
+            var rng = new System.Random(17 + (int)kind * 31);
+            switch (kind)
+            {
+                case FoliageKind.Broadleaf:
+                {
+                    b.Trunk(Vector3.zero, 6.2f, 0.42f, 0.24f, near ? 8 : 5, Bark);
+                    var crown = new Vector3(0f, 8.2f, 0f);
+                    if (near)
+                    {
+                        b.Blob(new Vector3(0f, 8.9f, 0f), new Vector3(3.6f, 3.1f, 3.6f), 2, crown, Leaf, rng);
+                        for (int i = 0; i < 4; i++)
+                        {
+                            float a = i * Mathf.PI * 0.5f + 0.4f;
+                            b.Blob(new Vector3(Mathf.Cos(a) * 2.6f, 7.2f + (i % 2) * 0.7f, Mathf.Sin(a) * 2.6f), new Vector3(2.5f, 2.2f, 2.5f), 1, crown, Leaf, rng);
+                        }
+                    }
+                    else
+                    {
+                        b.Blob(new Vector3(0f, 8.2f, 0f), new Vector3(4.8f, 3.9f, 4.8f), 1, crown, Leaf, rng);
+                    }
+                    break;
+                }
+                case FoliageKind.Pine:
+                {
+                    b.Trunk(Vector3.zero, 6f, 0.4f, 0.2f, near ? 7 : 5, BarkPine);
+                    int tiers = near ? 4 : 2;
+                    var centre = new Vector3(0f, 10f, 0f);
+                    for (int k = 0; k < tiers; k++)
+                    {
+                        float f = k / (float)tiers;
+                        float y0 = Mathf.Lerp(3f, 11.5f, f);
+                        float y1 = near ? y0 + 6.5f + 2.8f * f : (k == 0 ? 12f : 18f);
+                        float r = near ? Mathf.Lerp(4.2f, 1.9f, f) : (k == 0 ? 4.3f : 2.8f);
+                        if (!near && k == 1) y0 = 9f;
+                        b.Cone(new Vector3(0f, y0, 0f), y1 - y0, r, near ? 11 : 7, centre, Needle, f);
+                    }
+                    break;
+                }
+                case FoliageKind.Poplar:
+                {
+                    b.Trunk(Vector3.zero, 5f, 0.34f, 0.2f, near ? 7 : 5, Bark);
+                    var crown = new Vector3(0f, 11f, 0f);
+                    b.Blob(new Vector3(0f, 11.5f, 0f), new Vector3(2.4f, 8.5f, 2.4f), near ? 2 : 1, crown, PoplarLeaf, rng, 0.06f);
+                    break;
+                }
+                default: // bush
+                {
+                    var centre = new Vector3(0f, 0.6f, 0f);
+                    if (near)
+                    {
+                        b.Blob(new Vector3(0f, 1.2f, 0f), new Vector3(1.6f, 1.3f, 1.6f), 1, centre, BushLeaf, rng);
+                        b.Blob(new Vector3(1.1f, 0.8f, 0.4f), new Vector3(1.1f, 0.95f, 1.1f), 1, centre, BushLeaf, rng);
+                        b.Blob(new Vector3(-0.8f, 0.75f, -0.7f), new Vector3(1.05f, 0.9f, 1.05f), 1, centre, BushLeaf, rng);
+                    }
+                    else b.Blob(new Vector3(0f, 1f, 0f), new Vector3(2f, 1.5f, 2f), 0, centre, BushLeaf, rng);
+                    break;
+                }
+            }
+            var mesh = b.ToMesh($"Foliage_{kind}_LOD{lod}");
+            return mesh;
+        }
+
+        /// <summary>Accumulates triangles with normals and vertex colours.</summary>
+        class Builder
+        {
+            readonly List<Vector3> _v = new List<Vector3>(), _n = new List<Vector3>();
+            readonly List<Color> _c = new List<Color>();
+            readonly List<int> _t = new List<int>();
+
+            /// <summary>A tapered cylinder from <see cref="Sink"/> below the base up to <paramref name="height"/>, closed at the top.</summary>
+            public void Trunk(Vector3 basePos, float height, float r0, float r1, int sides, Color color)
+            {
+                int start = _v.Count;
+                float y0 = basePos.y - Sink;
+                for (int ring = 0; ring < 2; ring++)
+                {
+                    float y = ring == 0 ? y0 : basePos.y + height;
+                    float r = ring == 0 ? r0 * 1.1f : r1;
+                    for (int i = 0; i <= sides; i++)
+                    {
+                        float a = i * Mathf.PI * 2f / sides;
+                        var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                        _v.Add(basePos + dir * r + Vector3.up * (y - basePos.y));
+                        _n.Add(dir);
+                        // Darker at the foot and up inside the crown.
+                        float ao = ring == 0 ? 0.75f : 0.55f;
+                        _c.Add(new Color(color.r * ao, color.g * ao, color.b * ao, ring == 0 ? 0f : 0.25f));
+                    }
+                }
+                for (int i = 0; i < sides; i++)
+                {
+                    int a = start + i, b = a + 1, c = a + sides + 1, d = c + 1;
+                    _t.Add(a); _t.Add(c); _t.Add(b);
+                    _t.Add(b); _t.Add(c); _t.Add(d);
+                }
+            }
+
+            /// <summary>
+            /// A soft, slightly lumpy ellipsoid (an icosphere subdivided <paramref name="subdiv"/> times). Normals are
+            /// bent towards the direction from <paramref name="crown"/>, so a clump of blobs shades as one crown.
+            /// </summary>
+            public void Blob(Vector3 centre, Vector3 radii, int subdiv, Vector3 crown, Color color, System.Random rng, float lumps = 0.1f)
+            {
+                Icosphere(subdiv, out var verts, out var tris);
+                int start = _v.Count;
+                float phase = (float)rng.NextDouble() * 10f;
+                float crownTop = crown.y + radii.y * 1.3f, crownBottom = crown.y - radii.y * 1.6f;
+                foreach (var u in verts)
+                {
+                    float lump = 1f + lumps * (Mathf.Sin(u.x * 5.1f + phase) * Mathf.Sin(u.y * 4.3f + phase * 0.7f) * Mathf.Sin(u.z * 4.7f + phase * 1.3f));
+                    var p = centre + Vector3.Scale(u, radii) * lump;
+                    _v.Add(p);
+                    var own = new Vector3(u.x / radii.x, u.y / radii.y, u.z / radii.z).normalized;
+                    var fromCrown = (p - crown).normalized;
+                    _n.Add(Vector3.Slerp(own, fromCrown, 0.55f).normalized);
+                    // Ambient occlusion: darker underneath and towards the crown's core.
+                    float h = Mathf.InverseLerp(crownBottom, crownTop, p.y);
+                    float core = Mathf.Clamp01(Vector3.Dot(own, fromCrown) * 0.5f + 0.5f);
+                    float ao = Mathf.Lerp(0.55f, 1.08f, h) * Mathf.Lerp(0.8f, 1f, core);
+                    _c.Add(new Color(color.r * ao, color.g * ao, color.b * ao, Mathf.Clamp01(0.35f + 0.65f * h)));
+                }
+                foreach (var i in tris) _t.Add(start + i);
+            }
+
+            /// <summary>An open cone (a pine tier) with a drooping, slightly wavy rim and a flat underside.</summary>
+            public void Cone(Vector3 basePos, float height, float radius, int sides, Vector3 crown, Color color, float tier)
+            {
+                int start = _v.Count;
+                var apex = basePos + Vector3.up * height;
+                // Rim ring, apex ring (duplicated per side for clean normals), underside centre.
+                for (int i = 0; i <= sides; i++)
+                {
+                    float a = i * Mathf.PI * 2f / sides + tier * 1.3f;
+                    var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                    float wave = 1f + 0.08f * Mathf.Sin(i * 2.5f);
+                    var rim = basePos + dir * radius * wave + Vector3.down * 0.45f;
+                    var slant = (rim - apex).normalized;
+                    var normal = Vector3.Cross(Vector3.Cross(Vector3.up, dir), slant).normalized;
+                    if (normal.y < 0f) normal = -normal;
+                    normal = Vector3.Slerp(normal, (rim - crown).normalized, 0.3f);
+                    float ao = Mathf.Lerp(0.62f, 1f, tier);
+                    _v.Add(rim); _n.Add(normal); _c.Add(new Color(color.r * ao, color.g * ao, color.b * ao, 0.5f + 0.5f * tier));
+                    float aoTop = Mathf.Lerp(0.85f, 1.12f, tier);
+                    _v.Add(apex); _n.Add(Vector3.Slerp(normal, Vector3.up, 0.5f).normalized); _c.Add(new Color(color.r * aoTop, color.g * aoTop, color.b * aoTop, 0.6f + 0.4f * tier));
+                }
+                for (int i = 0; i < sides; i++)
+                {
+                    int r0 = start + i * 2, a0 = r0 + 1, r1 = r0 + 2;
+                    _t.Add(r0); _t.Add(a0); _t.Add(r1);
+                }
+                // Underside: a flat dark disc so the tier never shows as a hollow shell from below.
+                int under = _v.Count;
+                _v.Add(basePos + Vector3.down * 0.1f); _n.Add(Vector3.down); _c.Add(new Color(color.r * 0.4f, color.g * 0.4f, color.b * 0.4f, 0.5f));
+                for (int i = 0; i <= sides; i++)
+                {
+                    _v.Add(_v[start + i * 2]); _n.Add(Vector3.down); _c.Add(new Color(color.r * 0.45f, color.g * 0.45f, color.b * 0.45f, 0.5f));
+                }
+                for (int i = 0; i < sides; i++) { _t.Add(under); _t.Add(under + 1 + i); _t.Add(under + 2 + i); }
+            }
+
+            public Mesh ToMesh(string name)
+            {
+                var m = new Mesh { name = name };
+                m.SetVertices(_v);
+                m.SetNormals(_n);
+                m.SetColors(_c);
+                m.SetTriangles(_t, 0);
+                m.RecalculateBounds();
+                m.UploadMeshData(true);
+                return m;
+            }
+        }
+
+        static readonly Dictionary<int, (Vector3[] v, int[] t)> _ico = new Dictionary<int, (Vector3[], int[])>();
+
+        /// <summary>Unit icosphere: 20 × 4^subdiv triangles.</summary>
+        static void Icosphere(int subdiv, out Vector3[] verts, out int[] tris)
+        {
+            if (_ico.TryGetValue(subdiv, out var cached)) { verts = cached.v; tris = cached.t; return; }
+            float p = (1f + Mathf.Sqrt(5f)) * 0.5f;
+            var v = new List<Vector3>
+            {
+                new Vector3(-1, p, 0), new Vector3(1, p, 0), new Vector3(-1, -p, 0), new Vector3(1, -p, 0),
+                new Vector3(0, -1, p), new Vector3(0, 1, p), new Vector3(0, -1, -p), new Vector3(0, 1, -p),
+                new Vector3(p, 0, -1), new Vector3(p, 0, 1), new Vector3(-p, 0, -1), new Vector3(-p, 0, 1),
+            };
+            for (int i = 0; i < v.Count; i++) v[i] = v[i].normalized;
+            var t = new List<int>
+            {
+                0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
+            };
+            for (int s = 0; s < subdiv; s++)
+            {
+                var mid = new Dictionary<long, int>();
+                int Mid(int a, int b)
+                {
+                    long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+                    if (mid.TryGetValue(key, out int idx)) return idx;
+                    v.Add(((v[a] + v[b]) * 0.5f).normalized);
+                    mid[key] = v.Count - 1;
+                    return v.Count - 1;
+                }
+                var nt = new List<int>(t.Count * 4);
+                for (int i = 0; i < t.Count; i += 3)
+                {
+                    int a = t[i], b = t[i + 1], c = t[i + 2];
+                    int ab = Mid(a, b), bc = Mid(b, c), ca = Mid(c, a);
+                    nt.AddRange(new[] { a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca });
+                }
+                t = nt;
+            }
+            // Unity is clockwise-front: the list above is counter-clockwise seen from outside, so flip.
+            for (int i = 0; i < t.Count; i += 3) { int x = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = x; }
+            verts = v.ToArray();
+            tris = t.ToArray();
+            _ico[subdiv] = (verts, tris);
+        }
+    }
+}

@@ -18,6 +18,8 @@ namespace RubberbandRacing.Track
         [Tooltip("Accent paint (edge strips, sector lines, parapet caps); its colour is set per track from the palette.")]
         public Material paintAccent;
         public Material gravel, concrete;
+        [Tooltip("Instanced trees and bushes (RubberbandRacing/Foliage, M6h).")]
+        public Material foliage;
         [Tooltip("Multiply material with vertex colours for the darker racing line.")]
         public Material racingLine;
         [Tooltip("Accent colours; each track picks one from its shape, so every client agrees.")]
