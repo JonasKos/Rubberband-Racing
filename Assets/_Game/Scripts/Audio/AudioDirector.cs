@@ -26,10 +26,13 @@ namespace RubberbandRacing.Audio
         [Range(0f, 1f)] public float roomToneVolume = 0.1f;
         [Range(0f, 1f)] public float outdoorWindVolume = 0.06f;
         [Range(0f, 1f)] public float birdVolume = 0.25f;
+        [Tooltip("The kid's-room music loop on the floor (M6k); it fades out with the room in the dive.")]
+        [Range(0f, 1f)] public float musicVolume = 0.32f;
+        [Range(0f, 1f)] public float whooshVolume = 0.55f;
         [Range(0f, 1f)] public float uiVolume = 0.5f;
         [Range(0f, 1f)] public float signalVolume = 0.7f;
 
-        AudioSource _room, _outdoor, _birds;
+        AudioSource _room, _outdoor, _birds, _music;
         AudioLowPassFilter _birdLpf;
         float _nextBird;
 
@@ -47,6 +50,7 @@ namespace RubberbandRacing.Audio
             Instance = this;
             _room = Bed(Sfx.RoomTone);
             _outdoor = Bed(Sfx.Breeze);
+            _music = Bed(Sfx.LobbyMusic);
             var birdGo = new GameObject("Birds");
             birdGo.transform.SetParent(transform, false);
             _birds = birdGo.AddComponent<AudioSource>();
@@ -69,6 +73,9 @@ namespace RubberbandRacing.Audio
         }
 
         void OnDestroy() { if (Instance == this) Instance = null; }
+
+        /// <summary>The band → car dive's whoosh (M6k), at the start of the transition.</summary>
+        public void PlayDiveWhoosh() => Mix.Play2D(Sfx.DiveWhoosh, Bus.UI, whooshVolume);
 
         void Update()
         {
@@ -112,6 +119,10 @@ namespace RubberbandRacing.Audio
             float room = Mix.Volume(Bus.Room), outdoor = Mix.Volume(Bus.Outdoor);
             Level(_room, room * roomToneVolume);
             Level(_outdoor, outdoor * outdoorWindVolume);
+            // Music lives in the bedroom: it follows the room's level (fades out over the dive), not the race.
+            float music = PlayArea.Instance ? Mix.Volume(Bus.Music) * Mix.SnapshotLevel(Bus.Room) * musicVolume : 0f;
+            if (music > 0.001f && !_music.isPlaying) _music.time = 0f;
+            Level(_music, music);
             // Birds: muffled through the window in the bedroom, open air at the circuit.
             float roomness = Mix.SnapshotLevel(Bus.Room);
             _birdLpf.cutoffFrequency = Mathf.Lerp(22000f, 2200f, roomness);

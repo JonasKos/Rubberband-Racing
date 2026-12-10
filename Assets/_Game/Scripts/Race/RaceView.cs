@@ -127,6 +127,8 @@ namespace RubberbandRacing.Race
             Vector3[] nodes = winner && winner.Band ? (Vector3[])winner.Band.Sim.Positions.Clone() : null;
             if (winner && winner.Band) winner.Band.GetComponent<MeshRenderer>().enabled = false;
             if (phaseView) phaseView.SetOverlayVisible(false);
+            // Late joiners skip the whoosh.
+            if (Audio.AudioDirector.Instance && _gm.ServerNow - _gm.PhaseStart.Value < 0.5d) Audio.AudioDirector.Instance.PlayDiveWhoosh();
 
             var go = new GameObject("Dive");
             _dive = go.AddComponent<ScaleSwapTransition>();
@@ -247,8 +249,12 @@ namespace RubberbandRacing.Race
         }
 
         // ── Floor ──────────────────────────────────────────────────────────────────────────
+        /// <summary>True while the race hides the floor (from the dive to the return).</summary>
+        public static bool FloorHidden { get; private set; }
+
         static void SetFloorVisible(bool visible)
         {
+            FloorHidden = !visible;
             if (PlayArea.Instance)
                 foreach (var r in PlayArea.Instance.GetComponentsInChildren<Renderer>(true)) r.enabled = visible;
             if (BandToyManager.Instance)

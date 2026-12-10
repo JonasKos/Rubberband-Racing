@@ -23,7 +23,8 @@ namespace RubberbandRacing.Band
         void Awake()
         {
             Instance = this;
-            BuildVisuals();
+            // The bedroom (M6k) builds the floor and rug itself; these are the placeholder visuals without it.
+            if (!GetComponent<Floor.Bedroom>()) BuildVisuals();
         }
 
         public bool Contains(Vector2 xz) => MatRect.Contains(xz);

@@ -677,6 +677,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1777092072}
   - component: {fileID: 1777092071}
+  - component: {fileID: 1777092073}
   m_Layer: 0
   m_Name: PlayArea
   m_TagString: Untagged
@@ -715,6 +716,35 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1777092073
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1777092070}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 93b649efa3f2adf4c8b7496adb09a93b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Floor.Bedroom
+  room: {fileID: 2100000, guid: f74bd10cab3f3cc409fdbb2c659f6792, type: 2}
+  contactShadow: {fileID: 2100000, guid: 8a2ffdf3e85d39640a93b545d52b3529, type: 2}
+  sunElevation: 34
+  sunYaw: 72
+  sunColor: {r: 1, g: 0.86, b: 0.68, a: 1}
+  sunIntensity: 2.2
+  ambientSky: {r: 0.78, g: 0.74, b: 0.7, a: 1}
+  ambientEquator: {r: 0.7, g: 0.6, b: 0.5, a: 1}
+  ambientGround: {r: 0.42, g: 0.32, b: 0.24, a: 1}
+  ambientIntensity: 1.05
+  fillIntensity: 0.6
+  bloom: 0.35
+  warmth: 14
+  vignette: 0.22
+  saturation: 6
+  focalLength: 50
+  maxBlur: 0.022
 --- !u!1 &1905075489
 GameObject:
   m_ObjectHideFlags: 0

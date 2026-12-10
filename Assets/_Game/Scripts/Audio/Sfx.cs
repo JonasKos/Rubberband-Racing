@@ -358,7 +358,7 @@ namespace RubberbandRacing.Audio
 
         // ── Cached clips ─────────────────────────────────────────────────────────────────────
         static AudioClip s_gravel, s_scrub, s_squeal, s_grass, s_kerb, s_wind, s_breeze, s_scrape, s_blowOff, s_thud, s_helmet, s_crunch, s_turbo,
-            s_beep, s_out, s_tick, s_tickFinal, s_hover, s_click, s_vote, s_up, s_down, s_finish, s_room, s_crowd;
+            s_beep, s_out, s_tick, s_tickFinal, s_hover, s_click, s_vote, s_up, s_down, s_finish, s_room, s_crowd, s_music, s_whoosh;
         static AudioClip[] s_crackles, s_birds;
 
         static AudioClip Get(ref AudioClip c, string name, System.Func<float[]> make) => c ? c : c = Synth.ToClip(name, make());
@@ -388,6 +388,8 @@ namespace RubberbandRacing.Audio
         public static AudioClip Finish => Get(ref s_finish, "Finish", () => Chime(523f, 659f, 784f, 1047f));
         public static AudioClip RoomTone => Get(ref s_room, "RoomTone", RoomToneData);
         public static AudioClip Crowd => Get(ref s_crowd, "Crowd", CrowdData);
+        public static AudioClip LobbyMusic => Get(ref s_music, "LobbyMusic", Music.LobbyLoopData);
+        public static AudioClip DiveWhoosh => Get(ref s_whoosh, "DiveWhoosh", () => Music.WhooshData());
 
         public static AudioClip Crackle(int i)
         {

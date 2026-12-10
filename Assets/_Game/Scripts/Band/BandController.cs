@@ -102,6 +102,10 @@ namespace RubberbandRacing.Band
             SetState(BandState.InHand);
         }
 
+        /// <summary>Where the fingers hold the band while it is in the hand (its front tip), and the swing direction.</summary>
+        public Vector3 HandPoint { get; private set; }
+        public Vector3 HandAim { get; private set; } = Vector3.forward;
+
         /// <summary>Shows the band hanging from the fingers at the launch point.</summary>
         public void ShowInHand(float stretch, Vector3 aimDir)
         {
@@ -118,6 +122,8 @@ namespace RubberbandRacing.Band
             aimDir.y = 0f;
             if (aimDir.sqrMagnitude < 1e-6f) aimDir = Vector3.forward;
             aimDir.Normalize();
+            HandPoint = hand;
+            HandAim = aimDir;
             Vector3 side = Vector3.Cross(Vector3.up, aimDir);
 
             int n = Sim.NodeCount;

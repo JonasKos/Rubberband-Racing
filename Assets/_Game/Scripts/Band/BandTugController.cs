@@ -89,6 +89,14 @@ namespace RubberbandRacing.Band
             float gap = Mathf.Lerp(0.016f, 0.004f, _closed);
             float lift = pinching ? 0.004f : (hover ? 0.012f : 0.02f);
             Vector3 side = Vector3.Cross(Vector3.up, (at - cam.transform.position).normalized).normalized;
+            var hand = Floor.HandCursor.Instance;
+            if (hand)
+            {
+                // The bedroom's hand cursor closes on the band instead of the placeholder fingertips (M6k).
+                ShowFingers(false);
+                hand.Pinch(at, Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up), 1f - _closed);
+                return;
+            }
             _fingerA.position = at + Vector3.up * lift + side * gap;
             _fingerB.position = at + Vector3.up * lift - side * gap;
             _fingerA.rotation = _fingerB.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up), Vector3.up);

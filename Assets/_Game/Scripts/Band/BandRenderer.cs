@@ -35,7 +35,18 @@ namespace RubberbandRacing.Band
         [Tooltip("How strongly stretch thins the strip (1 = volume conserving).")]
         public float thinning = 1.6f;
 
-        Mesh _mesh;
+        [Header("Contact shadow (M6k)")]
+        [Tooltip("Width of the soft shadow strip under the band, × the band's width.")]
+        public float shadowWidth = 3.2f;
+        [Tooltip("Height above the floor (m) at which the shadow has faded out.")]
+        public float shadowFadeHeight = 0.02f;
+        /// <summary>Set by the bedroom: the multiply material for the contact shadow (none = no shadow strip).</summary>
+        public static Material ContactShadowMaterial;
+
+        Mesh _mesh, _shadow;
+        Vector3[] _shadowVerts;
+        Color[] _shadowColors;
+        MeshRenderer _shadowRenderer;
         Vector3[] _verts;
         Vector3[] _normals;
         int[] _tris;
@@ -126,6 +137,75 @@ namespace RubberbandRacing.Band
             _mesh.vertices = _verts;
             _mesh.normals = _normals;
             _mesh.triangles = _tris;
+            AllocateShadow(nodes);
+        }
+
+        void AllocateShadow(int nodes)
+        {
+            if (!ContactShadowMaterial) return;
+            if (!_shadowRenderer)
+            {
+                var go = new GameObject("ContactShadow", typeof(MeshFilter), typeof(MeshRenderer));
+                go.transform.SetParent(transform, false);
+                _shadow = new Mesh { name = "BandContactShadow" };
+                _shadow.MarkDynamic();
+                go.GetComponent<MeshFilter>().sharedMesh = _shadow;
+                _shadowRenderer = go.GetComponent<MeshRenderer>();
+                _shadowRenderer.sharedMaterial = ContactShadowMaterial;
+                _shadowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _shadowRenderer.receiveShadows = false;
+            }
+            _shadowVerts = new Vector3[nodes * 2];
+            _shadowColors = new Color[nodes * 2];
+            var uv = new Vector2[nodes * 2];
+            var tris = new int[nodes * 6];
+            for (int i = 0; i < nodes; i++)
+            {
+                uv[i * 2] = new Vector2(0f, 0f);
+                uv[i * 2 + 1] = new Vector2(1f, 0f);
+                int a = i * 2, b = ((i + 1) % nodes) * 2;
+                tris[i * 6] = a; tris[i * 6 + 1] = b; tris[i * 6 + 2] = a + 1;
+                tris[i * 6 + 3] = a + 1; tris[i * 6 + 4] = b; tris[i * 6 + 5] = b + 1;
+            }
+            _shadow.Clear();
+            _shadow.vertices = _shadowVerts;
+            _shadow.uv = uv;
+            _shadow.colors = _shadowColors;
+            _shadow.triangles = tris;
+        }
+
+        // A soft dark strip on the floor under each node, fading as the band lifts off.
+        void UpdateShadow(Vector3[] nodes, Vector3 origin)
+        {
+            if (_shadowVerts == null || _shadowVerts.Length != nodes.Length * 2) return;
+            int n = nodes.Length;
+            float half = width * shadowWidth * 0.5f;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 t = nodes[(i + 1) % n] - nodes[(i - 1 + n) % n];
+                t.y = 0f;
+                Vector3 side = t.sqrMagnitude > 1e-12f ? new Vector3(t.z, 0f, -t.x).normalized : Vector3.right;
+                Vector3 p = new Vector3(nodes[i].x, 0.0002f, nodes[i].z) - origin;
+                _shadowVerts[i * 2] = p - side * half;
+                _shadowVerts[i * 2 + 1] = p + side * half;
+                float a = Mathf.Clamp01(1f - (nodes[i].y - contactHeight) / shadowFadeHeight);
+                _shadowColors[i * 2] = _shadowColors[i * 2 + 1] = new Color(0f, 0f, 0f, a * a);
+            }
+            _shadow.vertices = _shadowVerts;
+            _shadow.colors = _shadowColors;
+            _shadow.RecalculateBounds();
+        }
+
+        void OnDestroy()
+        {
+            if (_mesh) Destroy(_mesh);
+            if (_shadow) Destroy(_shadow);
+        }
+
+        void LateUpdate()
+        {
+            // The strip follows the band's own renderer (hidden for the dive, the vote's hidden bands…).
+            if (_shadowRenderer && _renderer) _shadowRenderer.enabled = _renderer.enabled && _renderer.gameObject.activeInHierarchy;
         }
 
         /// <summary>Rebuilds the ribbon from world-space node positions. restSegment is used for the stretch look.</summary>
@@ -175,6 +255,7 @@ namespace RubberbandRacing.Band
             _mesh.vertices = _verts;
             _mesh.normals = _normals;
             _mesh.RecalculateBounds();
+            UpdateShadow(nodes, origin);
         }
     }
 }

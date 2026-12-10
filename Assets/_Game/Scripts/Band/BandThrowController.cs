@@ -129,6 +129,9 @@ namespace RubberbandRacing.Band
             float targetStretch = Mathf.Clamp01((speed - trailMinSpeed) / (maxSpeed - trailMinSpeed)) * 0.6f;
             _shownStretch = Mathf.Lerp(_shownStretch, targetStretch, 1f - Mathf.Exp(-stretchFollow * dt));
             band.ShowInHand(_hand, _shownStretch, _trailDir);
+            // The bedroom's hand cursor grips the band where it hangs (M6k).
+            var cursor = Floor.HandCursor.Instance;
+            if (cursor) cursor.Grip(band.HandPoint);
 
             if (mouse.leftButton.wasReleasedThisFrame || !mouse.leftButton.isPressed)
             {

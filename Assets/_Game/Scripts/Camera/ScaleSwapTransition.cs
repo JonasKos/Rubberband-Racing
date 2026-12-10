@@ -21,6 +21,8 @@ namespace RubberbandRacing.CameraControl
         public float morphEnd = 2.3f;
         public float grassStart = 0.5f;
         public float grassEnd = 2.5f;
+        [Tooltip("How far the grass has spread at grassEnd (m, band scale): past the bedroom's walls.")]
+        public float grassRadius = 6f;
         public float swapTime = 2.7f;
         [Tooltip("After the swap the flat world swells up into its hills over this long (M6c).")]
         public float swellDuration = 1.1f;
@@ -58,6 +60,8 @@ namespace RubberbandRacing.CameraControl
         MaterialPropertyBlock _mpb;
         Vector3 _startBand;
         float _pivot;
+        bool _roomMorph;
+        Color _grassColor;
         // Ground clearance (M6c): after the swap the camera is lifted so it, and its view of the look point,
         // stay above the hills.
         Func<float, float, float> _groundAt;
@@ -101,7 +105,11 @@ namespace RubberbandRacing.CameraControl
 
             _startBand = ToBand(startPos);
             if (bandNodes != null && bandNodes.Length > 2) BuildMorph(bandNodes, startDistance, ribbonMaterial);
-            BuildDisc(grassMaterial);
+            // With the bedroom (M6k) the rug and floor themselves turn into the lawn and the room flattens into it;
+            // without it, a plain grass disc spreads over the floor.
+            _grassColor = grassMaterial && grassMaterial.HasProperty(BaseColorId) ? grassMaterial.GetColor(BaseColorId) : new Color(0.21f, 0.33f, 0.11f);
+            _roomMorph = Floor.Bedroom.Instance != null;
+            if (!_roomMorph) BuildDisc(grassMaterial);
             Step(0f);
         }
 
@@ -242,17 +250,18 @@ namespace RubberbandRacing.CameraControl
             Swell = Smooth(Mathf.InverseLerp(swapTime, swapTime + swellDuration, time));
 
             if (_ribbon != null) UpdateMorph(Smooth(Mathf.InverseLerp(morphStart, morphEnd, time)));
-            if (_discGo)
             {
                 // Exponential growth reads as spreading out at a steady pace.
                 float g = Mathf.InverseLerp(grassStart, grassEnd, time);
-                float radius = g <= 0f ? 0f : 0.002f * Mathf.Pow(3f / 0.002f, g);
-                _discGo.transform.localScale = new Vector3(radius, 1f, radius);
+                float radius = g <= 0f ? 0f : 0.002f * Mathf.Pow(grassRadius / 0.002f, g);
+                if (_discGo) _discGo.transform.localScale = new Vector3(radius, 1f, radius);
+                if (_roomMorph && !Swapped) Floor.Bedroom.SetMorph(_startBand, radius, _grassColor);
             }
 
             if (!Swapped && time >= swapTime)
             {
                 Swapped = true;
+                if (_roomMorph) Floor.Bedroom.SetMorph(Vector3.zero, 0f, _grassColor);
                 if (_ribbonGo) _ribbonGo.SetActive(false);
                 if (_discGo) _discGo.SetActive(false);
                 OnSwap?.Invoke();
@@ -339,6 +348,7 @@ namespace RubberbandRacing.CameraControl
 
         void OnDestroy()
         {
+            if (_roomMorph) Floor.Bedroom.SetMorph(Vector3.zero, 0f, _grassColor);
             if (_ribbon) Destroy(_ribbon);
             if (_disc) Destroy(_disc);
         }
