@@ -43,7 +43,7 @@ namespace RubberbandRacing.Dev
             public int bots = 2;
             [Tooltip("Shorter vote and start-pick timers for the auto round.")]
             public bool quickTimers = true;
-            [Tooltip("Keep recording this long into the race (the helmet intro and the first chase-cam frames).")]
+            [Tooltip("Keep recording this long into the race (the first chase-cam frames).")]
             public float tailSeconds = 3f;
             public int width = 384, height = 216;
             [Tooltip("Mean colour change (sum of |ΔR|+|ΔG|+|ΔB| of the frame averages, 0–765) that counts as a pop.")]
@@ -269,7 +269,7 @@ namespace RubberbandRacing.Dev
             r.AppendLine("Note: the dive runs on the server clock, so capturing every frame lowers the frame rate; Δ between");
             r.AppendLine("frames is therefore larger than in normal play during fast camera moves (expected, not a pop).");
             r.AppendLine("Expected flags (by design, not pops): frame 1 (the start-pick overlay hides) and the first ~1 s of");
-            r.AppendLine("Racing (the helmet intro drops over the screen and the HUD panels glide out; off in Settings).");
+            r.AppendLine("Racing (the chase cam on the car).");
             foreach (var n in _notes) r.AppendLine("Note: " + n);
             r.AppendLine();
             r.AppendLine("Flagged frames (worst first; compare with the frame before):");

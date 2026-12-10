@@ -500,16 +500,3 @@
     -unity-text-align: middle-center;
     color: rgba(255, 255, 255, 0.6);
 }
-
-/* ── Inside the helmet visor (intro) ─────────────────────────────────
-   While the helmet is on, the corner panels sit inside the visor opening; when it fades they glide out. */
-.hud-tl, .timing, .speedo, .minimap {
-    transition-property: left, top, right, bottom;
-    transition-duration: 0.9s;
-    transition-timing-function: ease-in-out-cubic;
-}
-
-.in-visor .hud-tl { left: 300px; top: 170px; }
-.in-visor .timing { right: 300px; top: 170px; }
-.in-visor .speedo { right: 250px; bottom: 210px; }
-.in-visor .minimap { left: 250px; bottom: 230px; }

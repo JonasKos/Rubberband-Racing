@@ -69,20 +69,6 @@ namespace RubberbandRacing.UI
         readonly VisualElement _results, _resultRows;
         readonly Label _resultsFooter, _resultsTitle;
         int _lastPosition;
-        // Helmet intro
-        readonly HelmetVisorElement _helmet;
-        float _helmetT = -1f;
-        bool _helmetSound;
-        const float HelmetDrop = 0.55f, HelmetHold = 1.6f, HelmetFade = 0.9f;
-        const string HelmetKey = "ui.helmet";
-
-        /// <summary>Play the helmet intro when the camera settles on the car (setting, on by default).</summary>
-        public static bool HelmetEnabled
-        {
-            get => PlayerPrefs.GetInt(HelmetKey, 1) != 0;
-            set => PlayerPrefs.SetInt(HelmetKey, value ? 1 : 0);
-        }
-
         public RaceHudView(VisualElement parent, StyleSheet style)
         {
             Root = El("hud-root");
@@ -127,11 +113,6 @@ namespace RubberbandRacing.UI
             // Bottom left: minimap.
             Minimap = new MinimapElement();
             _race.Add(Minimap);
-
-            // The helmet sits over the driving HUD (whose panels move inside the visor while it is on).
-            _helmet = new HelmetVisorElement();
-            Root.Add(_helmet);
-            Show(_helmet, false);
 
             // Centre column.
             var center = El("hud-center", Root);
@@ -202,8 +183,22 @@ namespace RubberbandRacing.UI
         }
 
         // ── Public API ─────────────────────────────────────────────────────────────────────
-        /// <summary>Shows or hides the driving HUD (tower, timing, speed, minimap); centre messages stay.</summary>
-        public void SetRaceVisible(bool v) => Show(_race, v);
+        /// <summary>Shows or hides the driving HUD (tower, timing, speed, minimap); centre messages stay. It fades in when shown.</summary>
+        public void SetRaceVisible(bool v)
+        {
+            if (v && _race.style.display == DisplayStyle.None) FadeInRace();
+            Show(_race, v);
+        }
+
+        const float RaceFadeTime = 0.8f;
+        float _raceFade = -1f;
+
+        /// <summary>Fades the driving HUD in from transparent (the race start, a time trial starting).</summary>
+        public void FadeInRace()
+        {
+            _raceFade = 0f;
+            _race.style.opacity = 0f;
+        }
 
         public void SetPosition(int position, int total)
         {
@@ -321,60 +316,15 @@ namespace RubberbandRacing.UI
         /// <summary>A small coloured status line above the hint (autopilot, spectating).</summary>
         public void SetStatus(string text) { SetText(_status, text ?? ""); Show(_status, !string.IsNullOrEmpty(text)); }
 
-        /// <summary>
-        /// Helmet intro: the helmet drops over the screen with the HUD inside its visor, holds, then fades away and
-        /// the HUD glides out to the screen corners.
-        /// </summary>
-        public void PlayHelmet(Color stripe)
-        {
-            if (!HelmetEnabled) { StopHelmet(); return; }
-            _helmet.SetColor(stripe);
-            _helmetT = 0f;
-            _helmetSound = false;
-            _race.AddToClassList("in-visor");
-            Show(_helmet, true);
-            ApplyHelmet();
-        }
-
-        public void StopHelmet()
-        {
-            _helmetT = -1f;
-            Show(_helmet, false);
-            _race.RemoveFromClassList("in-visor");
-            _race.style.translate = new Translate(0, 0);
-        }
-
-        static float EaseOutBack(float x)
-        {
-            const float c1 = 1.4f, c3 = c1 + 1f;
-            x -= 1f;
-            return 1f + c3 * x * x * x + c1 * x * x;
-        }
-
-        void ApplyHelmet()
-        {
-            float t = _helmetT;
-            float drop = t < HelmetDrop ? EaseOutBack(Mathf.Clamp01(t / HelmetDrop)) : 1f;
-            var tr = new Translate(0, Length.Percent(-100f * (1f - drop)));
-            _helmet.style.translate = tr;
-            _race.style.translate = tr;
-            float fadeT = t - HelmetDrop - HelmetHold;
-            _helmet.style.opacity = fadeT <= 0f ? 1f : 1f - Mathf.Clamp01(fadeT / HelmetFade);
-            if (fadeT > 0f) _race.RemoveFromClassList("in-visor");
-            if (!_helmetSound && t >= HelmetDrop * 0.75f)
-            {
-                _helmetSound = true;
-                Mix.Play2D(Sfx.Helmet, Bus.UI, 0.9f);
-            }
-            if (fadeT >= HelmetFade) StopHelmet();
-        }
-
         public void Tick()
         {
-            if (_helmetT >= 0f)
+            if (_raceFade >= 0f)
             {
-                _helmetT += Mathf.Min(Time.unscaledDeltaTime, 1f / 20f); // a spawn hitch must not skip the drop
-                ApplyHelmet();
+                // Capped step, so a spawn hitch doesn't skip the fade.
+                _raceFade += Mathf.Min(Time.unscaledDeltaTime, 1f / 20f);
+                float k = Mathf.Clamp01(_raceFade / RaceFadeTime);
+                _race.style.opacity = k * k * (3f - 2f * k);
+                if (k >= 1f) _raceFade = -1f;
             }
             if (_toast.style.display == DisplayStyle.Flex && Time.unscaledTime > _toastUntil)
             {

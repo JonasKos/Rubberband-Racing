@@ -32,7 +32,6 @@ namespace RubberbandRacing.UI
         NetworkCar _timingCar;
         int _seenResets;
         bool _finishShown;
-        bool _helmetPlayed;
 
         GamePhaseManager Game => GamePhaseManager.Instance;
         RaceManager Race => RaceManager.Instance;
@@ -81,8 +80,6 @@ namespace RubberbandRacing.UI
                 Unhook();
                 _mapTrack = null;
                 _finishShown = false;
-                _helmetPlayed = false;
-                _view.StopHelmet();
                 return;
             }
             SortCars();
@@ -113,8 +110,6 @@ namespace RubberbandRacing.UI
             if (!view.DiveDone) return;
 
             var me = view.Target;
-            // The camera has settled on the car: the helmet goes on.
-            if (!_helmetPlayed) { _helmetPlayed = true; _view.PlayHelmet(me ? me.Color : Color.white); }
             Hook(me);
             int laps = race.Laps.Value;
             double raceTime = race.RaceTime(now);

@@ -18,7 +18,6 @@ namespace RubberbandRacing.UI
         RaceHudView _view;
         TrackSamples _mapTrack;
         TimeTrial _hooked;
-        bool _wasOn;
         readonly RaceHudView.SectorCell[] _cells = new RaceHudView.SectorCell[LapTiming.Sectors];
         readonly List<MinimapElement.Dot> _dots = new List<MinimapElement.Dot>();
 
@@ -44,6 +43,8 @@ namespace RubberbandRacing.UI
             _view = null;
         }
 
+        bool _wasOn;
+
         void OnFlash(string text, string style) => _view?.Toast(text, style, 2.5f);
 
         void LateUpdate()
@@ -53,7 +54,7 @@ namespace RubberbandRacing.UI
             bool on = tt && tt.Active && tt.Car;
             RaceHudView.Show(_view.Root, on);
             if (!on) { _mapTrack = null; _wasOn = false; return; }
-            if (!_wasOn) { _wasOn = true; _view.PlayHelmet(new Color(0.2f, 0.8f, 1f)); }
+            if (!_wasOn) { _wasOn = true; _view.FadeInRace(); }
             if (_hooked != tt) { if (_hooked) _hooked.Flashed -= OnFlash; _hooked = tt; tt.Flashed += OnFlash; }
             _view.Tick();
 

@@ -66,11 +66,6 @@ namespace RubberbandRacing.UI
             full.RegisterValueChangedCallback(e => Screen.fullScreen = e.newValue);
             Add(full);
 
-            Add(Heading("Racing"));
-            var helmet = new Toggle("Helmet intro") { value = RaceHudView.HelmetEnabled };
-            helmet.RegisterValueChangedCallback(e => RaceHudView.HelmetEnabled = e.newValue);
-            Add(helmet);
-
             Add(Heading("Controls"));
             var controls = new Label(Controls);
             controls.AddToClassList("controls");
