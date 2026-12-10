@@ -23,6 +23,8 @@ namespace RubberbandRacing.Dev
             public string outDir;
             public int[] tracks;
             public int width, height;
+            /// <summary>M6j: close-ups of the car (around it on the grid, then the chase cam at speed) instead of the scenery.</summary>
+            public bool car;
         }
 
         public static event Action<string> Finished;
@@ -57,6 +59,31 @@ namespace RubberbandRacing.Dev
                 trial.Autopilot = true;
                 string name = $"t{index}";
                 log.AppendLine($"track {index}: backdrop {world.Ground.BackdropHeight:0} m, plain {world.Ground.PlainHeight:0.0} m");
+
+                if (_o.car)
+                {
+                    trial.Autopilot = false;
+                    yield return new WaitForSeconds(1.5f);
+                    var ct = trial.Car.transform;
+                    Pose Around(Vector3 eye, Vector3 at) => Pose(ct.TransformPoint(eye), ct.TransformPoint(at));
+                    Vector3 mid = new Vector3(0f, 0.45f, 0f);
+                    Shoot(name + "_car_front34", Around(new Vector3(4.2f, 1.6f, 5.4f), mid));
+                    Shoot(name + "_car_rear34", Around(new Vector3(-4.4f, 2.0f, -5.6f), mid));
+                    Shoot(name + "_car_side", Around(new Vector3(7.5f, 0.9f, 0f), mid));
+                    Shoot(name + "_car_top", Around(new Vector3(0.01f, 8.5f, -0.5f), mid));
+                    Shoot(name + "_car_cockpit", Around(new Vector3(-1.3f, 1.5f, 1.9f), new Vector3(0f, 0.7f, 0f)));
+                    Shoot(name + "_car_wheel", Around(new Vector3(2.0f, 0.55f, 3.0f), new Vector3(0.8f, 0.33f, 1.8f)));
+                    trial.Autopilot = true;
+                    yield return new WaitForSeconds(4f);
+                    Shoot(name + "_car_chase_launch", null);
+                    yield return new WaitForSeconds(10f);
+                    Shoot(name + "_car_chase", null);
+                    yield return new WaitForSeconds(0.25f);
+                    Shoot(name + "_car_chase2", null);
+                    var c2 = trial.Car.transform;
+                    Shoot(name + "_car_trackside", Pose(c2.TransformPoint(new Vector3(9f, 1.2f, 22f)), c2.TransformPoint(new Vector3(0f, 0.5f, 6f))));
+                    continue;
+                }
 
                 Pose start = new Pose(trial.Car.transform.position, trial.Car.transform.rotation);
                 yield return new WaitForSeconds(5f);

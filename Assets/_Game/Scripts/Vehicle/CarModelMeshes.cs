@@ -1,0 +1,589 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace RubberbandRacing.Vehicle
+{
+    /// <summary>
+    /// The race car's meshes (plan M6j), generated in code: an original, chunky arcade open-wheeler. Pure (no scene
+    /// access), so it is EditMode-tested. Car space matches <see cref="CarController"/>: the root at ground level halfway
+    /// along the wheelbase, +z forward, wheels at x = ±trackWidth / 2 and z = ±wheelbase / 2.
+    /// Vertex data follows <c>RubberbandRacing/CarPaint</c>: colour = albedo + smoothness, uv0 = decal texture,
+    /// uv1 = primary weight, accent weight, metallic, kind (0 plain, 1 brake disc, 2 rear light, 3 decal).
+    /// Two detail levels: 0 (close) and 1 (far: fewer segments, no spokes or suspension).
+    /// </summary>
+    public static class CarModelMeshes
+    {
+        // ---------------------------------------------------------------- dimensions shared with CarModel / effects
+        public const float WheelRadius = 0.33f, FrontTyreWidth = 0.30f, RearTyreWidth = 0.38f, RimRadius = 0.21f;
+        /// <summary>Exhaust exit (flame pops) in car space.</summary>
+        public static readonly Vector3 ExhaustExit = new Vector3(0f, 0.47f, -2.53f);
+        /// <summary>Rear wing tips (speed trails) in car space; mirror x for the other side.</summary>
+        public static readonly Vector3 RearWingTip = new Vector3(0.54f, 0.99f, -2.68f);
+        /// <summary>Front and rear suspension mounts on the body (upper, lower) for the right side; mirror for the left.</summary>
+        public static readonly Vector3 FrontUpperMount = new Vector3(0.20f, 0.40f, 1.8f), FrontLowerMount = new Vector3(0.19f, 0.19f, 1.8f);
+        public static readonly Vector3 RearUpperMount = new Vector3(0.16f, 0.44f, -1.8f), RearLowerMount = new Vector3(0.16f, 0.17f, -1.8f);
+        /// <summary>The bottom of the floor plank, where it sparks on kerbs and in compressions.</summary>
+        public const float PlankY = 0.05f;
+
+        // ---------------------------------------------------------------- decal texture layout (CarDecals draws it)
+        /// <summary>Number in a white roundel (nose).</summary>
+        public static readonly Rect RoundelUv = new Rect(0f, 0.5f, 0.5f, 0.5f);
+        /// <summary>Plain number with an outline (sidepods, engine fin).</summary>
+        public static readonly Rect NumberUv = new Rect(0.5f, 0.5f, 0.5f, 0.5f);
+        /// <summary>Driver name with an outline, 8:1 (rear wing).</summary>
+        public static readonly Rect NameUv = new Rect(0f, 0.25f, 1f, 0.125f);
+        /// <summary>Plain parts sample this transparent corner of the decal texture.</summary>
+        public static readonly Vector2 NoDecalUv = new Vector2(1f / 512f, 1f / 512f);
+
+        /// <summary>How a surface is painted (see the class summary).</summary>
+        public struct Finish
+        {
+            public Color albedo;        // gamma
+            public float smoothness, primary, accent, metallic, kind;
+
+            public Finish(Color albedo, float smoothness, float primary = 0f, float accent = 0f, float metallic = 0f, float kind = 0f)
+            {
+                this.albedo = albedo; this.smoothness = smoothness; this.primary = primary; this.accent = accent;
+                this.metallic = metallic; this.kind = kind;
+            }
+        }
+
+        public static readonly Finish Paint = new Finish(Color.white, 0.9f, primary: 1f);
+        public static readonly Finish Accent = new Finish(Color.white, 0.9f, accent: 1f);
+        public static readonly Finish Carbon = new Finish(new Color(0.07f, 0.07f, 0.08f), 0.6f);
+        public static readonly Finish Black = new Finish(new Color(0.02f, 0.02f, 0.025f), 0.3f);
+        public static readonly Finish Rubber = new Finish(new Color(0.07f, 0.07f, 0.075f), 0.22f);
+        public static readonly Finish RimMetal = new Finish(new Color(0.45f, 0.45f, 0.48f), 0.72f, metallic: 1f);
+        public static readonly Finish Chrome = new Finish(new Color(0.75f, 0.72f, 0.68f), 0.85f, metallic: 1f);
+        public static readonly Finish Disc = new Finish(new Color(0.28f, 0.27f, 0.27f), 0.45f, metallic: 0.6f, kind: 1f);
+        public static readonly Finish RearLight = new Finish(new Color(0.35f, 0.03f, 0.03f), 0.9f, kind: 2f);
+        /// <summary>Painted per pixel by the shader (two-tone, stripe, cockpit; see CarPaint's BodyLivery).</summary>
+        public static readonly Finish BodyLivery = new Finish(Color.white, 0.9f, kind: 4f);
+        public static readonly Finish HelmetLivery = new Finish(Color.white, 0.92f, kind: 5f);
+        static readonly Finish DecalFinish = new Finish(Color.white, 0.9f, kind: 3f);
+
+        static readonly Dictionary<int, Mesh> Cache = new Dictionary<int, Mesh>();
+
+        static Mesh Cached(int key, Func<Mesh> make)
+        {
+            if (Cache.TryGetValue(key, out var m) && m) return m;
+            return Cache[key] = make();
+        }
+
+        /// <summary>Body, wings, floor, driver, halo and decals.</summary>
+        public static Mesh Body(int lod) => Cached(10 + lod, () => BuildBody(lod));
+        /// <summary>A wheel around the X axis with its outer face towards +x (mirror it for the left side).</summary>
+        public static Mesh Wheel(bool front, int lod) => Cached(20 + lod * 2 + (front ? 0 : 1), () => BuildWheel(front, lod));
+        /// <summary>A unit suspension rod from z = 0 to z = 1 (scale z to its length).</summary>
+        public static Mesh Rod() => Cached(30, BuildRod);
+
+        // ================================================================ body
+        struct Section
+        {
+            public float z, cx, hw, yb, yt, n;
+            public Section(float z, float cx, float hw, float yb, float yt, float n) { this.z = z; this.cx = cx; this.hw = hw; this.yb = yb; this.yt = yt; this.n = n; }
+        }
+
+        static Mesh BuildBody(int lod)
+        {
+            var b = new Builder();
+            int seg = lod == 0 ? 28 : 12;
+
+            // ---- tub: nose, cockpit, airbox and engine cover in one loft
+            var tub = new[]
+            {
+                new Section(3.02f, 0f, 0.06f, 0.17f, 0.27f, 2.5f),
+                new Section(2.85f, 0f, 0.12f, 0.15f, 0.33f, 3f),
+                new Section(2.55f, 0f, 0.17f, 0.14f, 0.39f, 3.2f),
+                new Section(2.15f, 0f, 0.22f, 0.13f, 0.46f, 3.5f),
+                new Section(1.70f, 0f, 0.27f, 0.12f, 0.52f, 3.5f),
+                new Section(1.25f, 0f, 0.31f, 0.10f, 0.57f, 3.5f),
+                new Section(0.95f, 0f, 0.35f, 0.09f, 0.60f, 3.5f),
+                new Section(0.70f, 0f, 0.37f, 0.09f, 0.57f, 3.5f),
+                new Section(0.40f, 0f, 0.38f, 0.09f, 0.53f, 3.5f),
+                new Section(0.15f, 0f, 0.37f, 0.09f, 0.56f, 3.5f),
+                new Section(0.02f, 0f, 0.33f, 0.09f, 0.86f, 3f),
+                new Section(-0.20f, 0f, 0.30f, 0.09f, 0.95f, 3f),
+                new Section(-0.55f, 0f, 0.29f, 0.09f, 0.92f, 3f),
+                new Section(-1.00f, 0f, 0.26f, 0.10f, 0.80f, 3f),
+                new Section(-1.50f, 0f, 0.22f, 0.11f, 0.66f, 3f),
+                new Section(-1.95f, 0f, 0.17f, 0.13f, 0.54f, 3f),
+                new Section(-2.25f, 0f, 0.13f, 0.16f, 0.46f, 3f),
+                new Section(-2.42f, 0f, 0.09f, 0.20f, 0.40f, 3f),
+            };
+            b.Loft(tub, seg, (p, n) => BodyLivery, Accent, Carbon);
+
+            // ---- sidepods (coke-bottle taper towards the rear), intakes dark
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float s = side;
+                var pod = new[]
+                {
+                    new Section(1.05f, 0.52f * s, 0.20f, 0.12f, 0.44f, 4f),
+                    new Section(0.90f, 0.53f * s, 0.22f, 0.10f, 0.48f, 4f),
+                    new Section(0.40f, 0.52f * s, 0.22f, 0.10f, 0.46f, 4f),
+                    new Section(-0.30f, 0.47f * s, 0.19f, 0.10f, 0.40f, 4f),
+                    new Section(-0.90f, 0.38f * s, 0.13f, 0.10f, 0.32f, 4f),
+                    new Section(-1.35f, 0.28f * s, 0.07f, 0.11f, 0.24f, 4f),
+                };
+                b.Loft(pod, seg, (p, n) => BodyLivery, Black, Carbon);
+                // Mirror on a stalk.
+                b.Tube(new[] { new Vector3(0.34f * s, 0.58f, 0.80f), new Vector3(0.42f * s, 0.64f, 0.80f) }, 0.012f, lod == 0 ? 6 : 4, Carbon);
+                b.Box(new Vector3(0.46f * s, 0.655f, 0.80f), new Vector3(0.10f, 0.05f, 0.04f), Paint);
+            }
+
+            // ---- floor, diffuser
+            b.Box(new Vector3(0f, 0.07f, -0.075f), new Vector3(1.30f, 0.035f, 2.75f), Carbon);
+            b.ExtrudeX(new[] { new Vector2(-1.40f, 0.055f), new Vector2(-1.40f, 0.09f), new Vector2(-2.52f, 0.30f), new Vector2(-2.52f, 0.265f) },
+                -0.55f, 0.55f, Carbon, false);
+            for (int k = -1; k <= 1; k++)
+                b.ExtrudeX(new[] { new Vector2(-1.6f, 0.09f), new Vector2(-2.52f, 0.30f), new Vector2(-2.52f, 0.20f), new Vector2(-1.9f, 0.08f) },
+                    k * 0.27f - 0.008f, k * 0.27f + 0.008f, Carbon, false);
+
+            // ---- front wing: main plane, two flaps per side, endplates
+            int foil = lod == 0 ? 9 : 5;
+            b.ExtrudeX(Airfoil(3.10f, 2.60f, 0.10f, 0.035f, 4f, foil), -0.95f, 0.95f, Carbon, true);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x0 = 0.22f * side, x1 = 0.94f * side;
+                b.ExtrudeX(Airfoil(2.72f, 2.44f, 0.19f, 0.025f, 18f, foil), Mathf.Min(x0, x1), Mathf.Max(x0, x1), Paint, true);
+                b.ExtrudeX(Airfoil(2.52f, 2.32f, 0.265f, 0.02f, 28f, foil), Mathf.Min(x0, x1), Mathf.Max(x0, x1), Accent, true);
+                float ex = 0.955f * side;
+                b.ExtrudeX(new[] { new Vector2(3.12f, 0.05f), new Vector2(3.12f, 0.17f), new Vector2(2.85f, 0.25f), new Vector2(2.45f, 0.29f), new Vector2(2.45f, 0.05f) },
+                    ex - 0.012f, ex + 0.012f, Paint, false);
+            }
+
+            // ---- rear wing: endplates, main plane, flap, pylon, beam wing
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float ex = 0.535f * side;
+                b.ExtrudeX(new[] { new Vector2(-2.12f, 0.60f), new Vector2(-2.12f, 0.98f), new Vector2(-2.72f, 1.01f), new Vector2(-2.72f, 0.52f) },
+                    ex - 0.012f, ex + 0.012f, Paint, false);
+            }
+            b.ExtrudeX(Airfoil(RearMain.lead, RearMain.trail, RearMain.y, RearMain.t, RearMain.angle, foil), -0.525f, 0.525f, Carbon, true);
+            b.ExtrudeX(Airfoil(-2.47f, -2.70f, 0.94f, 0.025f, 26f, foil), -0.525f, 0.525f, Paint, true);
+            b.ExtrudeX(new[] { new Vector2(-2.18f, 0.38f), new Vector2(-2.22f, 0.82f), new Vector2(-2.42f, 0.82f), new Vector2(-2.46f, 0.38f) },
+                -0.015f, 0.015f, Carbon, false);
+            b.ExtrudeX(Airfoil(-2.24f, -2.50f, 0.47f, 0.03f, 8f, foil), -0.5f, 0.5f, Carbon, true);
+
+            // ---- rear light, exhaust, engine fin
+            b.Box(new Vector3(0f, 0.355f, -2.455f), new Vector3(0.13f, 0.06f, 0.04f), RearLight);
+            b.Tube(new[] { new Vector3(0f, 0.47f, -2.20f), new Vector3(0f, 0.47f, ExhaustExit.z + 0.01f) }, 0.045f, lod == 0 ? 12 : 6, Chrome, true);
+            b.ExtrudeX(Fin, -0.012f, 0.012f, Paint, false);
+
+            // ---- driver: helmet with a visor and a stripe, in the cockpit
+            var helmet = new[]
+            {
+                new Section(0.465f, 0f, 0.03f, 0.785f, 0.815f, 2f),
+                new Section(0.44f, 0f, 0.095f, 0.72f, 0.88f, 2f),
+                new Section(0.38f, 0f, 0.135f, 0.685f, 0.92f, 2f),
+                new Section(0.30f, 0f, 0.148f, 0.67f, 0.935f, 2f),
+                new Section(0.22f, 0f, 0.142f, 0.68f, 0.93f, 2f),
+                new Section(0.15f, 0f, 0.11f, 0.70f, 0.90f, 2f),
+                new Section(0.115f, 0f, 0.04f, 0.75f, 0.84f, 2f),
+            };
+            b.Loft(helmet, lod == 0 ? 20 : 10, (p, n) => HelmetLivery, HelmetLivery, HelmetLivery);
+
+            // ---- halo
+            var halo = Smooth(new[]
+            {
+                new Vector3(-0.29f, 0.56f, 0.04f), new Vector3(-0.28f, 0.74f, 0.18f), new Vector3(-0.22f, 0.815f, 0.42f),
+                new Vector3(0f, 0.83f, 0.62f), new Vector3(0.22f, 0.815f, 0.42f), new Vector3(0.28f, 0.74f, 0.18f),
+                new Vector3(0.29f, 0.56f, 0.04f),
+            }, lod == 0 ? 5 : 2);
+            b.Tube(halo, 0.026f, lod == 0 ? 8 : 5, Carbon);
+            b.Tube(Smooth(new[] { new Vector3(0f, 0.83f, 0.62f), new Vector3(0f, 0.75f, 0.74f), new Vector3(0f, 0.59f, 0.84f) }, lod == 0 ? 4 : 1),
+                0.024f, lod == 0 ? 8 : 5, Carbon);
+
+            // ---- decals: number roundel on the nose, numbers on the sidepods and fin, the name on the rear wing
+            const float lift = 0.006f;
+            Vector3 noseN = new Vector3(0f, 1f, 0.135f).normalized;
+            // Text tops point forward on the nose and wing, so they read from behind (the chase cam).
+            b.Decal(new Vector3(0f, 0.488f + lift, 1.95f), noseN, Vector3.forward, 0.21f, 0.21f, RoundelUv);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var n = new Vector3(side, 0f, 0f);
+                b.Decal(new Vector3(0.74f * side + lift * side, 0.29f, 0.48f), n, Vector3.up, 0.22f, 0.22f, NumberUv);
+                b.Decal(new Vector3((0.012f + lift * 0.5f) * side, 0.78f, -1.32f), n, Vector3.up, 0.15f, 0.15f, NumberUv);
+            }
+            RearWingNameFrame(out var wc, out var wn, out var wup);
+            b.Decal(wc, wn, wup, 0.96f, 0.12f, NameUv);
+
+            return b.ToMesh(lod == 0 ? "CarBody LOD0" : "CarBody LOD1");
+        }
+
+        /// <summary>Catmull-Rom subdivision of a path (sub points per span), ends kept.</summary>
+        static Vector3[] Smooth(Vector3[] p, int sub)
+        {
+            var o = new List<Vector3>();
+            for (int i = 0; i < p.Length - 1; i++)
+            {
+                Vector3 p0 = p[Mathf.Max(i - 1, 0)], p1 = p[i], p2 = p[i + 1], p3 = p[Mathf.Min(i + 2, p.Length - 1)];
+                for (int k = 0; k < sub; k++)
+                {
+                    float t = k / (float)sub, t2 = t * t, t3 = t2 * t;
+                    o.Add(0.5f * (2f * p1 + (-p0 + p2) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (-p0 + 3f * p1 - 3f * p2 + p3) * t3));
+                }
+            }
+            o.Add(p[p.Length - 1]);
+            return o.ToArray();
+        }
+
+        struct Foil { public float lead, trail, y, t, angle; }
+        static readonly Foil RearMain = new Foil { lead = -2.16f, trail = -2.52f, y = 0.83f, t = 0.045f, angle = 12f };
+
+        static readonly Vector2[] Fin =
+        {
+            new Vector2(-0.40f, 0.97f), new Vector2(-2.10f, 0.78f), new Vector2(-2.10f, 0.50f), new Vector2(-0.50f, 0.86f),
+        };
+
+        /// <summary>A flat frame just above the rear wing's main plane for the name decal (centre, normal, text up).</summary>
+        static void RearWingNameFrame(out Vector3 centre, out Vector3 normal, out Vector3 up)
+        {
+            float a = RearMain.angle * Mathf.Deg2Rad;
+            // Chord from the leading edge backwards (-z), rising by the angle; the upper surface peaks ~t above it.
+            Vector3 lead = new Vector3(0f, RearMain.y, RearMain.lead);
+            Vector3 chordDir = new Vector3(0f, Mathf.Sin(a), -Mathf.Cos(a));
+            float chord = RearMain.lead - RearMain.trail;
+            normal = Vector3.Cross(chordDir, Vector3.right).normalized;
+            if (normal.y < 0f) normal = -normal;
+            centre = lead + chordDir * (chord * 0.42f) + normal * (RearMain.t * 0.97f + 0.006f);
+            up = -chordDir; // text reads from behind the car
+        }
+
+        /// <summary>A cambered aerofoil in the (z, y) plane, leading edge forward (+z); angle lifts the trailing edge.</summary>
+        static Vector2[] Airfoil(float lead, float trail, float y, float t, float angleDeg, int n)
+        {
+            var pts = new List<Vector2>();
+            float chord = lead - trail, a = angleDeg * Mathf.Deg2Rad;
+            Vector2 Rot(float u, float off) // u from the leading edge, off above the chord
+            {
+                float dz = -u * chord, dy = off;
+                return new Vector2(lead + dz * Mathf.Cos(a) + dy * Mathf.Sin(a), y - dz * Mathf.Sin(a) + dy * Mathf.Cos(a));
+            }
+            float F(float u) => Mathf.Sqrt(u) * (1f - u) * 2.6f;
+            for (int i = 0; i <= n; i++) { float u = i / (float)n; u = u * u; pts.Add(Rot(u, t * F(u) + t * 0.08f)); }
+            for (int i = n - 1; i >= 1; i--) { float u = i / (float)n; u = u * u; pts.Add(Rot(u, -t * 0.45f * F(u) - t * 0.08f)); }
+            return pts.ToArray();
+        }
+
+        // ================================================================ wheels
+        static Mesh BuildWheel(bool front, int lod)
+        {
+            var b = new Builder();
+            float R = WheelRadius, w = front ? FrontTyreWidth : RearTyreWidth, h = w * 0.5f, rr = RimRadius;
+            int seg = lod == 0 ? 36 : 14;
+            // Tyre, traversed so the normals face out: inner sidewall up, tread across, outer sidewall down.
+            var tyre = new List<Vector2>
+            {
+                new Vector2(-h + 0.012f, rr), new Vector2(-h, rr + 0.03f), new Vector2(-h - 0.004f, R - 0.07f), new Vector2(-h, R - 0.035f),
+                new Vector2(-h + 0.012f, R - 0.012f), new Vector2(-h + 0.035f, R), new Vector2(h - 0.035f, R),
+                new Vector2(h - 0.012f, R - 0.012f), new Vector2(h, R - 0.035f), new Vector2(h + 0.004f, R - 0.07f), new Vector2(h, rr + 0.03f), new Vector2(h - 0.012f, rr),
+            };
+            b.Lathe(tyre, seg, (p, n) =>
+            {
+                float r = new Vector2(p.y, p.z).magnitude;
+                // A stripe in the car's colour on the outer sidewall.
+                return n.x > 0.6f && r > R - 0.088f && r < R - 0.066f ? Paint : Rubber;
+            }, true);
+            // Rim barrel (seen through the spokes), normals in.
+            b.Lathe(new List<Vector2> { new Vector2(h - 0.012f, rr), new Vector2(-h + 0.012f, rr) }, seg, (p, n) => RimMetal, false);
+            // Brake disc inside the rim.
+            float dx = -0.01f;
+            b.Lathe(new List<Vector2> { new Vector2(dx - 0.015f, 0.06f), new Vector2(dx - 0.015f, 0.17f), new Vector2(dx + 0.015f, 0.17f), new Vector2(dx + 0.015f, 0.06f), new Vector2(dx - 0.015f, 0.06f) },
+                lod == 0 ? 24 : 10, (p, n) => Disc, false);
+            float face = h - 0.045f;
+            // The rim's outer lip, so the wheel face reads as metal, not a hole.
+            b.Lathe(new List<Vector2> { new Vector2(h - 0.012f, rr), new Vector2(h - 0.02f, rr - 0.03f), new Vector2(face, rr - 0.035f) }, seg, (p, n) => RimMetal, false);
+            if (lod == 0)
+            {
+                // Five spokes and a hub cap in the car's colour.
+                for (int k = 0; k < 5; k++)
+                {
+                    float ang = k * Mathf.PI * 2f / 5f;
+                    var dir = new Vector3(0f, Mathf.Cos(ang), Mathf.Sin(ang));
+                    var side = new Vector3(0f, -Mathf.Sin(ang), Mathf.Cos(ang));
+                    b.OrientedBox(new Vector3(face, 0f, 0f) + dir * ((0.05f + rr) * 0.5f), Vector3.right, dir, side, new Vector3(0.025f, rr - 0.04f, 0.045f), RimMetal);
+                }
+                b.Lathe(new List<Vector2> { new Vector2(face - 0.005f, 0.055f), new Vector2(face + 0.008f, 0.055f), new Vector2(face + 0.016f, 0.035f), new Vector2(face + 0.019f, 0f) },
+                    20, (p, n) => Paint, true);
+            }
+            else
+            {
+                // Far away: a solid dark wheel face.
+                b.Lathe(new List<Vector2> { new Vector2(face, rr + 0.005f), new Vector2(face, 0f) }, seg, (p, n) => RimMetal, false);
+            }
+            return b.ToMesh((front ? "Wheel front" : "Wheel rear") + " LOD" + lod);
+        }
+
+        static Mesh BuildRod()
+        {
+            var b = new Builder();
+            b.Box(new Vector3(0f, 0f, 0.5f), new Vector3(0.035f, 0.016f, 1f), Carbon);
+            return b.ToMesh("Suspension rod");
+        }
+
+        // ================================================================ mesh builder
+        /// <summary>Collects vertices; every triangle is wound to face along its vertices' normals.</summary>
+        class Builder
+        {
+            readonly List<Vector3> _v = new List<Vector3>(), _n = new List<Vector3>();
+            readonly List<Color> _c = new List<Color>();
+            readonly List<Vector2> _uv = new List<Vector2>();
+            readonly List<Vector4> _paint = new List<Vector4>();
+            readonly List<int> _t = new List<int>();
+
+            public int Vert(Vector3 p, Vector3 n, Finish f, Vector2 uv)
+            {
+                _v.Add(p);
+                _n.Add(n.sqrMagnitude > 1e-12f ? n.normalized : Vector3.up);
+                var lin = f.albedo.linear;
+                lin.a = f.smoothness;
+                _c.Add(lin);
+                _uv.Add(uv);
+                _paint.Add(new Vector4(f.primary, f.accent, f.metallic, f.kind));
+                return _v.Count - 1;
+            }
+
+            public int Vert(Vector3 p, Vector3 n, Finish f) => Vert(p, n, f, NoDecalUv);
+
+            public void Tri(int a, int b, int c)
+            {
+                Vector3 g = Vector3.Cross(_v[b] - _v[a], _v[c] - _v[a]);
+                if (g.sqrMagnitude < 1e-14f) return;
+                if (Vector3.Dot(g, _n[a] + _n[b] + _n[c]) < 0f) { int s = b; b = c; c = s; }
+                _t.Add(a); _t.Add(b); _t.Add(c);
+            }
+
+            public void Quad(int a, int b, int c, int d) { Tri(a, b, c); Tri(a, c, d); }
+
+            static Vector3 Ring(Section s, float th)
+            {
+                float c = Mathf.Cos(th), sn = Mathf.Sin(th), e = 2f / s.n;
+                float x = Mathf.Sign(c) * Mathf.Pow(Mathf.Abs(c), e), y = Mathf.Sign(sn) * Mathf.Pow(Mathf.Abs(sn), e);
+                return new Vector3(s.cx + Mathf.Max(s.hw, 0.005f) * x, (s.yb + s.yt) * 0.5f + (s.yt - s.yb) * 0.5f * y, s.z);
+            }
+
+            /// <summary>Superellipse cross-sections joined into a smooth hull, capped at both ends.</summary>
+            public void Loft(Section[] s, int seg, Func<Vector3, Vector3, Finish> finish, Finish startCap, Finish endCap)
+            {
+                int ns = s.Length;
+                var p = new Vector3[ns, seg];
+                for (int i = 0; i < ns; i++)
+                    for (int k = 0; k < seg; k++)
+                        p[i, k] = Ring(s[i], k * Mathf.PI * 2f / seg);
+                var idx = new int[ns, seg];
+                for (int i = 0; i < ns; i++)
+                {
+                    var centre = new Vector3(s[i].cx, (s[i].yb + s[i].yt) * 0.5f, s[i].z);
+                    for (int k = 0; k < seg; k++)
+                    {
+                        Vector3 dRing = p[i, (k + 1) % seg] - p[i, (k + seg - 1) % seg];
+                        Vector3 dLoft = p[Mathf.Min(i + 1, ns - 1), k] - p[Mathf.Max(i - 1, 0), k];
+                        Vector3 n = Vector3.Cross(dLoft, dRing).normalized;
+                        Vector3 outward = p[i, k] - centre;
+                        if (Vector3.Dot(n, outward) < 0f) n = -n;
+                        idx[i, k] = Vert(p[i, k], n, finish(p[i, k], n));
+                    }
+                }
+                for (int i = 0; i < ns - 1; i++)
+                    for (int k = 0; k < seg; k++)
+                    {
+                        int k1 = (k + 1) % seg;
+                        Quad(idx[i, k], idx[i, k1], idx[i + 1, k1], idx[i + 1, k]);
+                    }
+                Cap(s[0], seg, p, 0, Mathf.Sign(s[0].z - s[1].z), startCap);
+                Cap(s[ns - 1], seg, p, ns - 1, Mathf.Sign(s[ns - 1].z - s[ns - 2].z), endCap);
+            }
+
+            void Cap(Section s, int seg, Vector3[,] p, int i, float dir, Finish f)
+            {
+                var n = new Vector3(0f, 0f, dir);
+                int c = Vert(new Vector3(s.cx, (s.yb + s.yt) * 0.5f, s.z), n, f);
+                int first = _v.Count;
+                for (int k = 0; k < seg; k++) Vert(p[i, k], n, f);
+                for (int k = 0; k < seg; k++) Tri(c, first + k, first + (k + 1) % seg);
+            }
+
+            /// <summary>A polygon in the (z, y) plane extruded across x, with end caps. Smooth = rounded edges (aerofoils).</summary>
+            public void ExtrudeX(Vector2[] poly, float x0, float x1, Finish f, bool smooth)
+            {
+                int m = poly.Length;
+                // Polygon orientation, so edge normals point out of it.
+                float area = 0f;
+                for (int i = 0; i < m; i++) { var a = poly[i]; var b = poly[(i + 1) % m]; area += a.x * b.y - b.x * a.y; }
+                float o = area > 0f ? 1f : -1f;
+                Vector2 EdgeN(int i)
+                {
+                    Vector2 d = poly[(i + 1) % m] - poly[i];
+                    return new Vector2(d.y, -d.x).normalized * o;
+                }
+                Vector3 To3(Vector2 q, float x) => new Vector3(x, q.y, q.x);
+                Vector3 N3(Vector2 nn) => new Vector3(0f, nn.y, nn.x);
+                if (smooth)
+                {
+                    int first = _v.Count;
+                    for (int i = 0; i < m; i++)
+                    {
+                        Vector2 nn = (EdgeN(i) + EdgeN((i + m - 1) % m)).normalized;
+                        Vert(To3(poly[i], x0), N3(nn), f);
+                        Vert(To3(poly[i], x1), N3(nn), f);
+                    }
+                    for (int i = 0; i < m; i++)
+                    {
+                        int j = (i + 1) % m;
+                        Quad(first + i * 2, first + j * 2, first + j * 2 + 1, first + i * 2 + 1);
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < m; i++)
+                    {
+                        int j = (i + 1) % m;
+                        Vector3 nn = N3(EdgeN(i));
+                        Quad(Vert(To3(poly[i], x0), nn, f), Vert(To3(poly[j], x0), nn, f), Vert(To3(poly[j], x1), nn, f), Vert(To3(poly[i], x1), nn, f));
+                    }
+                }
+                foreach (float x in new[] { x0, x1 })
+                {
+                    var n = new Vector3(x == x0 ? -1f : 1f, 0f, 0f);
+                    Vector2 cen = Vector2.zero;
+                    foreach (var q in poly) cen += q;
+                    cen /= m;
+                    int c = Vert(To3(cen, x), n, f);
+                    int first = _v.Count;
+                    for (int i = 0; i < m; i++) Vert(To3(poly[i], x), n, f);
+                    for (int i = 0; i < m; i++) Tri(c, first + i, first + (i + 1) % m);
+                }
+            }
+
+            public void Box(Vector3 c, Vector3 size, Finish f) => OrientedBox(c, Vector3.right, Vector3.up, Vector3.forward, size, f);
+
+            /// <summary>A box with flat faces along axes ax, ay, az (unit, orthogonal) and full sizes along them.</summary>
+            public void OrientedBox(Vector3 c, Vector3 ax, Vector3 ay, Vector3 az, Vector3 size, Finish f)
+            {
+                Vector3[] axes = { ax, ay, az };
+                for (int a = 0; a < 3; a++)
+                    for (int sgn = -1; sgn <= 1; sgn += 2)
+                    {
+                        Vector3 n = axes[a] * sgn, u = axes[(a + 1) % 3], v = axes[(a + 2) % 3];
+                        float hu = size[(a + 1) % 3] * 0.5f, hv = size[(a + 2) % 3] * 0.5f;
+                        Vector3 fc = c + n * (size[a] * 0.5f);
+                        Quad(Vert(fc - u * hu - v * hv, n, f), Vert(fc + u * hu - v * hv, n, f), Vert(fc + u * hu + v * hv, n, f), Vert(fc - u * hu + v * hv, n, f));
+                    }
+            }
+
+            /// <summary>A circle swept along a polyline (smooth), optionally with flat end caps.</summary>
+            public void Tube(Vector3[] path, float r, int seg, Finish f, bool caps = false)
+            {
+                int m = path.Length;
+                var rings = new int[m];
+                Vector3 prevSide = Vector3.zero;
+                var frames = new (Vector3 t, Vector3 s, Vector3 u)[m];
+                for (int i = 0; i < m; i++)
+                {
+                    Vector3 t = (path[Mathf.Min(i + 1, m - 1)] - path[Mathf.Max(i - 1, 0)]).normalized;
+                    Vector3 side = i == 0 ? Vector3.Cross(t, Mathf.Abs(t.y) < 0.9f ? Vector3.up : Vector3.right).normalized
+                        : Vector3.ProjectOnPlane(prevSide, t).normalized;
+                    Vector3 up = Vector3.Cross(side, t);
+                    prevSide = side;
+                    frames[i] = (t, side, up);
+                    rings[i] = _v.Count;
+                    for (int k = 0; k < seg; k++)
+                    {
+                        float a = k * Mathf.PI * 2f / seg;
+                        Vector3 n = side * Mathf.Cos(a) + up * Mathf.Sin(a);
+                        Vert(path[i] + n * r, n, f);
+                    }
+                }
+                for (int i = 0; i < m - 1; i++)
+                    for (int k = 0; k < seg; k++)
+                    {
+                        int k1 = (k + 1) % seg;
+                        Quad(rings[i] + k, rings[i] + k1, rings[i + 1] + k1, rings[i + 1] + k);
+                    }
+                if (!caps) return;
+                for (int e = 0; e < 2; e++)
+                {
+                    int i = e == 0 ? 0 : m - 1;
+                    Vector3 n = frames[i].t * (e == 0 ? -1f : 1f);
+                    int c = Vert(path[i], n, e == 1 ? Black : f);
+                    int first = _v.Count;
+                    for (int k = 0; k < seg; k++)
+                    {
+                        float a = k * Mathf.PI * 2f / seg;
+                        Vert(path[i] + (frames[i].s * Mathf.Cos(a) + frames[i].u * Mathf.Sin(a)) * r * (e == 1 ? 0.8f : 1f), n, e == 1 ? Black : f);
+                    }
+                    for (int k = 0; k < seg; k++) Tri(c, first + k, first + (k + 1) % seg);
+                }
+            }
+
+            /// <summary>
+            /// A profile in (x, r) turned around the X axis. Normals face left of the direction of travel along the profile
+            /// (outwards when the profile runs up the inner side, across and down the outer side). Smooth = shared normals.
+            /// </summary>
+            public void Lathe(List<Vector2> prof, int seg, Func<Vector3, Vector3, Finish> finish, bool smooth)
+            {
+                int m = prof.Count;
+                Vector2 SegN(int i)
+                {
+                    Vector2 d = prof[i + 1] - prof[i];
+                    return new Vector2(-d.y, d.x).normalized; // (x, r)
+                }
+                Vector3 P(Vector2 q, float a) => new Vector3(q.x, q.y * Mathf.Cos(a), q.y * Mathf.Sin(a));
+                Vector3 N(Vector2 nn, float a) => new Vector3(nn.x, nn.y * Mathf.Cos(a), nn.y * Mathf.Sin(a));
+                for (int i = 0; i < m - 1; i++)
+                {
+                    Vector2 n0, n1;
+                    if (smooth)
+                    {
+                        n0 = i > 0 ? (SegN(i - 1) + SegN(i)).normalized : SegN(i);
+                        n1 = i + 1 < m - 1 ? (SegN(i) + SegN(i + 1)).normalized : SegN(i);
+                    }
+                    else n0 = n1 = SegN(i);
+                    int first = _v.Count;
+                    for (int k = 0; k < seg; k++)
+                    {
+                        float a = k * Mathf.PI * 2f / seg;
+                        Vector3 pa = P(prof[i], a), pb = P(prof[i + 1], a), na = N(n0, a), nb = N(n1, a);
+                        var fm = finish((pa + pb) * 0.5f, (na + nb).normalized);
+                        Vert(pa, na, fm);
+                        Vert(pb, nb, fm);
+                    }
+                    for (int k = 0; k < seg; k++)
+                    {
+                        int k1 = (k + 1) % seg;
+                        Quad(first + k * 2, first + k1 * 2, first + k1 * 2 + 1, first + k * 2 + 1);
+                    }
+                }
+            }
+
+            /// <summary>A decal quad facing n, the top of its texture towards up; reads the right way round from the front.</summary>
+            public void Decal(Vector3 c, Vector3 n, Vector3 up, float w, float h, Rect uv)
+            {
+                n = n.normalized;
+                up = Vector3.ProjectOnPlane(up, n).normalized;
+                Vector3 right = Vector3.Cross(n, up).normalized;
+                Vector3 hr = right * (w * 0.5f), hu = up * (h * 0.5f);
+                Quad(Vert(c - hr - hu, n, DecalFinish, new Vector2(uv.xMin, uv.yMin)), Vert(c + hr - hu, n, DecalFinish, new Vector2(uv.xMax, uv.yMin)),
+                    Vert(c + hr + hu, n, DecalFinish, new Vector2(uv.xMax, uv.yMax)), Vert(c - hr + hu, n, DecalFinish, new Vector2(uv.xMin, uv.yMax)));
+            }
+
+            public Mesh ToMesh(string name)
+            {
+                var mesh = new Mesh { name = name };
+                if (_v.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                mesh.SetVertices(_v);
+                mesh.SetNormals(_n);
+                mesh.SetColors(_c);
+                mesh.SetUVs(0, _uv);
+                mesh.SetUVs(1, _paint);
+                mesh.SetTriangles(_t, 0);
+                mesh.RecalculateBounds();
+                mesh.UploadMeshData(false);
+                return mesh;
+            }
+        }
+    }
+}

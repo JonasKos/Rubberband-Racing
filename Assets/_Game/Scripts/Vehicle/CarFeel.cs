@@ -18,6 +18,8 @@ namespace RubberbandRacing.Vehicle
             /// <summary>Tarmac, grass or gravel (onGrass = anything but tarmac).</summary>
             public Surface surface;
             public Vector3 point, normal, velocity;
+            /// <summary>Length of the suspension ray from the wheel mount to the ground (wheel animation on proxies).</summary>
+            public float hitDistance;
             /// <summary>0 = rolling; 1 = clearly sliding (past the grip peak, or spinning up at launch).</summary>
             public float slip;
         }
@@ -28,6 +30,10 @@ namespace RubberbandRacing.Vehicle
         /// <summary>False while the car is hidden (e.g. before the dive swap): no sound or effects.</summary>
         public bool Visible { get; set; } = true;
         public Vector3 Velocity { get; private set; }
+        /// <summary>Body angular velocity (rad/s, world).</summary>
+        public Vector3 AngularVelocity { get; private set; }
+        /// <summary>0..1 how hard the brakes are on: the pedal on a simulated car, estimated from deceleration on a proxy.</summary>
+        public float Braking { get; private set; }
         public float ForwardSpeed { get; private set; }
         public float Speed => Velocity.magnitude;
         public int Gear { get; private set; } = 1;
@@ -94,6 +100,7 @@ namespace RubberbandRacing.Vehicle
             _lastRot = rot;
 
             Velocity = v;
+            AngularVelocity = w;
             Vector3 fwd = rot * Vector3.forward, up = rot * Vector3.up;
             ForwardSpeed = Vector3.Dot(v, fwd);
             _accel = Mathf.Lerp(_accel, _hasLast ? (ForwardSpeed - _lastForward) / dt : 0f, 0.15f);
@@ -107,6 +114,7 @@ namespace RubberbandRacing.Vehicle
                 Gear = _car.Gear;
                 Rpm = _car.Rpm;
                 Load = Mathf.Max(_car.input.throttle, _car.Reversing ? _car.input.brake : 0f);
+                Braking = _car.Reversing || ForwardSpeed < 1f ? 0f : Mathf.Clamp01(_car.input.brake);
             }
             else
             {
@@ -117,6 +125,11 @@ namespace RubberbandRacing.Vehicle
                 float need = _accel * Spec.mass + Spec.drag * s * s;
                 float avail = Mathf.Min(Spec.maxDriveForce, Spec.maxPower / Mathf.Max(s, 1f));
                 Load = Mathf.Lerp(Load, Mathf.Clamp01(need / avail * 1.2f), 0.2f);
+                // Braking: decelerating harder than drag and engine braking alone would (~1 g of brakes = full).
+                float coast = (Spec.drag * s * s + Spec.engineBraking) / Spec.mass;
+                // (Snapshots make the finite-difference deceleration noisy: a margin and slow smoothing.)
+                float brakeTarget = ForwardSpeed > 3f ? Mathf.Clamp01((-_accel - coast - 3f) / 28f) : 0f;
+                Braking = Mathf.Lerp(Braking, brakeTarget, 0.1f);
             }
 
             // ---- wheels
@@ -133,6 +146,7 @@ namespace RubberbandRacing.Vehicle
                 wh.grounded = Physics.Raycast(origin, -up, out var hit, rayLen, _car.groundMask, QueryTriggerInteraction.Ignore);
                 if (!wh.grounded) { wh.slip = 0f; wh.onGrass = wh.onKerb = false; continue; }
                 wh.point = hit.point;
+                wh.hitDistance = hit.distance;
                 wh.normal = hit.normal;
                 wh.surface = TrackSurfaces.Of(hit.collider, _car.roadSurface);
                 wh.onGrass = wh.surface != Surface.Tarmac;

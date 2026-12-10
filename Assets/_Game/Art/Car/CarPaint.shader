@@ -1,0 +1,301 @@
+// The race car (plan M6j): body, wings, driver, wheels and decals, all generated meshes (CarModelMeshes) sharing this
+// one material. Per-car values come from a MaterialPropertyBlock (CarModel).
+//   vertex colour rgb = albedo (linear; multiplied by the livery colours below), a = smoothness
+//   uv0 = the car's decal texture (number roundel, plain number, name); plain parts sample a transparent corner
+//   uv1 = x: primary livery weight, y: accent weight, z: metallic,
+//         w: kind (0 plain, 1 brake disc, 2 rear light, 3 decal, 4 body livery, 5 helmet livery)
+//   Kinds 4 and 5 are painted per pixel from the object-space position (crisp stripes and edges that vertex colours
+//   would smear): see BodyLivery / HelmetLivery, which mirror the zones in CarModelMeshes.
+//   albedo = vertex rgb × lerp(1, _PrimaryColor, x) × lerp(1, _AccentColor, y), then the decal over it.
+//   Decal quads (kind 3) are cut out where the decal texture is transparent.
+Shader "RubberbandRacing/CarPaint"
+{
+    Properties
+    {
+        _DecalMap ("Decals", 2D) = "black" {}
+        _PrimaryColor ("Primary (band colour)", Color) = (0.85, 0.12, 0.08, 1)
+        _AccentColor ("Accent", Color) = (0.95, 0.95, 0.95, 1)
+        [HDR] _DiscGlow ("Hot brake disc", Color) = (6, 1.4, 0.25, 1)
+        [HDR] _LightGlow ("Rear light", Color) = (8, 0.25, 0.15, 1)
+        _BrakeHeat ("Brake heat 0..1", Range(0, 1)) = 0
+        _BrakeLight ("Brake light 0..1", Range(0, 1)) = 0
+    }
+    SubShader
+    {
+        Tags { "RenderType" = "Opaque" "Queue" = "Geometry" "RenderPipeline" = "UniversalPipeline" }
+
+        HLSLINCLUDE
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+        CBUFFER_START(UnityPerMaterial)
+            float4 _DecalMap_ST;
+            half4 _PrimaryColor;
+            half4 _AccentColor;
+            half4 _DiscGlow;
+            half4 _LightGlow;
+            half _BrakeHeat;
+            half _BrakeLight;
+        CBUFFER_END
+        TEXTURE2D(_DecalMap); SAMPLER(sampler_DecalMap);
+
+        // Decal quads are cut out where their texture is transparent (in every pass, so their shadows and depth match).
+        bool IsDecal(float kind) { return abs(kind - 3) < 0.5; }
+        void ClipDecal(float2 uv, float kind)
+        {
+            if (IsDecal(kind)) clip(SAMPLE_TEXTURE2D(_DecalMap, sampler_DecalMap, uv).a - 0.5);
+        }
+        ENDHLSL
+
+        Pass
+        {
+            Name "ForwardLit"
+            Tags { "LightMode" = "UniversalForward" }
+            Cull Back
+            ZWrite On
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile_fog
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                half4 color : COLOR;
+                float2 uv : TEXCOORD0;
+                float4 paint : TEXCOORD1;
+            };
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+                float3 normalWS : TEXCOORD1;
+                float2 uv : TEXCOORD2;
+                half4 color : COLOR;
+                float4 paint : TEXCOORD3;
+                half fog : TEXCOORD4;
+                float3 positionOS : TEXCOORD5;
+                float3 normalOS : TEXCOORD6;
+            };
+
+            // Anti-aliased step: 0 below edge, 1 above, blended over one pixel.
+            half AAStep(float edge, float v) { return saturate((v - edge) / max(fwidth(v), 1e-5) + 0.5); }
+
+            static const half3 CarbonLin = half3(0.0030, 0.0030, 0.0040);
+            static const half3 BlackLin = half3(0.0002, 0.0002, 0.0003);
+
+            // Tub and sidepods: two-tone primary (darker below the waist), an accent stripe along the top and an accent
+            // nose tip, a dark cockpit opening, airbox intake and underside.
+            void BodyLivery(float3 p, float3 n, out half3 albedo, out half smooth, out half metal)
+            {
+                half shade = 1 - AAStep(0.24, p.y);
+                half3 paint = _PrimaryColor.rgb * lerp(1.0, 0.36, shade);
+                half stripe = (1 - AAStep(0.055, abs(p.x))) * AAStep(0.55, n.y) * AAStep(-2.3, p.z);
+                half accent = max(stripe, AAStep(2.78, p.z));
+                albedo = lerp(paint, _AccentColor.rgb, accent);
+                half inner = 1 - AAStep(0.36, abs(p.x));
+                half cockpit = AAStep(0.08, p.z) * (1 - AAStep(0.86, p.z)) * AAStep(0.47, p.y) * inner;
+                half intake = AAStep(-0.3, p.z) * (1 - AAStep(0.08, p.z)) * AAStep(0.7, p.y) * AAStep(0.35, n.z) * inner;
+                half under = 1 - AAStep(-0.5, n.y);
+                half black = max(cockpit, intake);
+                albedo = lerp(albedo, CarbonLin, under);
+                albedo = lerp(albedo, BlackLin, black);
+                smooth = lerp(0.9, 0.35, max(black, under * 0.5));
+                metal = 0;
+            }
+
+            // Helmet: accent shell, a primary stripe over the top, a dark mirrored visor, a carbon collar.
+            void HelmetLivery(float3 p, float3 n, out half3 albedo, out half smooth, out half metal)
+            {
+                half stripe = (1 - AAStep(0.035, abs(p.x))) * AAStep(0.25, n.y);
+                albedo = lerp(_AccentColor.rgb, _PrimaryColor.rgb, stripe);
+                half visor = AAStep(0.45, n.z) * AAStep(0.765, p.y) * (1 - AAStep(0.845, p.y));
+                half collar = 1 - AAStep(0.70, p.y);
+                albedo = lerp(albedo, half3(0.0015, 0.0015, 0.002), visor);
+                albedo = lerp(albedo, CarbonLin, collar);
+                smooth = lerp(0.92, 0.98, visor);
+                metal = visor * 0.4;
+            }
+
+            Varyings vert(Attributes i)
+            {
+                Varyings o;
+                o.positionWS = TransformObjectToWorld(i.positionOS.xyz);
+                o.positionCS = TransformWorldToHClip(o.positionWS);
+                o.normalWS = TransformObjectToWorldNormal(i.normalOS);
+                o.uv = TRANSFORM_TEX(i.uv, _DecalMap);
+                o.color = i.color;
+                o.paint = i.paint;
+                o.fog = ComputeFogFactor(o.positionCS.z);
+                o.positionOS = i.positionOS.xyz;
+                o.normalOS = i.normalOS;
+                return o;
+            }
+
+            half4 frag(Varyings i) : SV_Target
+            {
+                float kind = i.paint.w;
+                half4 decal = SAMPLE_TEXTURE2D(_DecalMap, sampler_DecalMap, i.uv);
+                if (IsDecal(kind)) clip(decal.a - 0.5);
+
+                float3 n = normalize(i.normalWS);
+                InputData input = (InputData)0;
+                input.positionWS = i.positionWS;
+                input.positionCS = i.positionCS;
+                input.normalWS = n;
+                input.viewDirectionWS = GetWorldSpaceNormalizeViewDir(i.positionWS);
+                input.shadowCoord = TransformWorldToShadowCoord(i.positionWS);
+                input.fogCoord = i.fog;
+                input.bakedGI = SampleSH(n);
+                input.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
+                input.shadowMask = half4(1, 1, 1, 1);
+
+                half3 albedo = i.color.rgb
+                    * lerp(half3(1, 1, 1), _PrimaryColor.rgb, saturate(i.paint.x))
+                    * lerp(half3(1, 1, 1), _AccentColor.rgb, saturate(i.paint.y));
+                half smooth = i.color.a, metal = saturate(i.paint.z);
+                if (kind > 3.5)
+                {
+                    float3 nOS = normalize(i.normalOS);
+                    if (kind < 4.5) BodyLivery(i.positionOS, nOS, albedo, smooth, metal);
+                    else HelmetLivery(i.positionOS, nOS, albedo, smooth, metal);
+                }
+                albedo = lerp(albedo, decal.rgb, decal.a);
+
+                SurfaceData surf = (SurfaceData)0;
+                surf.albedo = albedo;
+                surf.metallic = metal;
+                surf.smoothness = smooth;
+                surf.occlusion = 1;
+                surf.alpha = 1;
+                surf.normalTS = half3(0, 0, 1);
+                half disc = saturate(1 - abs(kind - 1)), light = saturate(1 - abs(kind - 2));
+                half glow = saturate(_BrakeHeat * 1.5 - 0.1);
+                surf.emission = _DiscGlow.rgb * (disc * glow) + _LightGlow.rgb * (light * (0.12 + 0.88 * saturate(_BrakeLight)));
+
+                half4 c = UniversalFragmentPBR(input, surf);
+                c.rgb = MixFog(c.rgb, i.fog);
+                c.a = 1;
+                return c;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+            float3 _LightDirection;
+            float3 _LightPosition;
+
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 paint : TEXCOORD1; };
+            struct Varyings { float4 positionCS : SV_POSITION; float kind : TEXCOORD0; };
+            Varyings vert(Attributes i)
+            {
+                Varyings o;
+                float3 ws = TransformObjectToWorld(i.positionOS.xyz);
+                float3 nws = TransformObjectToWorldNormal(i.normalOS);
+            #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                float3 dir = normalize(_LightPosition - ws);
+            #else
+                float3 dir = _LightDirection;
+            #endif
+                o.positionCS = TransformWorldToHClip(ApplyShadowBias(ws, nws, dir));
+            #if UNITY_REVERSED_Z
+                o.positionCS.z = min(o.positionCS.z, UNITY_NEAR_CLIP_VALUE);
+            #else
+                o.positionCS.z = max(o.positionCS.z, UNITY_NEAR_CLIP_VALUE);
+            #endif
+                o.kind = i.paint.w;
+                return o;
+            }
+            // Decals lie on the body: they never need their own shadow.
+            half4 frag(Varyings i) : SV_Target { clip(IsDecal(i.kind) ? -1 : 1); return 0; }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode" = "DepthOnly" }
+            ZWrite On
+            ColorMask R
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex vert
+            #pragma fragment frag
+            struct Attributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; float4 paint : TEXCOORD1; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float kind : TEXCOORD1; };
+            Varyings vert(Attributes i)
+            {
+                Varyings o;
+                o.positionCS = TransformObjectToHClip(i.positionOS.xyz);
+                o.uv = i.uv;
+                o.kind = i.paint.w;
+                return o;
+            }
+            half frag(Varyings i) : SV_Target { ClipDecal(i.uv, i.kind); return i.positionCS.z; }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthNormals"
+            Tags { "LightMode" = "DepthNormals" }
+            ZWrite On
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 paint : TEXCOORD1; };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float2 uv : TEXCOORD1; float kind : TEXCOORD2; };
+            Varyings vert(Attributes i)
+            {
+                Varyings o;
+                o.positionCS = TransformObjectToHClip(i.positionOS.xyz);
+                o.normalWS = TransformObjectToWorldNormal(i.normalOS);
+                o.uv = i.uv;
+                o.kind = i.paint.w;
+                return o;
+            }
+            half4 frag(Varyings i) : SV_Target
+            {
+                ClipDecal(i.uv, i.kind);
+                float3 n = normalize(i.normalWS);
+            #if defined(_GBUFFER_NORMALS_OCT)
+                float2 oct = PackNormalOctQuadEncode(n);
+                return half4(PackFloat2To888(saturate(oct * 0.5 + 0.5)), 0.0);
+            #else
+                return half4(n, 0.0);
+            #endif
+            }
+            ENDHLSL
+        }
+    }
+    FallBack Off
+}

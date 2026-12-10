@@ -47,6 +47,9 @@ namespace RubberbandRacing.Vehicle
         public static readonly List<CarAudio> All = new List<CarAudio>();
 
         CarFeel _feel;
+        /// <summary>A crackle on a gear change (true = upshift): CarEffects shows an exhaust flame with it.</summary>
+        public event System.Action<bool> Crackled;
+
         CarController _car;
         AudioSource[] _on, _off;
         AudioSource[] _sources;
@@ -165,8 +168,12 @@ namespace RubberbandRacing.Vehicle
             int gear = live ? _feel.Gear : 1;
             if (gear != _lastGear && live)
             {
-                if (gear > _lastGear && _lastGear >= 1) { _cutTimer = 0.09f; Shot(Sfx.Crackle(_crackle++), 0.35f, Bus.Engines); }
-                else if (gear < _lastGear && gear >= 1) { _blipTimer = 0.14f; if (Random.value < 0.6f) Shot(Sfx.Crackle(_crackle++), 0.25f, Bus.Engines); }
+                if (gear > _lastGear && _lastGear >= 1) { _cutTimer = 0.09f; Shot(Sfx.Crackle(_crackle++), 0.35f, Bus.Engines); Crackled?.Invoke(true); }
+                else if (gear < _lastGear && gear >= 1)
+                {
+                    _blipTimer = 0.14f;
+                    if (Random.value < 0.6f) { Shot(Sfx.Crackle(_crackle++), 0.25f, Bus.Engines); Crackled?.Invoke(false); }
+                }
             }
             _lastGear = gear;
             _cutTimer -= dt;
@@ -254,7 +261,7 @@ namespace RubberbandRacing.Vehicle
         }
 
         // ── impacts ──────────────────────────────────────────────────────────────────────────
-        static bool IsGround(Collision c, CarController car)
+        internal static bool IsGround(Collision c, CarController car)
         {
             if (c.collider == car.roadSurface) return true;
             for (int i = 0; i < c.contactCount; i++) if (c.GetContact(i).normal.y < 0.7f) return false;

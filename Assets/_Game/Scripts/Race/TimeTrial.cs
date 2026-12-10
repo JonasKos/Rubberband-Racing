@@ -87,6 +87,11 @@ namespace RubberbandRacing.Race
             Skidmarks.ClearAll();
             _car = Instantiate(carPrefab);
             _car.name = "Car (player)";
+            if (_car.TryGetComponent<CarModel>(out var model))
+            {
+                string driver = PlayerPrefs.GetString("rbr.name", "");
+                model.SetLivery(Band.BandToyManager.Palette[0], CarDecals.NumberFor(0), driver.Length > 0 ? driver : "Player");
+            }
             _car.roadSurface = road;
             BuildStartLine();
             Active = true;

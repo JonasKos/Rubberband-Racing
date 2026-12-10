@@ -79,8 +79,6 @@ namespace RubberbandRacing.Net
         CarAutopilot _autopilot;
         float _sendTimer, _flipTimer, _stuckTimer;
         byte _resetSeq, _recvResetSeq;
-        MaterialPropertyBlock _mpb;
-        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
         GamePhaseManager Game => GamePhaseManager.Instance;
         RaceManager Race => RaceManager.Instance;
@@ -105,6 +103,7 @@ namespace RubberbandRacing.Net
             }
             All.Add(this);
             ColorIndex.OnValueChanged += (_, _) => ApplyColor();
+            DriverName.OnValueChanged += (_, _) => ApplyColor();
             ApplyColor();
             name = $"Car ({DisplayName})";
             if (!IsOwner)
@@ -121,12 +120,11 @@ namespace RubberbandRacing.Net
             All.Remove(this);
         }
 
+        /// <summary>The livery (M6j): band colour, the colour's race number and the driver's name.</summary>
         void ApplyColor()
         {
-            _mpb ??= new MaterialPropertyBlock();
-            _mpb.SetColor(BaseColorId, Color);
-            foreach (var r in GetComponentsInChildren<Renderer>(true))
-                if (r.sharedMaterial && r.sharedMaterial.name.StartsWith("CarBody")) r.SetPropertyBlock(_mpb);
+            if (TryGetComponent<CarModel>(out var model))
+                model.SetLivery(Color, CarDecals.NumberFor(ColorIndex.Value), DisplayName);
         }
 
         public void SetVisible(bool visible)

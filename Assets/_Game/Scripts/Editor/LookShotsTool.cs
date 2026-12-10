@@ -24,7 +24,7 @@ namespace RubberbandRacing.EditorTools
         [MenuItem("Rubberband Racing/Take look shots")]
         static void Menu() => Debug.Log("[LookShots] " + Run());
 
-        public static string Run(string outDir = "Logs/LookShots/latest", string tracks = "0")
+        public static string Run(string outDir = "Logs/LookShots/latest", string tracks = "0", bool car = false)
         {
             string dir = Path.GetFullPath(outDir);
             string done = Path.Combine(dir, "done.txt");
@@ -36,7 +36,7 @@ namespace RubberbandRacing.EditorTools
                 if (scene.isDirty) return "ERROR: the open scene has unsaved changes; save it first";
                 EditorSceneManager.OpenScene(LabScene);
             }
-            SessionState.SetString(PendingKey, dir + "|" + tracks);
+            SessionState.SetString(PendingKey, dir + "|" + tracks + "|" + (car ? "car" : ""));
             EditorApplication.isPlaying = true;
             return dir;
         }
@@ -51,7 +51,7 @@ namespace RubberbandRacing.EditorTools
             var tracks = parts.Length > 1 ? parts[1].Split(',').Select(t => int.TryParse(t, out int i) ? i : 0).ToArray() : new[] { 0 };
             LookShots.Finished -= OnFinished;
             LookShots.Finished += OnFinished;
-            LookShots.Arm(new LookShots.Options { outDir = parts[0], tracks = tracks });
+            LookShots.Arm(new LookShots.Options { outDir = parts[0], tracks = tracks, car = parts.Length > 2 && parts[2] == "car" });
         }
 
         static void OnFinished(string log)

@@ -259,7 +259,7 @@ namespace RubberbandRacing.EditorTools
                                 on = d > h * 0.22f && d < h * 0.33f;
                             }
                             if (!on && fx >= x0 && fy >= y0 && fx < x0 + textW && fy < y0 + textH)
-                                on = TextAt(text, (fx - x0) / scale, 7f - (fy - y0) / scale);
+                                on = PixelFont.TextAt(text, (fx - x0) / scale, 7f - (fy - y0) / scale);
                             if (on) cover += 1f / 16f;
                         }
                     // A thin darker frame keeps banners readable against each other.
@@ -271,50 +271,6 @@ namespace RubberbandRacing.EditorTools
                     px[(r.y + y) * size + r.x + x] = c;
                 }
         }
-
-        /// <summary>Is glyph-space point (gx along the text, gy down from the top of a 7-pixel line) inside a letter?</summary>
-        static bool TextAt(string text, float gx, float gy)
-        {
-            float x = 0f;
-            foreach (char ch in text)
-            {
-                float adv = ch == ' ' ? 4f : 6f;
-                if (gx < x + adv)
-                {
-                    if (ch == ' ' || !Font.TryGetValue(ch, out var rows)) return false;
-                    int cx = Mathf.FloorToInt(gx - x), cy = Mathf.FloorToInt(gy);
-                    if (cx < 0 || cx > 4 || cy < 0 || cy > 6) return false;
-                    return rows[cy][cx] == '#';
-                }
-                x += adv;
-            }
-            return false;
-        }
-
-        /// <summary>A blocky 5 × 7 pixel font, just the letters the banners use.</summary>
-        static readonly System.Collections.Generic.Dictionary<char, string[]> Font = new System.Collections.Generic.Dictionary<char, string[]>
-        {
-            ['A'] = new[] { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" },
-            ['B'] = new[] { "####.", "#...#", "#...#", "####.", "#...#", "#...#", "####." },
-            ['C'] = new[] { ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###." },
-            ['E'] = new[] { "#####", "#....", "#....", "####.", "#....", "#....", "#####" },
-            ['F'] = new[] { "#####", "#....", "#....", "####.", "#....", "#....", "#...." },
-            ['G'] = new[] { ".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####" },
-            ['I'] = new[] { ".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###." },
-            ['L'] = new[] { "#....", "#....", "#....", "#....", "#....", "#....", "#####" },
-            ['N'] = new[] { "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#" },
-            ['O'] = new[] { ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." },
-            ['P'] = new[] { "####.", "#...#", "#...#", "####.", "#....", "#....", "#...." },
-            ['R'] = new[] { "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#" },
-            ['S'] = new[] { ".####", "#....", "#....", ".###.", "....#", "....#", "####." },
-            ['T'] = new[] { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." },
-            ['U'] = new[] { "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." },
-            ['W'] = new[] { "#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#" },
-            ['Y'] = new[] { "#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.." },
-            ['Z'] = new[] { "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####" },
-            ['1'] = new[] { "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###." },
-            ['2'] = new[] { ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####" },
-        };
 
         static Material LoadOrCreate(string path, Shader shader)
         {
