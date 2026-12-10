@@ -17,6 +17,42 @@ namespace RubberbandRacing.Track
         /// road is raised above it (bridge decks, embankment edges). Without a ground, down to y = -0.5.
         /// </summary>
         public static Mesh BuildRoad(TrackSamples t, float width, GroundSurface ground = null, bool[] deck = null)
+            => RoadBufs(t, width, ground, deck).ToMesh();
+
+        /// <summary>The road's arrays (pure, thread-safe; M6l). <see cref="RoadBuffers.ToMesh"/> and <see cref="RoadBuffers.ToColliderMesh"/> on the main thread.</summary>
+        public class RoadBuffers
+        {
+            public List<Vector3> verts, normals;
+            public List<Vector2> uvs;
+            public List<int> road, skirts;
+            /// <summary>The road surface's vertices come first (two per ring).</summary>
+            public int surfaceVertices;
+
+            public Mesh ToMesh()
+            {
+                var mesh = new Mesh { name = "TrackRoad", indexFormat = IndexFormat.UInt32 };
+                mesh.SetVertices(verts);
+                mesh.SetNormals(normals);
+                mesh.SetUVs(0, uvs);
+                mesh.subMeshCount = 2;
+                mesh.SetTriangles(road, 0);
+                mesh.SetTriangles(skirts, 1);
+                mesh.RecalculateBounds();
+                return mesh;
+            }
+
+            /// <summary>Road surface only (no skirts), for the MeshCollider the wheels drive on.</summary>
+            public Mesh ToColliderMesh()
+            {
+                var mesh = new Mesh { name = "TrackRoadCollider", indexFormat = IndexFormat.UInt32 };
+                mesh.SetVertices(verts, 0, surfaceVertices);
+                mesh.SetTriangles(road, 0);
+                mesh.RecalculateBounds();
+                return mesh;
+            }
+        }
+
+        public static RoadBuffers RoadBufs(TrackSamples t, float width, GroundSurface ground = null, bool[] deck = null)
         {
             int n = t.Count;
             var verts = new List<Vector3>(n * 2 + 8);
@@ -37,6 +73,7 @@ namespace RubberbandRacing.Track
                 verts.Add(p - r * half); normals.Add(up); uvs.Add(new Vector2(0f, v));
                 verts.Add(p + r * half); normals.Add(up); uvs.Add(new Vector2(1f, v));
             }
+            int surfaceVertices = verts.Count;
             for (int i = 0; i < n; i++)
             {
                 int a = i * 2, b = a + 2;
@@ -75,28 +112,11 @@ namespace RubberbandRacing.Track
                 }
             }
 
-            var mesh = new Mesh { name = "TrackRoad", indexFormat = IndexFormat.UInt32 };
-            mesh.SetVertices(verts);
-            mesh.SetNormals(normals);
-            mesh.SetUVs(0, uvs);
-            mesh.subMeshCount = 2;
-            mesh.SetTriangles(road, 0);
-            mesh.SetTriangles(skirts, 1);
-            mesh.RecalculateBounds();
-            return mesh;
+            return new RoadBuffers { verts = verts, normals = normals, uvs = uvs, road = road, skirts = skirts, surfaceVertices = surfaceVertices };
         }
 
         /// <summary>Road surface only (no skirts), for the MeshCollider the wheels drive on.</summary>
-        public static Mesh BuildRoadCollider(TrackSamples t, float width)
-        {
-            var full = BuildRoad(t, width);
-            var mesh = new Mesh { name = "TrackRoadCollider", indexFormat = IndexFormat.UInt32 };
-            mesh.SetVertices(full.vertices);
-            mesh.SetTriangles(full.GetTriangles(0), 0);
-            mesh.RecalculateBounds();
-            if (Application.isPlaying) Object.Destroy(full); else Object.DestroyImmediate(full);
-            return mesh;
-        }
+        public static Mesh BuildRoadCollider(TrackSamples t, float width) => RoadBufs(t, width).ToColliderMesh();
 
         /// <summary>Samples that pass over another, lower section of road (within its width plus a little).</summary>
         static bool[] OverLowerRoad(TrackSamples t, float width)

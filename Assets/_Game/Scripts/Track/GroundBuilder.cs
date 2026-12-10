@@ -16,12 +16,41 @@ namespace RubberbandRacing.Track
         public const float FineCell = 5f, CoarseCell = 40f, Margin = 400f, OuterHalf = 7000f;
         const int FineChunk = 64, CoarseChunk = 50;
 
+        /// <summary>The ground's meshes as arrays (pure, so it can run on a worker thread; M6l).</summary>
+        public class Plan
+        {
+            public readonly List<(string objectName, MeshData mesh)> chunks = new List<(string, MeshData)>();
+            public MeshData skirt;
+            /// <summary>Lowest ground height built (the horizon plain goes under it).</summary>
+            public float minHeight;
+        }
+
         /// <param name="minHeight">Lowest ground height built (the horizon plain goes under it).</param>
         public static GameObject Build(Transform parent, GroundSurface g, Material material, out float minHeight, bool colliders = true)
         {
+            var plan = MakePlan(g);
+            minHeight = plan.minHeight;
+            var root = CreateRoot(parent);
+            foreach (var c in plan.chunks)
+            {
+                var go = AddPart(root.transform, c.objectName, c.mesh.ToMesh(), material);
+                if (colliders) go.AddComponent<MeshCollider>().sharedMesh = go.GetComponent<MeshFilter>().sharedMesh;
+            }
+            if (plan.skirt != null) AddPart(root.transform, "Skirt", plan.skirt.ToMesh(), material);
+            return root;
+        }
+
+        public static GameObject CreateRoot(Transform parent)
+        {
             var root = new GameObject("Ground");
             root.transform.SetParent(parent, false);
+            return root;
+        }
 
+        /// <summary>The ground's heights, zones and chunk meshes (thread-safe: no Unity objects).</summary>
+        public static Plan MakePlan(GroundSurface g)
+        {
+            var plan = new Plan();
             // Fine region: the track plus a margin, snapped to the coarse grid.
             Rect tr = g.TrackRect;
             float x0 = Snap(tr.xMin - Margin, false), z0 = Snap(tr.yMin - Margin, false);
@@ -38,8 +67,8 @@ namespace RubberbandRacing.Track
                 }
             for (int cj = 0; cj < fz; cj += FineChunk)
                 for (int ci = 0; ci < fx; ci += FineChunk)
-                    AddChunk(root.transform, "Fine", fine, fineZones, fx, fz, x0, z0, FineCell, ci, cj, FineChunk, null, material, colliders);
-            AddSkirt(root.transform, fine, fineZones, fx, fz, x0, z0, material);
+                    AddChunk(plan, "Fine", fine, fineZones, fx, fz, x0, z0, FineCell, ci, cj, FineChunk, null);
+            plan.skirt = Skirt(fine, fineZones, fx, fz, x0, z0);
 
             // Coarse ring around it, centred on the track.
             Vector2 c = new Vector2(Mathf.Round(g.Centre.x / CoarseCell) * CoarseCell, Mathf.Round(g.Centre.y / CoarseCell) * CoarseCell);
@@ -55,14 +84,28 @@ namespace RubberbandRacing.Track
                     coarse[k] = g.FieldAt(x, z);
                     coarseZones[k] = ZoneColour(g.Distance.At(x, z));
                 }
-            minHeight = float.MaxValue;
+            float minHeight = float.MaxValue;
             foreach (var v in fine) minHeight = Mathf.Min(minHeight, v);
             foreach (var v in coarse) minHeight = Mathf.Min(minHeight, v);
+            plan.minHeight = minHeight;
             System.Func<float, float, bool> hole = (cx, cz) => cx >= x0 - 0.1f && cx + CoarseCell <= x1 + 0.1f && cz >= z0 - 0.1f && cz + CoarseCell <= z1 + 0.1f;
             for (int cj = 0; cj < cn; cj += CoarseChunk)
                 for (int ci = 0; ci < cn; ci += CoarseChunk)
-                    AddChunk(root.transform, "Coarse", coarse, coarseZones, cn, cn, ox, oz, CoarseCell, ci, cj, CoarseChunk, hole, material, colliders);
-            return root;
+                    AddChunk(plan, "Coarse", coarse, coarseZones, cn, cn, ox, oz, CoarseCell, ci, cj, CoarseChunk, hole);
+            return plan;
+        }
+
+        /// <summary>One ground mesh under the ground root, not casting shadows.</summary>
+        public static GameObject AddPart(Transform parent, string name, Mesh mesh, Material material)
+        {
+            var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = material;
+            // Gentle hills under a high sun barely shade themselves; skipping the ground saves the 600 m cascades a lot.
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            return go;
         }
 
         /// <summary>Terrain zones (see <see cref="GroundSurface.Zones"/>) as a vertex colour.</summary>
@@ -100,8 +143,8 @@ namespace RubberbandRacing.Track
 
         static float Snap(float v, bool up) => (up ? Mathf.Ceil(v / CoarseCell) : Mathf.Floor(v / CoarseCell)) * CoarseCell;
 
-        static void AddChunk(Transform parent, string name, float[] h, Color32[] zones, int nx, int nz, float ox, float oz, float cell,
-            int ci, int cj, int size, System.Func<float, float, bool> hole, Material material, bool collider)
+        static void AddChunk(Plan plan, string name, float[] h, Color32[] zones, int nx, int nz, float ox, float oz, float cell,
+            int ci, int cj, int size, System.Func<float, float, bool> hole)
         {
             int w = Mathf.Min(size, nx - ci), d = Mathf.Min(size, nz - cj);
             var verts = new Vector3[(w + 1) * (d + 1)];
@@ -133,26 +176,14 @@ namespace RubberbandRacing.Track
                     tris.Add(b); tris.Add(c); tris.Add(e);
                 }
             if (tris.Count == 0) return;
-            var mesh = new Mesh { name = "TrackGround" + name, indexFormat = verts.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
-            mesh.vertices = verts;
-            mesh.normals = normals;
-            mesh.uv = uvs;
-            mesh.colors32 = cols;
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateBounds();
-
-            var go = new GameObject($"{name} {ci}/{cj}", typeof(MeshFilter), typeof(MeshRenderer));
-            go.transform.SetParent(parent, false);
-            go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            var mr = go.GetComponent<MeshRenderer>();
-            mr.sharedMaterial = material;
-            // Gentle hills under a high sun barely shade themselves; skipping the ground saves the 600 m cascades a lot.
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            if (collider) go.AddComponent<MeshCollider>().sharedMesh = mesh;
+            plan.chunks.Add(($"{name} {ci}/{cj}", new MeshData
+            {
+                name = "TrackGround" + name, vertices = verts, normals = normals, uv = uvs, colors = cols, triangles = tris.ToArray(),
+            }));
         }
 
         /// <summary>A 6 m curtain hanging from the fine grid's outer edge, hiding any gap to the coarse ring.</summary>
-        static void AddSkirt(Transform parent, float[] h, Color32[] zones, int nx, int nz, float ox, float oz, Material material)
+        static MeshData Skirt(float[] h, Color32[] zones, int nx, int nz, float ox, float oz)
         {
             var edge = new List<(int i, int j)>();
             for (int i = 0; i < nx; i++) edge.Add((i, 0));
@@ -182,14 +213,7 @@ namespace RubberbandRacing.Track
                 tris[t + 6] = a; tris[t + 7] = a + 1; tris[t + 8] = b;
                 tris[t + 9] = a + 1; tris[t + 10] = b + 1; tris[t + 11] = b;
             }
-            var mesh = new Mesh { name = "TrackGroundSkirt", indexFormat = IndexFormat.UInt32, vertices = verts, normals = normals, colors32 = cols, triangles = tris };
-            mesh.RecalculateBounds();
-            var go = new GameObject("Skirt", typeof(MeshFilter), typeof(MeshRenderer));
-            go.transform.SetParent(parent, false);
-            go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            var r = go.GetComponent<MeshRenderer>();
-            r.sharedMaterial = material;
-            r.shadowCastingMode = ShadowCastingMode.Off;
+            return new MeshData { name = "TrackGroundSkirt", vertices = verts, normals = normals, colors = cols, triangles = tris };
         }
     }
 }

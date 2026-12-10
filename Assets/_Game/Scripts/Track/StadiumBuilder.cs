@@ -143,6 +143,13 @@ namespace RubberbandRacing.Track
 
         public static BarrierMeshes BuildBarriers(StadiumPlan p, Color accent)
         {
+            var (visual, collider) = BarrierBufs(p, accent);
+            return new BarrierMeshes { visual = visual.ToMesh("TrackBarriers"), collider = collider.ToMesh("TrackBarrierCollider") };
+        }
+
+        /// <summary>The barriers' visual and collider buffers (thread-safe: no Unity objects; M6l).</summary>
+        public static (Buf visual, Buf collider) BarrierBufs(StadiumPlan p, Color accent)
+        {
             var t = p.Samples;
             int n = t.Count;
             var b = new Buf();
@@ -199,7 +206,7 @@ namespace RubberbandRacing.Track
             }
             BuildBanners(p, b);
             BuildFences(p, b);
-            return new BarrierMeshes { visual = b.ToMesh("TrackBarriers"), collider = col.ToMesh("TrackBarrierCollider") };
+            return (b, col);
         }
 
         static void Cap(Buf b, Vector2[] prof, System.Func<Vector2, Vector3> at, Vector3 facing, Color c)
@@ -308,7 +315,10 @@ namespace RubberbandRacing.Track
 
         // ── grandstands ─────────────────────────────────────────────────────────────────────
         /// <summary>One grandstand with its crowd, roof, flags and front banners.</summary>
-        public static Mesh BuildStand(StadiumPlan.Stand s, Color accent, int seed)
+        public static Mesh BuildStand(StadiumPlan.Stand s, Color accent, int seed) => StandBuf(s, accent, seed).ToMesh("TrackStand");
+
+        /// <summary>A grandstand's buffer (thread-safe; M6l).</summary>
+        public static Buf StandBuf(StadiumPlan.Stand s, Color accent, int seed)
         {
             var b = new Buf();
             uint rng = (uint)(seed * 9781 + 7);
@@ -447,7 +457,7 @@ namespace RubberbandRacing.Track
                     b.Box(c, A * 0.11f, O * 0.11f, baseY + bodyH, baseY + bodyH + 0.24f, skin, anim);
                 }
             }
-            return b.ToMesh("TrackStand");
+            return b;
         }
 
         // ── light towers ────────────────────────────────────────────────────────────────────

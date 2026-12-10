@@ -69,10 +69,17 @@ namespace RubberbandRacing.Track
 
         public static TrackSamples FromSpline(Spline spline, float spacing)
         {
-            float len = spline.GetLength();
-            int dense = Mathf.Max(64, Mathf.CeilToInt(len / 0.5f));
-            var pts = new List<Vector3>(dense);
-            for (int i = 0; i < dense; i++) pts.Add((Vector3)spline.EvaluatePosition((float)i / dense));
+            // Curve by curve (~0.5 m apart), then resampled by arc length. Not spline.GetLength/EvaluatePosition: their
+            // length tables use a Temp native allocation, which fails off the main thread (generation runs on a worker, M6l).
+            int curves = spline.Closed ? spline.Count : spline.Count - 1;
+            var pts = new List<Vector3>();
+            for (int c = 0; c < curves; c++)
+            {
+                var curve = spline.GetCurve(c);
+                int steps = Mathf.Max(2, Mathf.CeilToInt(CurveUtility.ApproximateLength(curve) / 0.5f));
+                for (int i = 0; i < steps; i++) pts.Add((Vector3)CurveUtility.EvaluatePosition(curve, (float)i / steps));
+            }
+            if (!spline.Closed && curves > 0) pts.Add((Vector3)CurveUtility.EvaluatePosition(spline.GetCurve(curves - 1), 1f));
             return FromPolyline(pts, spacing);
         }
 

@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -47,26 +49,121 @@ namespace RubberbandRacing.Track
         /// <summary>Extra height (m, world) the paint and kerbs keep above the road while squashed (same reason).</summary>
         const float SwellOverlayLift = 0.12f;
 
+        /// <summary>True once the build has finished (a world from <see cref="BuildRoutine"/> is inactive until then).</summary>
+        public bool Ready { get; private set; }
+
+        /// <summary>Builds the whole world at once (the track lab, tests). The race builds it over frames with <see cref="BuildRoutine"/>.</summary>
         public static TrackWorld Build(TrackSamples samples, float width, HeightField field, TrackArt art, Transform parent = null, float groundSize = 120000f)
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            TrackWorld world = null;
+            Drain(BuildRoutine(samples, width, field, art, w => world = w, parent, true, groundSize, float.PositiveInfinity));
+            return world;
+        }
+
+        static void Drain(IEnumerator e)
+        {
+            while (e.MoveNext()) System.Threading.Thread.Yield();
+        }
+
+        /// <summary>What can be worked out off the main thread (M6l): every plan and the heavy mesh buffers.</summary>
+        class Plans
+        {
+            public GroundSurface ground;
+            public TrackDressing dressing;
+            public bool[] deck;
+            public StadiumPlan stadium;
+            public List<FoliageInstance> foliage;
+            public GroundBuilder.Plan groundPlan;
+            public TrackMeshBuilder.RoadBuffers road;
+            public TrackDetailBuilder.Buf runoff;
+            public StadiumBuilder.Buf barriers, barrierCollider;
+            public StadiumBuilder.Buf[] stands;
+            public Color accent;
+            public StageTimer timer = new StageTimer();
+
+            /// <summary>Makes every plan, in parallel where they don't depend on each other.</summary>
+            public static Plans Make(TrackSamples samples, float width, HeightField field, Color[] accents, bool stadium, bool foliage)
+            {
+                var p = new Plans();
+                var t = p.timer;
+                var dressing = Task.Run(() => TrackDressing.Plan(samples, width));
+                p.ground = new GroundSurface(samples, width, field);
+                p.deck = TrackDetailBuilder.DeckSamples(samples, p.ground);
+                var ground = Task.Run(() => GroundBuilder.MakePlan(p.ground));
+                var road = Task.Run(() => TrackMeshBuilder.RoadBufs(samples, width, p.ground, p.deck));
+                var d = p.dressing = dressing.Result;
+                p.accent = accents == null || accents.Length == 0 ? Color.blue : accents[((d.AccentIndex % accents.Length) + accents.Length) % accents.Length];
+                t.Lap("surface");
+                var runoff = Task.Run(() => TrackDetailBuilder.RunoffBuf(d, p.ground, p.deck));
+                p.stadium = StadiumPlan.Plan(d, p.ground, p.deck);
+                var trees = foliage ? Task.Run(() => FoliagePlacer.Plan(p.ground, samples, p.stadium.Blocked)) : null;
+                if (stadium)
+                {
+                    (p.barriers, p.barrierCollider) = StadiumBuilder.BarrierBufs(p.stadium, p.accent);
+                    p.stands = new StadiumBuilder.Buf[p.stadium.Stands.Count];
+                    for (int k = 0; k < p.stands.Length; k++) p.stands[k] = StadiumBuilder.StandBuf(p.stadium.Stands[k], p.accent, d.AccentIndex * 13 + k);
+                }
+                t.Lap("stadium");
+                p.road = road.Result;
+                p.runoff = runoff.Result;
+                p.groundPlan = ground.Result;
+                if (trees != null) p.foliage = trees.Result;
+                t.Lap("the rest");
+                return p;
+            }
+        }
+
+        /// <summary>
+        /// Builds the world over several frames (M6l: during the start pick, without a hitch). The plans and heavy mesh
+        /// buffers are made on a worker thread, colliders are cooked on one too (<see cref="Physics.BakeMesh"/>), and the
+        /// main thread creates objects for at most <paramref name="frameBudgetMs"/> per frame. The world stays inactive
+        /// (nothing renders, no colliders) until <see cref="Ready"/>; <paramref name="created"/> gets it at the start, so
+        /// the caller can destroy it to cancel the build.
+        /// </summary>
+        public static IEnumerator BuildRoutine(TrackSamples samples, float width, HeightField field, TrackArt art, System.Action<TrackWorld> created,
+            Transform parent = null, bool visible = true, float groundSize = 120000f, float frameBudgetMs = 6f)
+        {
+            var sw = new StageTimer();
             var root = new GameObject("TrackWorld");
+            root.SetActive(false);
             if (parent) root.transform.SetParent(parent, false);
             var world = root.AddComponent<TrackWorld>();
             world._art = art;
             world._width = width;
             world.Samples = samples;
-            world.Ground = new GroundSurface(samples, width, field);
-            Shader.SetGlobalFloat(GroundDetailId, 1f);
-            var d = world.Dressing = TrackDressing.Plan(samples, width);
-            world.Accent = art ? art.Accent(d.AccentIndex) : Color.blue;
-            var deck = TrackDetailBuilder.DeckSamples(samples, world.Ground);
+            world.Visible = visible;
+            created?.Invoke(world);
 
-            var road = Part(root.transform, "Road", TrackMeshBuilder.BuildRoad(samples, width, world.Ground, deck),
+            // ── Worker thread: the plans and the big buffers. ──
+            var accents = art && art.accents != null ? (Color[])art.accents.Clone() : null;
+            bool stadiumArt = art && art.dressing, foliageArt = art && art.foliage;
+            var task = Task.Run(() => Plans.Make(samples, width, field, accents, stadiumArt, foliageArt));
+            sw.Lap("start");
+            sw.Pause();
+            while (!task.IsCompleted) yield return null;
+            sw.Resume();
+            if (!world) yield break;
+            if (task.IsFaulted) throw task.Exception.InnerException ?? task.Exception;
+            var plans = task.Result;
+            sw.Lap("wait plans");
+
+            world.Ground = plans.ground;
+            var d = world.Dressing = plans.dressing;
+            world.Accent = art ? plans.accent : Color.blue;
+            var deck = plans.deck;
+            Shader.SetGlobalFloat(GroundDetailId, 1f);
+            // Meshes whose colliders get cooked off the main thread before the world is switched on.
+            var cook = new List<(GameObject go, Mesh mesh)>();
+
+            // Runs between parts: waits for the next frame once this one's budget is used up.
+            bool Due() => sw.SliceMs > frameBudgetMs;
+
+            var road = Part(root.transform, "Road", plans.road.ToMesh(),
                 art ? art.road : null, art && art.skirt ? art.skirt : art ? art.road : null);
             road.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On; // bridges shade the road below
-            world.Road = road.AddComponent<MeshCollider>();
-            world.Road.sharedMesh = TrackMeshBuilder.BuildRoadCollider(samples, width);
+            cook.Add((road, plans.road.ToColliderMesh()));
+            sw.Lap("road");
+            if (Due()) { sw.Pause(); yield return null; sw.Resume(); if (!world) yield break; }
 
             // Everything painted on or standing on the road edge, lifted together during the swell.
             world._overlays = new GameObject("Overlays").transform;
@@ -82,57 +179,96 @@ namespace RubberbandRacing.Track
             world.AddFades(kerbs);
             world._fades.Add(new Fade { r = line.GetComponent<Renderer>(), slot = 0, prop = StrengthId, from = Color.clear, to = Color.white, isFloat = true });
             world.Kerbs = KerbMap.Current = new KerbMap(d);
+            sw.Lap("overlays");
+            if (Due()) { sw.Pause(); yield return null; sw.Resume(); if (!world) yield break; }
 
             var bridges = TrackDetailBuilder.BuildBridges(samples, width, world.Ground, deck);
             var bridgeGo = Part(root.transform, "Bridges", bridges.visual, art ? art.concrete : null, art ? art.paintAccent : null);
             bridgeGo.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
             world.Tint(bridgeGo, 1);
             world.AddFades(bridgeGo);
-            if (bridges.collider.vertexCount > 0)
-            {
-                world._parapets = bridgeGo.AddComponent<MeshCollider>();
-                world._parapets.sharedMesh = bridges.collider;
-            }
+            if (bridges.collider.vertexCount > 0) cook.Add((bridgeGo, bridges.collider));
             else Destroy(bridges.collider);
+            sw.Lap("bridges");
 
             // The stadium park around the track (M6g: mown lawn, outer grass, backdrop hills), then a level plain to the
             // horizon at the height the ground's outer ring flattens to.
             var groundMat = art ? (art.ground ? art.ground : art.grass) : null;
-            world._ground = GroundBuilder.Build(root.transform, world.Ground, groundMat, out _);
+            world._ground = GroundBuilder.CreateRoot(root.transform);
+            foreach (var c in plans.groundPlan.chunks)
+            {
+                var mesh = c.mesh.ToMesh();
+                cook.Add((GroundBuilder.AddPart(world._ground.transform, c.objectName, mesh, groundMat), mesh));
+                if (Due()) { sw.Pause(); yield return null; sw.Resume(); if (!world) yield break; }
+            }
+            if (plans.groundPlan.skirt != null) GroundBuilder.AddPart(world._ground.transform, "Skirt", plans.groundPlan.skirt.ToMesh(), groundMat);
+            sw.Lap("ground");
+
             // Gravel lies on the ground, so it moves with it in the swell.
-            var runoffMesh = TrackDetailBuilder.BuildRunoff(d, world.Ground, deck);
+            var runoffMesh = plans.runoff.ToMesh("TrackRunoff");
             if (runoffMesh.vertexCount > 0)
             {
                 var runoff = Part(world._ground.transform, "Runoff", runoffMesh, art ? art.gravel : null);
                 runoff.GetComponent<MeshRenderer>().receiveShadows = true;
-                world._runoff = runoff.AddComponent<MeshCollider>();
-                world._runoff.sharedMesh = runoffMesh;
-                TrackSurfaces.Register(world._runoff, Surface.Gravel);
+                cook.Add((runoff, runoffMesh));
                 if (art && art.gravel)
                     world._fades.Add(new Fade { r = runoff.GetComponent<Renderer>(), slot = 0, prop = BaseColorId, from = art.gravelAsGrass, to = art.gravel.GetColor(BaseColorId) });
             }
             else Destroy(runoffMesh);
+            sw.Lap("runoff");
+            if (Due()) { sw.Pause(); yield return null; sw.Resume(); if (!world) yield break; }
 
             // Barriers, banners, corner signs, grandstands and light towers (M6i), on the ground like the gravel.
-            var stadium = world.Stadium = StadiumPlan.Plan(d, world.Ground, deck);
-            if (art && art.dressing) world.BuildStadium(stadium, art.dressing);
+            var stadium = world.Stadium = plans.stadium;
+            if (stadiumArt)
+            {
+                var e = world.BuildStadium(plans, art.dressing, cook);
+                while (e.MoveNext())
+                    if (Due()) { sw.Pause(); yield return null; sw.Resume(); if (!world) yield break; }
+            }
+            sw.Lap("stadium");
 
             // Trees and bushes (M6h), on the ground so they follow it in the swell, clear of the stands.
-            if (art && art.foliage)
-            {
-                var plan = FoliagePlacer.Plan(world.Ground, samples, stadium.Blocked);
-                world.Foliage = FoliageRenderer.Create(world._ground.transform, plan, art.foliage, world);
-            }
-
+            if (foliageArt && plans.foliage != null)
+                world.Foliage = FoliageRenderer.Create(world._ground.transform, plans.foliage, art.foliage, world);
             world._plain = GroundBuilder.BuildPlain(root.transform, world.Ground, groundMat, groundSize);
+            sw.Lap("foliage");
 
-            Debug.Log($"[TrackWorld] Built in {sw.ElapsedMilliseconds} ms ({d.Corners.Count} corners, {d.Arrows.Count} arrows, " +
+            // ── Worker thread: cook the colliders, so switching the world on doesn't. ──
+            var ids = new EntityId[cook.Count];
+            for (int k = 0; k < cook.Count; k++) ids[k] = cook[k].mesh.GetEntityId();
+            var bake = Task.Run(() => { foreach (var id in ids) Physics.BakeMesh(id, false); });
+            sw.Pause();
+            while (!bake.IsCompleted) yield return null;
+            sw.Resume();
+            if (!world) yield break;
+            if (bake.IsFaulted) Debug.LogException(bake.Exception);
+            foreach (var (go, mesh) in cook)
+            {
+                var mc = go.AddComponent<MeshCollider>();
+                mc.sharedMesh = mesh;
+                if (go.name == "Road") world.Road = mc;
+                else if (go.name == "Bridges") world._parapets = mc;
+                else if (go.name == "Runoff") { world._runoff = mc; TrackSurfaces.Register(mc, Surface.Gravel); }
+                else if (go.name == "Barriers") world._barriers = mc;
+            }
+            sw.Lap("colliders");
+            if (Due()) { sw.Pause(); yield return null; sw.Resume(); if (!world) yield break; }
+
+            world.SetVisible(visible);
+            root.SetActive(true);
+            world.Ready = true;
+            sw.Lap("activate");
+
+            Debug.Log($"[TrackWorld] Built: {sw.TotalMs} ms on the main thread over {sw.Frames} frames (worst {sw.LongestSliceMs} ms), " +
+                $"{sw.WallMs} ms in all ({sw}; worker: {plans.timer}; {d.Corners.Count} corners, {d.Arrows.Count} arrows, " +
                 $"{stadium.Signs.Count} signs, {stadium.Stands.Count} stands, {(world.Foliage ? world.Foliage.InstanceCount : 0)} trees/bushes)");
-            return world;
         }
 
-        void BuildStadium(StadiumPlan plan, Material mat)
+        /// <summary>The stadium's objects, one part per step (the caller yields between steps when its frame budget is used).</summary>
+        IEnumerator BuildStadium(Plans plans, Material mat, List<(GameObject, Mesh)> cook)
         {
+            var plan = plans.stadium;
             _stadium = new GameObject("Stadium");
             var root = _stadium.transform;
             root.SetParent(_ground.transform, false);
@@ -141,21 +277,19 @@ namespace RubberbandRacing.Track
             Shader.SetGlobalColor(DressRoadId, _art.roadAverage);
             Shader.SetGlobalFloat(DressFadeId, 1f);
 
-            var barriers = StadiumBuilder.BuildBarriers(plan, Accent);
-            var bGo = Part(root, "Barriers", barriers.visual, mat);
+            var bGo = Part(root, "Barriers", plans.barriers.ToMesh("TrackBarriers"), mat);
             bGo.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
-            if (barriers.collider.vertexCount > 0)
-            {
-                _barriers = bGo.AddComponent<MeshCollider>();
-                _barriers.sharedMesh = barriers.collider;
-            }
-            else Destroy(barriers.collider);
+            var collider = plans.barrierCollider.ToMesh("TrackBarrierCollider");
+            if (collider.vertexCount > 0) cook.Add((bGo, collider));
+            else Destroy(collider);
+            yield return null;
             Part(root, "Signs", StadiumBuilder.BuildSigns(plan), mat).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
             Part(root, "Towers", StadiumBuilder.BuildTowers(plan), mat).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+            yield return null;
             for (int k = 0; k < plan.Stands.Count; k++)
             {
                 var s = plan.Stands[k];
-                var go = Part(root, $"Stand{k + 1}", StadiumBuilder.BuildStand(s, Accent, Dressing.AccentIndex * 13 + k), mat);
+                var go = Part(root, $"Stand{k + 1}", plans.stands[k].ToMesh("TrackStand"), mat);
                 go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
                 // One box keeps cars out of the stand's front and rows.
                 var c = new GameObject("Collider");
@@ -164,6 +298,7 @@ namespace RubberbandRacing.Track
                 c.transform.SetPositionAndRotation(s.Point(s.length * 0.5f, depth * 0.5f, (s.foot - s.origin.y) + height * 0.5f),
                     Quaternion.LookRotation(s.outward, Vector3.up));
                 c.AddComponent<BoxCollider>().size = new Vector3(s.length, height, depth);
+                yield return null;
             }
             if (plan.Stands.Count > 0) root.gameObject.AddComponent<Audio.StadiumCrowd>().Init(plan);
             _archMaterial = new Material(mat) { name = "DressingArch" };

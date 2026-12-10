@@ -33,6 +33,7 @@ namespace RubberbandRacing.Race
         GamePhaseManager _gm;
         bool _attached;
         TrackWorld _world;
+        Coroutine _building;
         RaceTrack _worldTrack;
         bool _startLineSet;
         ScaleSwapTransition _dive;
@@ -86,6 +87,9 @@ namespace RubberbandRacing.Race
             var track = RaceTrack.Current;
             if (track == null || !track.Valid) return;
             if (_world == null || _worldTrack != track) BuildWorld(track);
+            // It is built over several frames (M6l); nothing below needs it until it is ready.
+            if (!_world || !_world.Ready) return;
+            if (TrackWorld.Current != _world) TrackWorld.Current = _world;
             if (!_startLineSet && _gm.StartChosen.Value)
             {
                 _world.SetStartLine(track.grid, _gm.StartDistance.Value, _gm.StartReversed.Value);
@@ -110,12 +114,12 @@ namespace RubberbandRacing.Race
         void BuildWorld(RaceTrack track)
         {
             if (_world) Destroy(_world.gameObject);
-            _world = TrackWorld.Build(track.Samples, track.Width, track.Layout.field, art);
-            _world.SetVisible(false);
-            TrackWorld.Current = _world;
+            if (_building != null) StopCoroutine(_building);
+            _world = null;
+            // Hidden until the dive's swap; built over frames while the start is picked (no hitch, M6l).
+            _building = StartCoroutine(TrackWorld.BuildRoutine(track.Samples, track.Width, track.Layout.field, art, w => _world = w, null, false));
             _worldTrack = track;
             _startLineSet = false;
-            Debug.Log("[RaceView] Track world built");
         }
 
         // ── Dive ───────────────────────────────────────────────────────────────────────────
@@ -294,6 +298,8 @@ namespace RubberbandRacing.Race
             if (_dive) Destroy(_dive.gameObject);
             _dive = null;
             _diveDone = false;
+            if (_building != null) StopCoroutine(_building);
+            _building = null;
             if (_world) Destroy(_world.gameObject);
             _world = null;
             _worldTrack = null;

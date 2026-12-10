@@ -60,6 +60,9 @@ namespace RubberbandRacing.Race
 
         // ── Server ─────────────────────────────────────────────────────────────────────────
         /// <summary>Spawns a car per band on the grid, in random order (they sit still until lights out).</summary>
+        static readonly Unity.Profiling.ProfilerMarker s_instantiate = new Unity.Profiling.ProfilerMarker("RaceManager.InstantiateCar"),
+            s_spawn = new Unity.Profiling.ProfilerMarker("RaceManager.SpawnCar");
+
         public void ServerSpawnCars(RaceTrack track, float startDistance, bool reversed, int laps)
         {
             if (!IsServer) return;
@@ -78,13 +81,14 @@ namespace RubberbandRacing.Race
             for (int i = 0; i < bands.Count; i++)
             {
                 var band = bands[i];
-                var no = Instantiate(prefab, slots[i].position + Vector3.up * 0.1f, slots[i].rotation);
+                NetworkObject no;
+                using (s_instantiate.Auto()) no = Instantiate(prefab, slots[i].position + Vector3.up * 0.1f, slots[i].rotation);
                 var car = no.GetComponent<NetworkCar>();
                 car.initName = band.DisplayName;
                 car.initColor = band.ColorIndex.Value;
                 car.initBot = band.IsBot.Value;
                 car.initSlot = i;
-                no.SpawnWithOwnership(band.OwnerClientId);
+                using (s_spawn.Auto()) no.SpawnWithOwnership(band.OwnerClientId);
             }
             Debug.Log($"[Race] Spawned {bands.Count} cars, {Laps.Value} laps");
         }

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using RubberbandRacing.Track;
 using UnityEngine;
 
@@ -6,7 +8,7 @@ namespace RubberbandRacing.Race
     /// <summary>
     /// The circuit of the current round: the generated track plus its start grid. Generation is deterministic, so
     /// the host and every client build identical copies from the winning band shape. The last result is cached, so
-    /// the host's server code and its own client view share one copy.
+    /// the host's server code and its own client view share one copy. Generation runs on worker threads (M6l).
     /// </summary>
     public class RaceTrack
     {
@@ -25,8 +27,6 @@ namespace RubberbandRacing.Race
         /// <summary>The track of the round in progress (set once the vote has a winner; null in the lobby).</summary>
         public static RaceTrack Current { get; set; }
 
-        static RaceTrack _cache;
-
         RaceTrack(Vector2[] shape)
         {
             bandShape = (Vector2[])shape.Clone();
@@ -39,13 +39,42 @@ namespace RubberbandRacing.Race
             }
         }
 
-        /// <summary>Generates (or returns the cached copy of) the track for a band shape.</summary>
-        public static RaceTrack Generate(Vector2[] shape)
+        // Generations started or done, newest last (M6l: the host starts every candidate's while the vote runs, so the
+        // winner's is ready when it ends; clients generate the winner's off the main thread).
+        static readonly List<(Vector2[] shape, Task<RaceTrack> task)> _cache = new List<(Vector2[], Task<RaceTrack>)>();
+        const int CacheSize = 12;
+
+        /// <summary>Starts generating the track for a band shape on a worker thread (or returns the one started already).</summary>
+        public static Task<RaceTrack> Prepare(Vector2[] shape)
         {
-            if (shape == null) return null;
-            if (_cache != null && Same(_cache.bandShape, shape)) return _cache;
-            _cache = new RaceTrack(shape);
-            return _cache;
+            if (shape == null) return Task.FromResult<RaceTrack>(null);
+            lock (_cache)
+            {
+                for (int i = _cache.Count - 1; i >= 0; i--)
+                    if (Same(_cache[i].shape, shape)) return _cache[i].task;
+                var copy = (Vector2[])shape.Clone();
+                var task = Task.Run(() => new RaceTrack(copy));
+                _cache.Add((copy, task));
+                if (_cache.Count > CacheSize) _cache.RemoveAt(0);
+                return task;
+            }
+        }
+
+        /// <summary>The track for a band shape if it is ready; otherwise starts it (see <see cref="Prepare"/>) and returns false.</summary>
+        public static bool TryGet(Vector2[] shape, out RaceTrack track)
+        {
+            var task = Prepare(shape);
+            track = task.IsCompleted ? Result(task) : null;
+            return task.IsCompleted;
+        }
+
+        /// <summary>Generates (or waits for the copy already started for) the track for a band shape.</summary>
+        public static RaceTrack Generate(Vector2[] shape) => shape == null ? null : Result(Prepare(shape));
+
+        static RaceTrack Result(Task<RaceTrack> task)
+        {
+            try { return task.Result; }
+            catch (System.AggregateException e) { throw e.InnerException ?? e; }
         }
 
         static bool Same(Vector2[] a, Vector2[] b)

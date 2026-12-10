@@ -275,7 +275,10 @@ namespace RubberbandRacing.Track
 
         // ── gravel run-off ──────────────────────────────────────────────────────────────────
         /// <summary>Gravel traps on the outside of fast corners, lying on the ground (also its collider).</summary>
-        public static Mesh BuildRunoff(TrackDressing d, GroundSurface ground, bool[] deck)
+        public static Mesh BuildRunoff(TrackDressing d, GroundSurface ground, bool[] deck) => RunoffBuf(d, ground, deck).ToMesh("TrackRunoff");
+
+        /// <summary>The gravel's buffer (thread-safe: no Unity objects; M6l).</summary>
+        public static Buf RunoffBuf(TrackDressing d, GroundSurface ground, bool[] deck)
         {
             var t = d.Samples;
             int n = t.Count;
@@ -318,7 +321,7 @@ namespace RubberbandRacing.Track
             }
             // Planar UVs (4 m per tile): the width varies, so ribbon UVs would stretch.
             for (int i = 0; i < b.v.Count; i++) b.uv[i] = new Vector2(b.v[i].x, b.v[i].z) * 0.25f;
-            return b.ToMesh("TrackRunoff");
+            return b;
         }
 
         // ── start / grid / sector markings ──────────────────────────────────────────────────

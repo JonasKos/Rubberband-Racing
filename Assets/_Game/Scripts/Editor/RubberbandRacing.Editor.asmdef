@@ -2,7 +2,9 @@
     "name": "RubberbandRacing.Editor",
     "rootNamespace": "RubberbandRacing.EditorTools",
     "references": [
-        "RubberbandRacing"
+        "RubberbandRacing",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
     ],
     "includePlatforms": [
         "Editor"

@@ -11,7 +11,8 @@ namespace RubberbandRacing.UI
     /// </summary>
     public class SettingsPanel : VisualElement
     {
-        const string QualityKey = "gfx.quality";
+        /// <summary>The graphics preset's name (M6l: Low, Medium, High, Ultra; the old index key is ignored).</summary>
+        const string QualityKey = "gfx.preset";
 
         static readonly (string label, Bus[] buses)[] Groups =
         {
@@ -30,8 +31,8 @@ namespace RubberbandRacing.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void ApplySaved()
         {
-            int q = PlayerPrefs.GetInt(QualityKey, -1);
-            if (q >= 0 && q < QualitySettings.names.Length) QualitySettings.SetQualityLevel(q, true);
+            int q = System.Array.IndexOf(QualitySettings.names, PlayerPrefs.GetString(QualityKey, ""));
+            if (q >= 0) QualitySettings.SetQualityLevel(q, true);
         }
 
         public SettingsPanel(System.Action close)
@@ -53,13 +54,13 @@ namespace RubberbandRacing.UI
 
             Add(Heading("Graphics"));
             var names = new List<string>(QualitySettings.names);
-            var quality = new DropdownField("Quality", names, QualitySettings.GetQualityLevel());
+            var quality = new DropdownField("Quality preset", names, QualitySettings.GetQualityLevel());
             quality.RegisterValueChangedCallback(e =>
             {
                 int i = names.IndexOf(e.newValue);
                 if (i < 0) return;
                 QualitySettings.SetQualityLevel(i, true);
-                PlayerPrefs.SetInt(QualityKey, i);
+                PlayerPrefs.SetString(QualityKey, e.newValue);
             });
             Add(quality);
             var full = new Toggle("Fullscreen") { value = Screen.fullScreen };

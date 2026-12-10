@@ -99,6 +99,8 @@ namespace RubberbandRacing.Net
             if (_gm == null || _gm.Phase.Value != GamePhase.StartPick) return;
             if (_overlayRound == _gm.Round.Value && _overlay) return;
             if (_gm.LastWinnerShapeBand != _gm.WinnerBand.Value || _gm.LastWinnerShape == null) return; // shape not here yet
+            // The track is generated on a worker thread (M6l); Update tries again until it is ready.
+            if (!RaceTrack.TryGet(_gm.LastWinnerShape, out _)) return;
             BuildOverlay(_gm.LastWinnerShape);
         }
 

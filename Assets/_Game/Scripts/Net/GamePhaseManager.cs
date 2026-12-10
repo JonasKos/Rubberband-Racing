@@ -288,6 +288,8 @@ namespace RubberbandRacing.Net
             ulong id = band.NetworkObjectId;
             _shapes[id] = points;
             if (!Candidates.Contains(id)) Candidates.Add(id);
+            // Generate its track in the background now, so the winner's is ready when the vote ends (M6l).
+            RaceTrack.Prepare(points);
             Debug.Log($"[Game] Candidate from {band.DisplayName} (seed {seed}, perimeter {perim:0.000} m)");
         }
 
@@ -380,14 +382,17 @@ namespace RubberbandRacing.Net
             ServerSetStart(Mathf.Max(0f, d), rev);
         }
 
+        static readonly Unity.Profiling.ProfilerMarker s_setPhase = new Unity.Profiling.ProfilerMarker("Game.SetPhase"),
+            s_spawnCars = new Unity.Profiling.ProfilerMarker("Game.SpawnCars");
+
         void ServerSetStart(float distance, bool reversed)
         {
             StartDistance.Value = distance;
             StartReversed.Value = reversed;
             StartChosen.Value = true;
             Debug.Log($"[Game] Start at {distance:0} m, {(reversed ? "reversed" : "native")}");
-            SetPhase(GamePhase.Transition, transitionTime);
-            if (Race) Race.ServerSpawnCars(_serverTrack, distance, reversed, Laps.Value);
+            using (s_setPhase.Auto()) SetPhase(GamePhase.Transition, transitionTime);
+            using (s_spawnCars.Auto()) if (Race) Race.ServerSpawnCars(_serverTrack, distance, reversed, Laps.Value);
         }
 
         // ── Announcements ──────────────────────────────────────────────────────────────────

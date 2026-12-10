@@ -65,6 +65,20 @@ namespace RubberbandRacing.Vehicle
         static int s_rankFrame = -1;
         static AudioListener s_listener;
 
+        /// <summary>The engine loops' names and synthesisers (on, off per rpm point), so <see cref="Sfx"/> can prewarm them.</summary>
+        public static (string name, System.Func<float[]> make)[] EngineLoops()
+        {
+            var list = new (string, System.Func<float[]>)[BandRpm.Length * 2];
+            for (int i = 0; i < BandRpm.Length; i++)
+            {
+                float rpm = BandRpm[i];
+                int k = i;
+                list[i * 2] = ($"EngineOn{rpm:0}", () => EngineSynth.Make(rpm, true, 100 + k));
+                list[i * 2 + 1] = ($"EngineOff{rpm:0}", () => EngineSynth.Make(rpm, false, 200 + k));
+            }
+            return list;
+        }
+
         void Awake()
         {
             _feel = GetComponent<CarFeel>();
@@ -75,8 +89,9 @@ namespace RubberbandRacing.Vehicle
                 s_off = new AudioClip[BandRpm.Length];
                 for (int i = 0; i < BandRpm.Length; i++)
                 {
-                    s_on[i] = Synth.ToClip($"EngineOn{BandRpm[i]:0}", EngineSynth.Make(BandRpm[i], true, 100 + i));
-                    s_off[i] = Synth.ToClip($"EngineOff{BandRpm[i]:0}", EngineSynth.Make(BandRpm[i], false, 200 + i));
+                    var loops = EngineLoops();
+                    s_on[i] = Synth.ToClip(loops[i * 2].name, Sfx.Data(loops[i * 2].name, loops[i * 2].make));
+                    s_off[i] = Synth.ToClip(loops[i * 2 + 1].name, Sfx.Data(loops[i * 2 + 1].name, loops[i * 2 + 1].make));
                 }
             }
             _on = new AudioSource[BandRpm.Length];

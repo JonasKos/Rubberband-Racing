@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace RubberbandRacing.Audio
@@ -349,7 +351,43 @@ namespace RubberbandRacing.Audio
             s_beep, s_out, s_tick, s_tickFinal, s_hover, s_click, s_vote, s_up, s_down, s_finish, s_room, s_crowd, s_music, s_whoosh;
         static AudioClip[] s_crackles, s_birds;
 
-        static AudioClip Get(ref AudioClip c, string name, System.Func<float[]> make) => c ? c : c = Synth.ToClip(name, make());
+        static AudioClip Get(ref AudioClip c, string name, System.Func<float[]> make) => c ? c : c = Synth.ToClip(name, Data(name, make));
+
+        // ── Prewarming (M6l) ─────────────────────────────────────────────────────────────────
+        // The slow sounds are synthesised on worker threads at startup, so their first use doesn't hitch (the crowd took
+        // ~0.6 s at the first stand, the lobby music ~0.5 s, the engine loops ~60 ms when the first car spawned).
+        static readonly Dictionary<string, Task<float[]>> s_prewarm = new Dictionary<string, Task<float[]>>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void Prewarm()
+        {
+            s_prewarm.Clear();
+            Start("LobbyMusic", Music.LobbyLoopData);
+            Start("RoomTone", RoomToneData);
+            Start("Crowd", CrowdData);
+            Start("Wind", WindData);
+            Start("Breeze", BreezeData);
+            Start("LightsOut", LightsOutData);
+            Start("Gravel", GravelData);
+            Start("TyreSqueal", SquealData);
+            Start("DiveWhoosh", () => Music.WhooshData());
+            Start("Turbo", () => EngineSynth.Turbo(5));
+            Start("TyreScrub", ScrubData);
+            Start("GrassRumble", GrassData);
+            Start("KerbRumble", KerbData);
+            foreach (var (name, make) in Vehicle.CarAudio.EngineLoops()) Start(name, make);
+        }
+
+        static void Start(string name, System.Func<float[]> make) => s_prewarm[name] = Task.Run(make);
+
+        /// <summary>A sound's samples: the prewarmed copy (waiting for it if it is still being made), else made now. Main thread.</summary>
+        public static float[] Data(string name, System.Func<float[]> make)
+        {
+            if (!s_prewarm.TryGetValue(name, out var task)) return make();
+            s_prewarm.Remove(name);
+            try { return task.Result; }
+            catch (System.Exception e) { Debug.LogException(e); return make(); }
+        }
 
         public static AudioClip Scrub => Get(ref s_scrub, "TyreScrub", ScrubData);
         public static AudioClip Squeal => Get(ref s_squeal, "TyreSqueal", SquealData);

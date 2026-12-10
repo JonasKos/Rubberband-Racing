@@ -13,3 +13,5 @@ Verifying work (the Editor is usually open with the Pipeline package):
 - Drive the live Editor with `unity command script eval --file <x.cs>`; Play mode via `unity command editor.playmode start|stop`; screenshots via `unity command capture game_view --output-path <png>`.
 - TrackLab time trial + `TimeTrial.Autopilot` (P) is the quick way to check driving/track changes end to end.
 - `Tools/divecheck.sh` plays a bot round and records the band → car dive frame by frame (report + contact sheets in `Logs/DiveCheck/latest/`, pops flagged). Run it after any change to what the dive shows; see "Dive check" in the plan's section 14.
+- `Tools/perfcheck.sh` measures every graphics preset at the worst shot (8 cars on the grid, 1080p) plus what each part costs (`Logs/PerfCheck/latest/`); a built player takes `-rbr-perfcheck`. `HitchWatch.Start/Stop` (Editor) logs the heaviest samples of every long frame. See M6l in the plan's section 14.
+- Graphics presets live in `Look/GraphicsQuality.cs`; after changing the table run *Rubberband Racing ▸ Build quality presets*.

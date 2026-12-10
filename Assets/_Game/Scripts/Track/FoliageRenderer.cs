@@ -7,17 +7,18 @@ namespace RubberbandRacing.Track
     /// <summary>
     /// Draws the park's trees and bushes (plan M6h) with GPU instancing: instances are binned into square cells, and
     /// for every camera that renders, each cell in view (or close enough to cast shadows into it) draws each kind with one instanced
-    /// call, the near mesh within <see cref="NearLodDistance"/> of the camera and the far mesh beyond. Matrices are
+    /// call, the near mesh close to the camera and the far mesh beyond. Matrices are
     /// rebuilt only when the world moves (the dive's swell) or the trees grow.
     /// <para>The dive: <see cref="SetGrow"/> grows the trees in a wave outward from the start point as the world
     /// swells, so nothing pops in at the swap.</para>
+    /// <para>The graphics preset (M6l, <see cref="Look.GraphicsQuality"/>) sets the share of instances drawn (a fixed
+    /// random subset per instance, so lowering it only removes trees), how far cells are drawn, the near-mesh distance
+    /// and the shadow range.</para>
     /// </summary>
     public class FoliageRenderer : MonoBehaviour
     {
-        public const float CellSize = 500f;
-        public const float NearLodDistance = 520f;
-        /// <summary>Cells this close cast shadows (just past the 600 m shadow distance).</summary>
-        public const float ShadowDistance = 650f;
+        /// <summary>Cell size (m): small enough for tight culling, LOD and shadow ranges, big enough to keep draw calls few (M6l: was 500).</summary>
+        public const float CellSize = 250f;
         const int MaxBatch = 1023;
         const int Kinds = 4;
 
@@ -31,10 +32,16 @@ namespace RubberbandRacing.Track
         }
 
         readonly List<Cell> _cells = new List<Cell>();
+        // Per frame and camera: the visible instances per kind × LOD × shadow mode.
+        const int Groups = Kinds * 2 * 2;
+        readonly Matrix4x4[][] _groupMatrices = new Matrix4x4[Groups][];
+        readonly int[] _groupCount = new int[Groups];
+        readonly Bounds[] _groupBounds = new Bounds[Groups];
+        readonly bool[] _groupHas = new bool[Groups];
         Material _material;
         TrackWorld _world;
         Matrix4x4 _builtFor;
-        float _grow = 1f, _builtGrow = -1f;
+        float _grow = 1f, _builtGrow = -1f, _builtDensity = -1f;
         Vector2 _origin;
         bool _dirty = true;
         readonly Plane[] _planes = new Plane[6];
@@ -119,7 +126,7 @@ namespace RubberbandRacing.Track
             return g * g * (3f - 2f * g);
         }
 
-        void Rebuild(Matrix4x4 toWorld)
+        void Rebuild(Matrix4x4 toWorld, float density)
         {
             bool waveOn = _grow < 1f;
             foreach (var c in _cells)
@@ -131,6 +138,7 @@ namespace RubberbandRacing.Track
                     for (int i = 0; i < items.Count; i++)
                     {
                         var f = items[i];
+                        if (density < 1f && Keep(f.position) >= density) continue;
                         float g = waveOn ? GrowAt(_grow, c.startDistance[k][i]) : 1f;
                         if (g <= 0.01f) continue;
                         // The base follows the (possibly squashed) world; the tree keeps its own shape and just grows.
@@ -141,7 +149,19 @@ namespace RubberbandRacing.Track
                 }
             _builtFor = toWorld;
             _builtGrow = _grow;
+            _builtDensity = density;
             _dirty = false;
+        }
+
+        /// <summary>A fixed random number (0..1) per instance: those below the preset's density are drawn.</summary>
+        static float Keep(Vector3 p)
+        {
+            unchecked
+            {
+                uint h = (uint)Mathf.RoundToInt(p.x * 8f) * 73856093u ^ (uint)Mathf.RoundToInt(p.z * 8f) * 19349663u;
+                h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+                return (h & 0xffffff) / 16777216f;
+            }
         }
 
         // Drawn per camera as it starts rendering, so every camera gets its own culling and LODs, including ones
@@ -158,7 +178,10 @@ namespace RubberbandRacing.Track
             if (_world && !_world.Visible) return;
             if (_grow <= 0f) return;
             var toWorld = transform.localToWorldMatrix;
-            if (_dirty || toWorld != _builtFor || !Mathf.Approximately(_grow, _builtGrow)) Rebuild(toWorld);
+            var q = Look.GraphicsQuality.Current;
+            float density = Mathf.Clamp01(q.foliageDensity);
+            if (_dirty || toWorld != _builtFor || !Mathf.Approximately(_grow, _builtGrow) || density != _builtDensity) Rebuild(toWorld, density);
+            float shadowDistance = Mathf.Min(q.foliageShadowDistance, q.shadowDistance);
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
             int instances = 0;
@@ -167,30 +190,49 @@ namespace RubberbandRacing.Track
             GeometryUtility.CalculateFrustumPlanes(cam, _planes);
             bool reflection = cam.cameraType == CameraType.Reflection;
 
-            var rp = new RenderParams(_material) { receiveShadows = true, layer = gameObject.layer, camera = cam };
+            // The visible cells' instances are gathered per kind, LOD and shadow mode into contiguous buffers, so each
+            // group is drawn with a few big instanced calls (M6l: one call per cell and kind cost ~3 ms of render thread
+            // over the main, depth and shadow passes).
+            for (int g = 0; g < Groups; g++) { _groupCount[g] = 0; _groupHas[g] = false; }
             foreach (var c in _cells)
             {
                 Bounds wb = TransformBounds(toWorld, c.localBounds);
                 float dist = Mathf.Sqrt(wb.SqrDistance(camPos));
+                if (dist > q.foliageDistance) continue;
                 bool inView = reflection || GeometryUtility.TestPlanesAABB(_planes, wb);
-                bool shadows = !reflection && dist < ShadowDistance;
+                bool shadows = !reflection && dist < shadowDistance;
                 if (!inView && !shadows) continue;
-                int lod = dist < NearLodDistance && !reflection ? 0 : 1;
-                rp.worldBounds = wb;
-                rp.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                int lod = dist < q.foliageNearLod && !reflection ? 0 : 1;
                 for (int k = 0; k < Kinds; k++)
                 {
                     int n = c.count[k];
                     if (n == 0) continue;
-                    var mesh = FoliageMeshes.Get((FoliageKind)k, lod);
-                    for (int s = 0; s < n; s += MaxBatch)
-                    {
-                        int batch = Mathf.Min(MaxBatch, n - s);
-                        Graphics.RenderMeshInstanced(rp, mesh, 0, c.matrices[k], batch, s);
-                        LastDrawCalls++;
-                        instances += batch;
-                        tris += (long)batch * TriangleCount(mesh);
-                    }
+                    int g = (k * 2 + lod) * 2 + (shadows ? 1 : 0);
+                    int at = _groupCount[g];
+                    if (_groupMatrices[g] == null || _groupMatrices[g].Length < at + n)
+                        System.Array.Resize(ref _groupMatrices[g], Mathf.Max(at + n, (_groupMatrices[g]?.Length ?? 0) * 2, 256));
+                    System.Array.Copy(c.matrices[k], 0, _groupMatrices[g], at, n);
+                    _groupCount[g] = at + n;
+                    if (_groupHas[g]) _groupBounds[g].Encapsulate(wb);
+                    else { _groupBounds[g] = wb; _groupHas[g] = true; }
+                }
+            }
+            var rp = new RenderParams(_material) { receiveShadows = true, layer = gameObject.layer, camera = cam };
+            for (int g = 0; g < Groups; g++)
+            {
+                int n = _groupCount[g];
+                if (n == 0) continue;
+                int k = g / 4, lod = (g / 2) % 2;
+                var mesh = FoliageMeshes.Get((FoliageKind)k, lod);
+                rp.worldBounds = _groupBounds[g];
+                rp.shadowCastingMode = (g & 1) == 1 ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                for (int s = 0; s < n; s += MaxBatch)
+                {
+                    int batch = Mathf.Min(MaxBatch, n - s);
+                    Graphics.RenderMeshInstanced(rp, mesh, 0, _groupMatrices[g], batch, s);
+                    LastDrawCalls++;
+                    instances += batch;
+                    tris += (long)batch * TriangleCount(mesh);
                 }
             }
             if (cam == Camera.main)

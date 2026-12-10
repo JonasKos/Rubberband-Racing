@@ -13,6 +13,8 @@ namespace RubberbandRacing.Look
     /// <see cref="Enter"/> at the dive's swap or when the chase cam starts, <see cref="Exit"/> when going back to the
     /// floor. Everything it changes is saved and restored, including the shared URP asset's shadow settings (an asset,
     /// so it would otherwise stay changed after Play mode).</para>
+    /// <para>Shadow range and cascades, anti-aliasing, motion blur and the probe's resolution come from the graphics
+    /// preset (<see cref="GraphicsQuality"/>, M6l) and follow it when the quality level changes.</para>
     /// </summary>
     public class CircuitLook : MonoBehaviour
     {
@@ -38,16 +40,10 @@ namespace RubberbandRacing.Look
         public Color ambientGround = new Color(0.30f, 0.34f, 0.26f);
         public float ambientIntensity = 1f;
 
-        [Header("Shadows")]
-        public float shadowDistance = 600f;
-        [Tooltip("Cascade ends in metres (4 cascades): sharp near the car, out to the shadow distance.")]
-        public Vector3 cascadeEnds = new Vector3(22f, 75f, 230f);
-
         [Header("Post-processing")]
         public VolumeProfile profile;
         [Tooltip("Exposure under the shared ACES tonemapping on the floor, chosen so the floor keeps about the brightness it had without post.")]
         public float floorExposure = 0.8f;
-        public AntialiasingMode antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
 
         [Header("Speed effects")]
         [Tooltip("Speed (m/s) where the effects start, and where they are full.")]
@@ -83,6 +79,8 @@ namespace RubberbandRacing.Look
         LightShadows _savedSunShadows;
         float _savedSunShadowStrength;
         int _savedCascades;
+        float _savedSplit2;
+        Vector2 _savedSplits3;
         Vector3 _savedSplits;
         CameraClearFlags _savedClear;
         bool _savedPost;
@@ -92,6 +90,7 @@ namespace RubberbandRacing.Look
         void Awake()
         {
             Instance = this;
+            QualitySettings.activeQualityLevelChanged += OnQualityChanged;
             if (!sun) sun = RenderSettings.sun;
             if (!sun)
                 foreach (var l in FindObjectsByType<Light>())
@@ -147,7 +146,7 @@ namespace RubberbandRacing.Look
             {
                 var data = _cam.GetUniversalAdditionalCameraData();
                 data.renderPostProcessing = true;
-                data.antialiasing = antialiasing;
+                ApplyAntialiasing(data);
             }
             if (_volume) _volume.weight = k;
             RenderSettings.ambientMode = AmbientMode.Trilight;
@@ -206,18 +205,13 @@ namespace RubberbandRacing.Look
                 sun.shadows = LightShadows.Soft;
                 sun.shadowStrength = 0.85f;
             }
-            if (_urp)
-            {
-                _urp.shadowDistance = shadowDistance;
-                _urp.shadowCascadeCount = 4;
-                _urp.cascade4Split = cascadeEnds / shadowDistance;
-            }
+            ApplyShadows();
             if (_cam)
             {
                 _cam.clearFlags = CameraClearFlags.Skybox;
                 var data = _cam.GetUniversalAdditionalCameraData();
                 data.renderPostProcessing = true;
-                data.antialiasing = antialiasing;
+                ApplyAntialiasing(data);
             }
             if (_volume) _volume.weight = 1f;
             DynamicGI.UpdateEnvironment();
@@ -256,7 +250,7 @@ namespace RubberbandRacing.Look
                 _probe.mode = ReflectionProbeMode.Realtime;
                 _probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
                 _probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
-                _probe.resolution = 128;
+                _probe.resolution = GraphicsQuality.Current.reflectionResolution;
                 _probe.size = new Vector3(20000f, 6000f, 20000f);
                 _probe.clearFlags = ReflectionProbeClearFlags.Skybox;
                 _probe.hdr = true;
@@ -277,7 +271,7 @@ namespace RubberbandRacing.Look
             _speed = metresPerSecond;
             float k = Mathf.Clamp01(Mathf.InverseLerp(speedRange.x, speedRange.y, metresPerSecond));
             k *= k;
-            if (_blur) _blur.intensity.value = maxMotionBlur * k;
+            if (_blur) _blur.intensity.value = GraphicsQuality.Current.motionBlur ? maxMotionBlur * k : 0f;
             if (_lines)
             {
                 var em = _lines.emission;
@@ -286,6 +280,64 @@ namespace RubberbandRacing.Look
         }
 
         Quaternion SunRotation() => Quaternion.Euler(sunElevation, sunYaw, 0f);
+
+        // ── Graphics preset (M6l) ──
+        // Each quality level has its own URP asset; the circuit's shadow range is written into the active one (and
+        // restored): URP has no per-camera shadow distance, and the floor needs its own 14 m.
+        void SaveShadows()
+        {
+            _urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (!_urp) return;
+            _savedShadowDistance = _urp.shadowDistance;
+            _savedCascades = _urp.shadowCascadeCount;
+            _savedSplit2 = _urp.cascade2Split;
+            _savedSplits3 = _urp.cascade3Split;
+            _savedSplits = _urp.cascade4Split;
+        }
+
+        void RestoreShadows()
+        {
+            if (!_urp) return;
+            _urp.shadowDistance = _savedShadowDistance;
+            _urp.shadowCascadeCount = _savedCascades;
+            _urp.cascade2Split = _savedSplit2;
+            _urp.cascade3Split = _savedSplits3;
+            _urp.cascade4Split = _savedSplits;
+            _urp = null;
+        }
+
+        void ApplyShadows()
+        {
+            if (!_urp) return;
+            var q = GraphicsQuality.Current;
+            float d = q.shadowDistance;
+            Vector3 ends = GraphicsQuality.CascadeEnds(d, q.shadowCascades) / d;
+            _urp.shadowDistance = d;
+            _urp.shadowCascadeCount = Mathf.Clamp(q.shadowCascades, 1, 4);
+            _urp.cascade2Split = ends.x;
+            _urp.cascade3Split = new Vector2(ends.x, ends.y);
+            _urp.cascade4Split = ends;
+        }
+
+        static void ApplyAntialiasing(UniversalAdditionalCameraData data)
+        {
+            var q = GraphicsQuality.Current;
+            data.antialiasing = q.antialiasing;
+            data.antialiasingQuality = q.antialiasingQuality;
+        }
+
+        /// <summary>The quality level changed: move the circuit's shadow settings to the new level's URP asset.</summary>
+        void OnQualityChanged(int from, int to)
+        {
+            if (!_saved) return;
+            RestoreShadows();
+            SaveShadows();
+            if (!Active && BlendAmount <= 0f) return;
+            if (Active) ApplyShadows();
+            if (_cam) ApplyAntialiasing(_cam.GetUniversalAdditionalCameraData());
+            if (_probe) _probe.resolution = GraphicsQuality.Current.reflectionResolution;
+            SetSpeed(_speed);
+        }
 
         void EnsureSpeedLines()
         {
@@ -358,13 +410,7 @@ namespace RubberbandRacing.Look
                 _savedSunShadows = sun.shadows;
                 _savedSunShadowStrength = sun.shadowStrength;
             }
-            _urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
-            if (_urp)
-            {
-                _savedShadowDistance = _urp.shadowDistance;
-                _savedCascades = _urp.shadowCascadeCount;
-                _savedSplits = _urp.cascade4Split;
-            }
+            SaveShadows();
             if (_cam)
             {
                 _savedClear = _cam.clearFlags;
@@ -397,13 +443,7 @@ namespace RubberbandRacing.Look
                 sun.shadows = _savedSunShadows;
                 sun.shadowStrength = _savedSunShadowStrength;
             }
-            if (_urp)
-            {
-                _urp.shadowDistance = _savedShadowDistance;
-                _urp.shadowCascadeCount = _savedCascades;
-                _urp.cascade4Split = _savedSplits;
-                _urp = null;
-            }
+            RestoreShadows();
             if (_cam)
             {
                 _cam.clearFlags = _savedClear;
@@ -419,6 +459,7 @@ namespace RubberbandRacing.Look
 
         void OnDestroy()
         {
+            QualitySettings.activeQualityLevelChanged -= OnQualityChanged;
             Exit();
             if (Instance == this) Instance = null;
             if (_profileInstance) Destroy(_profileInstance);

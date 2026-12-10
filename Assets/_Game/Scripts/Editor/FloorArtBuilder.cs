@@ -32,11 +32,12 @@ namespace RubberbandRacing.EditorTools
             var band = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Band.mat");
             if (band) { band.SetFloat("_Smoothness", 0.72f); EditorUtility.SetDirty(band); }
 
-            // The URP asset's shadow distance, set through its serialized field (this assembly doesn't reference URP).
-            var urp = GraphicsSettings.currentRenderPipeline;
+            // Every quality level's URP asset gets the floor's shadow distance (M6l: one asset per preset).
             float shadowDistance = -1f;
-            if (urp)
+            for (int i = 0; i < QualitySettings.names.Length; i++)
             {
+                var urp = QualitySettings.GetRenderPipelineAssetAt(i);
+                if (!urp) continue;
                 var so = new SerializedObject(urp);
                 var prop = so.FindProperty("m_ShadowDistance");
                 if (prop != null) { prop.floatValue = 14f; so.ApplyModifiedProperties(); shadowDistance = prop.floatValue; }

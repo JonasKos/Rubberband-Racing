@@ -236,7 +236,7 @@ namespace RubberbandRacing.Floor
         void UpdateDof(float strength)
         {
             if (!_dof || !_cam) return;
-            bool on = strength > 0.001f && _cam.isActiveAndEnabled;
+            bool on = strength > 0.001f && _cam.isActiveAndEnabled && Look.GraphicsQuality.Current.floorDepthOfField; // off on Low (M6l)
             _dof.active = on;
             if (!on) return;
             var t = _cam.transform;
