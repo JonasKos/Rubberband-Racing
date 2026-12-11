@@ -161,6 +161,12 @@ Shader "RubberbandRacing/Foliage"
                 half green = LeafyOf(i.color); // foliage, not bark
                 c = lerp(c, c * half3(1.9, 1.35, 0.55), green * smoothstep(0.86, 0.90, h3));
                 c = lerp(c, c * half3(0.75, 0.9, 0.85), green * (1.0 - smoothstep(0.12, 0.18, h3)));
+                // M6m round 10: beyond the trees' shadow distance nothing shades the woods, so they read flat and bright:
+                // darken each crown towards its foot (the sway weight rises with height in the crown) the way neighbouring
+                // crowns shade each other, fading in with distance.
+                float far = smoothstep(150.0, 600.0, distance(o.positionWS, _WorldSpaceCameraPos));
+                half inCrown = saturate((i.color.a - 0.35) / 0.65);
+                c *= lerp(1.0, lerp(0.6, 1.05, inCrown), far * green);
                 o.color = c;
                 o.local = o.positionWS - origin;
                 o.leafy = green;
