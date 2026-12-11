@@ -34,7 +34,7 @@ namespace RubberbandRacing.Track
 
         TrackArt _art;
         float _width;
-        GameObject _markings, _plain, _ground;
+        GameObject _markings, _plain, _ground, _water;
         Transform _overlays;
         Vector3 _startPoint;
         MeshCollider _runoff, _parapets, _barriers;
@@ -202,6 +202,9 @@ namespace RubberbandRacing.Track
                 if (Due()) { sw.Pause(); yield return null; sw.Resume(); if (!world) yield break; }
             }
             if (plans.groundPlan.skirt != null) GroundBuilder.AddPart(world._ground.transform, "Skirt", plans.groundPlan.skirt.ToMesh(), groundMat);
+            // The lakes' water (M6m), on the ground so it squashes with it in the dive.
+            if (plans.groundPlan.water != null && art && art.water)
+                world._water = GroundBuilder.AddPart(world._ground.transform, "Water", plans.groundPlan.water.ToMesh(), art.water);
             sw.Lap("ground");
 
             // Gravel lies on the ground, so it moves with it in the swell.
@@ -273,8 +276,10 @@ namespace RubberbandRacing.Track
             var root = _stadium.transform;
             root.SetParent(_ground.transform, false);
             // The dressing fades in from what lies under it at the dive's swap (the plain lawn, or the road under an arch).
-            if (_art.grass) Shader.SetGlobalColor(DressLawnId, _art.grass.GetColor(BaseColorId));
-            Shader.SetGlobalColor(DressRoadId, _art.roadAverage);
+            // Shader.SetGlobalColor passes the value through as is (unlike Material.SetColor, which converts sRGB colours
+            // in a linear project): unconverted, the faded stands came out 3-6x brighter than the lawn, a pale slab.
+            if (_art.grass) Shader.SetGlobalColor(DressLawnId, _art.grass.GetColor(BaseColorId).linear);
+            Shader.SetGlobalColor(DressRoadId, _art.roadAverage.linear);
             Shader.SetGlobalFloat(DressFadeId, 1f);
 
             var bGo = Part(root, "Barriers", plans.barriers.ToMesh("TrackBarriers"), mat);
@@ -382,6 +387,7 @@ namespace RubberbandRacing.Track
             bool dress = amount > 0.02f;
             if (_stadium && _stadium.activeSelf != dress) _stadium.SetActive(dress);
             if (Arches && Arches.gameObject.activeSelf != dress) Arches.gameObject.SetActive(dress);
+            if (_water && _water.activeSelf != dress) _water.SetActive(dress);
             // Trees grow in a wave outward from the start point as the hills rise.
             if (Foliage) Foliage.SetGrow(amount, _startPoint);
             if (amount >= 1f)

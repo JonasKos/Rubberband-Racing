@@ -102,7 +102,7 @@ namespace RubberbandRacing.Race
                 chaseCamera.enabled = true;
                 chaseCamera.Snap();
             }
-            if (Look.CircuitLook.Instance) Look.CircuitLook.Instance.RefreshReflections(_car.transform.position);
+            if (Look.CircuitLook.Instance) Look.CircuitLook.Instance.RefreshReflections(_car.transform.position, _car.transform.forward);
         }
 
         public void End()

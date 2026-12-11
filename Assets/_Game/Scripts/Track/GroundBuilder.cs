@@ -21,6 +21,8 @@ namespace RubberbandRacing.Track
         {
             public readonly List<(string objectName, MeshData mesh)> chunks = new List<(string, MeshData)>();
             public MeshData skirt;
+            /// <summary>The lakes' water surfaces (null without lakes; M6m).</summary>
+            public MeshData water;
             /// <summary>Lowest ground height built (the horizon plain goes under it).</summary>
             public float minHeight;
         }
@@ -94,7 +96,61 @@ namespace RubberbandRacing.Track
             for (int cj = 0; cj < cn; cj += CoarseChunk)
                 for (int ci = 0; ci < cn; ci += CoarseChunk)
                     AddChunk(plan, "Coarse", coarse, coarseZones, cn, cn, ox, oz, CoarseCell, ci, cj, CoarseChunk, hole);
+            plan.water = Water(g.Lakes);
             return plan;
+        }
+
+        /// <summary>Water rings out to just past the shore, so its edge tucks under the bank.</summary>
+        static readonly float[] WaterRings = { 0f, 0.3f, 0.55f, 0.72f, 0.84f, 0.92f, 0.97f, 1f, 1.06f };
+        const int WaterSegments = 72;
+
+        /// <summary>
+        /// One flat polar mesh per lake at its level. Vertex colour r = nearness to the shore (0 in open water, 1 at
+        /// the shore), for the shallows' tint.
+        /// </summary>
+        public static MeshData Water(GroundLakes lakes)
+        {
+            if (lakes == null || lakes.lakes.Count == 0) return null;
+            int rings = WaterRings.Length, per = 1 + (rings - 1) * WaterSegments;
+            var verts = new List<Vector3>(per * lakes.lakes.Count);
+            var cols = new List<Color32>(verts.Capacity);
+            var tris = new List<int>();
+            foreach (var l in lakes.lakes)
+            {
+                int b = verts.Count;
+                verts.Add(new Vector3(l.centre.x, l.level, l.centre.y));
+                cols.Add(new Color32(0, 0, 0, 255));
+                for (int r = 1; r < rings; r++)
+                {
+                    float s = WaterRings[r];
+                    byte shore = (byte)Mathf.RoundToInt(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.6f, 1f, s)) * 255f);
+                    for (int a = 0; a < WaterSegments; a++)
+                    {
+                        var p = l.Point(a * Mathf.PI * 2f / WaterSegments, s);
+                        verts.Add(new Vector3(p.x, l.level, p.y));
+                        cols.Add(new Color32(shore, 0, 0, 255));
+                    }
+                }
+                // Centre fan, then quads between rings (wound to face up).
+                for (int a = 0; a < WaterSegments; a++)
+                {
+                    int a1 = (a + 1) % WaterSegments;
+                    tris.Add(b); tris.Add(b + 1 + a1); tris.Add(b + 1 + a);
+                }
+                for (int r = 1; r < rings - 1; r++)
+                {
+                    int i0 = b + 1 + (r - 1) * WaterSegments, i1 = i0 + WaterSegments;
+                    for (int a = 0; a < WaterSegments; a++)
+                    {
+                        int a1 = (a + 1) % WaterSegments;
+                        tris.Add(i0 + a); tris.Add(i0 + a1); tris.Add(i1 + a1);
+                        tris.Add(i0 + a); tris.Add(i1 + a1); tris.Add(i1 + a);
+                    }
+                }
+            }
+            var normals = new Vector3[verts.Count];
+            for (int k = 0; k < normals.Length; k++) normals[k] = Vector3.up;
+            return new MeshData { name = "TrackLakes", vertices = verts.ToArray(), normals = normals, colors = cols.ToArray(), triangles = tris.ToArray() };
         }
 
         /// <summary>One ground mesh under the ground root, not casting shadows.</summary>

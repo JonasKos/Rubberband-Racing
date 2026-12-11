@@ -195,7 +195,11 @@ namespace RubberbandRacing.Race
                 // A first capture right away (the world is still flat): until a probe is rendered, rough surfaces
                 // like the gravel pick up a stale default reflection and turn cyan. Captured again at the dive's end.
                 var grid = RaceTrack.Current != null ? RaceTrack.Current.grid : null;
-                if (grid != null) CircuitLook.Instance.RefreshReflections(grid.StartLine(_gm.StartDistance.Value, _gm.StartReversed.Value).position, true);
+                if (grid != null)
+                {
+                    var line = grid.StartLine(_gm.StartDistance.Value, _gm.StartReversed.Value);
+                    CircuitLook.Instance.RefreshReflections(line.position, line.rotation * Vector3.forward, true);
+                }
             }
             else if (_cam && carCamera)
             {
@@ -214,7 +218,7 @@ namespace RubberbandRacing.Race
             _diveDone = true;
             Follow(PickTarget());
             // The world stands at full height now: capture it once for reflections.
-            if (CircuitLook.Instance && carCamera && carCamera.target) CircuitLook.Instance.RefreshReflections(carCamera.target.transform.position);
+            if (CircuitLook.Instance && carCamera && carCamera.target) CircuitLook.Instance.RefreshReflections(carCamera.target.transform.position, carCamera.target.transform.forward);
         }
 
         // ── Chase cam / spectating ─────────────────────────────────────────────────────────

@@ -141,5 +141,51 @@ namespace RubberbandRacing.Tests
             }
             Assert.IsTrue(differs, "different tracks should get different backdrops");
         }
+
+        [Test]
+        public void Lakes_HoldLevelWater_ClearOfTheRoad()
+        {
+            int lakes = 0;
+            foreach (float phase in new[] { 0.4f, 1.3f, 2.1f, 2.6f, 3.3f, 4.4f, 5.2f })
+            {
+                var g = Ground(phase, out var t);
+                foreach (var l in g.Lakes.lakes)
+                {
+                    lakes++;
+                    for (int a = 0; a < 48; a++)
+                    {
+                        float th = a * Mathf.PI * 2f / 48;
+                        // Under water inside the shore; above it at the water mesh's edge, so the edge tucks under the bank.
+                        var p = l.Point(th, 0.6f);
+                        Assert.Less(g.HeightAt(p.x, p.y), l.level, "lake bed");
+                        p = l.Point(th, 1.06f);
+                        Assert.Greater(g.HeightAt(p.x, p.y), l.level, "bank above the water's edge");
+                        // The whole bank stays clear of the road and the stadium.
+                        p = l.Point(th, GroundLakes.Bank);
+                        Assert.GreaterOrEqual(BruteDistance(t, p.x, p.y), GroundLakes.MinRoadGap - 3f, "bank near the road");
+                    }
+                    Assert.Greater(l.level - l.depth, g.PlainHeight, "lake bed above the plain");
+                }
+                foreach (var a in g.Lakes.lakes)
+                    foreach (var b in g.Lakes.lakes)
+                        if (a != b) Assert.Greater(Vector2.Distance(a.centre, b.centre), a.Reach + b.Reach, "lakes overlap");
+            }
+            Assert.Greater(lakes, 3, "parks should get lakes");
+        }
+
+        [Test]
+        public void Lakes_AreDeterministic_AndTreesStayOnDryLand()
+        {
+            var a = Ground(1.3f, out var t);
+            var b = Ground(1.3f, out _);
+            Assert.AreEqual(a.Lakes.lakes.Count, b.Lakes.lakes.Count);
+            for (int k = 0; k < a.Lakes.lakes.Count; k++)
+            {
+                Assert.AreEqual(a.Lakes.lakes[k].centre, b.Lakes.lakes[k].centre);
+                Assert.AreEqual(a.Lakes.lakes[k].level, b.Lakes.lakes[k].level);
+            }
+            foreach (var f in FoliagePlacer.Plan(a, t))
+                Assert.GreaterOrEqual(a.Lakes.ShoreGap(f.position.x, f.position.z), 2.4f, $"tree in a lake at {f.position}");
+        }
     }
 }

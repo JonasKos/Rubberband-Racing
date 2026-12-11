@@ -68,6 +68,7 @@ namespace RubberbandRacing.EditorTools
             art.concrete = concrete;
             art.racingLine = line;
             art.foliage = Foliage();
+            art.water = Water(noise);
             art.dressing = Dressing();
             // What the details fade in from at the dive's swap (M6f): colour maths in linear space, tint × texture mean.
             Color roadMean = Mean(asphaltA), gravelMean = Mean(gravelA);
@@ -140,6 +141,26 @@ namespace RubberbandRacing.EditorTools
         const string TracksideFolder = "Assets/_Game/Art/Trackside";
 
         /// <summary>The dressing material with its atlas (<see cref="StadiumAtlas"/>): tiles, sector labels, brand banners.</summary>
+        /// <summary>The lakes' water (M6m).</summary>
+        static Material Water(Texture2D noise)
+        {
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(TerrainFolder + "/Water.shader");
+            var m = LoadOrCreate(TerrainFolder + "/Water.mat", shader);
+            m.shader = shader;
+            m.SetTexture("_NoiseTex", noise);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        /// <summary>Adds just the water material to the track art (without rebuilding the rest).</summary>
+        public static void BuildWaterOnly()
+        {
+            var art = AssetDatabase.LoadAssetAtPath<TrackArt>(Folder + "/TrackArt.asset");
+            art.water = Water(AssetDatabase.LoadAssetAtPath<Texture2D>(TerrainFolder + "/Textures/GroundNoise.png"));
+            EditorUtility.SetDirty(art);
+            AssetDatabase.SaveAssets();
+        }
+
         static Material Dressing()
         {
             Directory.CreateDirectory(TracksideFolder + "/Textures");

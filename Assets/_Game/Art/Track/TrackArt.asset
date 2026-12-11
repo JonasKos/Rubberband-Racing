@@ -25,6 +25,7 @@ MonoBehaviour:
   concrete: {fileID: 2100000, guid: f01a79cc4a5b0764fb0a99cc0b39ae52, type: 2}
   foliage: {fileID: 2100000, guid: 29bac23140e774d47a1cf084e3a51063, type: 2}
   dressing: {fileID: 2100000, guid: 7c82a72ceb2b5fd4c9c693f7daef03ca, type: 2}
+  water: {fileID: 2100000, guid: 720b0a3d1f2bb7b4a85bdcdb30972b10, type: 2}
   racingLine: {fileID: 2100000, guid: 76c4340b575b2e94e9e58623618df957, type: 2}
   accents:
   - {r: 0.1, g: 0.45, b: 0.95, a: 1}

@@ -59,6 +59,8 @@ namespace RubberbandRacing.Track
             {
                 if (d < MinRoadDistance + radius) return false;
                 if (blocked != null && blocked(x, z)) return false;
+                // Trunks stay on dry land; canopies may lean out over a lake's edge.
+                if (g.Lakes != null && g.Lakes.ShoreGap(x, z) < Mathf.Max(2.5f, radius * 0.4f)) return false;
                 return SightClear(chords, x, z, d, radius);
             }
 

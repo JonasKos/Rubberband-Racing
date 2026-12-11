@@ -43,6 +43,8 @@ namespace RubberbandRacing.Track
         readonly Vector2 _backOff1, _backOff2;
 
         public HeightField Field => _field;
+        /// <summary>The park's lakes (M6m), already cut into <see cref="FieldAt"/> and <see cref="HeightAt"/>.</summary>
+        public GroundLakes Lakes { get; }
         /// <summary>Height of the level plain the park flattens into far away (below all the ground near the track).</summary>
         public float PlainHeight { get; }
         /// <summary>Height of this track's backdrop hills (m).</summary>
@@ -111,6 +113,23 @@ namespace RubberbandRacing.Track
                 for (float x = -FarFadeEnd; x <= FarFadeEnd; x += 100f)
                     low = Mathf.Min(low, _field.Sample(_centre.x + x, _centre.y + z));
             PlainHeight = Mathf.Min(low, 0f) - 4f;
+
+            // Lakes (M6m) inside the fine ground grid, on the park's own seed.
+            var area = new Rect(minX - GroundBuilder.Margin + 10f, minZ - GroundBuilder.Margin + 10f,
+                maxX - minX + 2f * (GroundBuilder.Margin - 10f), maxZ - minZ + 2f * (GroundBuilder.Margin - 10f));
+            Lakes = GroundLakes.Plan(seed, (x, z) => HeightRaw(x, z, out _), ExactRoadDistance, area, PlainHeight);
+        }
+
+        /// <summary>Distance to the nearest centreline sample (≈4 m apart; brute force, for planning only).</summary>
+        float ExactRoadDistance(float x, float z)
+        {
+            float best = float.MaxValue;
+            for (int k = 0; k < _p.Length; k++)
+            {
+                float dx = _p[k].x - x, dz = _p[k].y - z;
+                best = Mathf.Min(best, dx * dx + dz * dz);
+            }
+            return Mathf.Sqrt(best);
         }
 
         static float Rand(ref uint s)
@@ -177,6 +196,13 @@ namespace RubberbandRacing.Track
 
         float FieldAt(float x, float z, float roadDistance)
         {
+            float f = FieldRaw(x, z, roadDistance);
+            return Lakes == null ? f : Lakes.Apply(x, z, f);
+        }
+
+        /// <summary>The park height without the lakes.</summary>
+        float FieldRaw(float x, float z, float roadDistance)
+        {
             float f = _field.Sample(x, z) + BackdropAt(x, z, roadDistance);
             float r = Mathf.Max(Mathf.Abs(x - _centre.x), Mathf.Abs(z - _centre.y));
             if (r <= FarFadeStart) return f;
@@ -188,6 +214,13 @@ namespace RubberbandRacing.Track
         /// <summary>Ground height, and the distance to the road's centreline (exact near the road, approximate far away).</summary>
         public float HeightAt(float x, float z, out float roadDistance)
         {
+            float g = HeightRaw(x, z, out roadDistance);
+            return Lakes == null ? g : Lakes.Apply(x, z, g);
+        }
+
+        /// <summary>The ground without the lakes (they are cut in last, after the road's blend; they keep clear of it).</summary>
+        float HeightRaw(float x, float z, out float roadDistance)
+        {
             float g;
             float reach = _half + Fade, reachSq = reach * reach;
             int cx0 = Mathf.FloorToInt((x - reach - _origin.x) / Cell), cx1 = Mathf.FloorToInt((x + reach - _origin.x) / Cell);
@@ -195,7 +228,7 @@ namespace RubberbandRacing.Track
             if (cx1 < 0 || cz1 < 0 || cx0 >= _nx || cz0 >= _nz)
             {
                 roadDistance = _dist.At(x, z);
-                return FieldAt(x, z, roadDistance);
+                return FieldRaw(x, z, roadDistance);
             }
             cx0 = Mathf.Max(cx0, 0); cz0 = Mathf.Max(cz0, 0);
             cx1 = Mathf.Min(cx1, _nx - 1); cz1 = Mathf.Min(cz1, _nz - 1);
@@ -227,7 +260,7 @@ namespace RubberbandRacing.Track
                     }
                 }
             roadDistance = nearest < float.MaxValue ? nearest : _dist.At(x, z);
-            g = FieldAt(x, z, roadDistance);
+            g = FieldRaw(x, z, roadDistance);
             if (sumW > 0f) g = Mathf.Lerp(g, sumWH / sumW, maxW);
             return Mathf.Min(g, clamp);
         }

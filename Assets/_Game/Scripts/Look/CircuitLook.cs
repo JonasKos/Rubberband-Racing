@@ -239,8 +239,13 @@ namespace RubberbandRacing.Look
         /// is ready, glossy surfaces show the stale default reflection as a cyan cast, which on the stand roofs, caps
         /// and arches popped ~40 frames after the swap).
         /// </summary>
-        public void RefreshReflections(Vector3 around, bool immediate = false)
+        /// <param name="forward">The driving direction there: the probe goes <see cref="ProbeSetBack"/> behind, over the
+        /// grid, so the start arch isn't overhead (right under it, the arch's accent paint filled the top of every
+        /// reflection: car roofs and lakes looked tinted all lap).</param>
+        public void RefreshReflections(Vector3 around, Vector3 forward, bool immediate = false)
         {
+            forward.y = 0f;
+            if (forward.sqrMagnitude > 1e-4f) around -= forward.normalized * ProbeSetBack;
             if (!Active) return;
             if (!_probe)
             {
@@ -263,7 +268,41 @@ namespace RubberbandRacing.Look
             _probe.gameObject.SetActive(true);
             _probe.transform.position = around + Vector3.up * 3f;
             _probe.RenderProbe();
+            RenderSkyCube();
         }
+
+        RenderTexture _skyCube;
+        static readonly int SkyCubeId = Shader.PropertyToID("_RbrSkyCube");
+
+        /// <summary>
+        /// The bare sky as a small cubemap (<c>_RbrSkyCube</c>) for the lakes (M6m): the probe at the start sees stands,
+        /// arches and tree lines all round, which a lake out in the park would never reflect.
+        /// </summary>
+        void RenderSkyCube()
+        {
+            if (!_skyCube)
+            {
+                _skyCube = new RenderTexture(128, 128, 16, RenderTextureFormat.ARGBHalf)
+                {
+                    name = "RbrSkyCube", dimension = TextureDimension.Cube, useMipMap = true, autoGenerateMips = true,
+                };
+                _skyCube.Create();
+            }
+            var go = new GameObject("SkyCubeCamera");
+            go.transform.SetParent(transform, false);
+            var c = go.AddComponent<Camera>();
+            c.enabled = false;
+            c.cullingMask = 0;
+            c.clearFlags = CameraClearFlags.Skybox;
+            c.nearClipPlane = 0.1f;
+            c.farClipPlane = 10f;
+            c.RenderToCubemap(_skyCube, 63);
+            Destroy(go);
+            Shader.SetGlobalTexture(SkyCubeId, _skyCube);
+        }
+
+        /// <summary>How far behind the start the reflection probe is rendered (m).</summary>
+        public const float ProbeSetBack = 40f;
 
         /// <summary>The followed car's speed (m/s) drives motion blur and speed lines.</summary>
         public void SetSpeed(float metresPerSecond)
@@ -466,6 +505,7 @@ namespace RubberbandRacing.Look
             if (_baseProfile) Destroy(_baseProfile);
             if (_sky) Destroy(_sky);
             if (_lines) Destroy(_lines.gameObject);
+            if (_skyCube) { _skyCube.Release(); Destroy(_skyCube); }
         }
     }
 }
