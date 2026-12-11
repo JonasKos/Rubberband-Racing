@@ -92,6 +92,10 @@ namespace RubberbandRacing.Vehicle
                     AddRod(root, lod0, i, lo + new Vector3(0f, 0f, 0.26f * leg), new Vector3(inset, -0.11f, 0f), false);
                 }
                 if (front) AddRod(root, lod0, i, new Vector3(0.17f * mirror, 0.3f, 1.8f + 0.24f), new Vector3(inset, 0.0f, 0.12f), true);
+                // Pushrod from the bottom of the upright up to the chassis (rear: to the rocker on the gearbox; M6m round 9).
+                Vector3 push = front ? CarModelMeshes.FrontPushrodMount : CarModelMeshes.RearPushrodMount;
+                push.x *= mirror;
+                AddRod(root, lod0, i, push, new Vector3(inset, -0.1f, 0f), false);
             }
 
             var group = GetComponent<LODGroup>();

@@ -58,6 +58,12 @@ namespace RubberbandRacing.Vehicle
         public static readonly Finish Chrome = new Finish(new Color(0.75f, 0.72f, 0.68f), 0.85f, metallic: 1f);
         public static readonly Finish Disc = new Finish(new Color(0.28f, 0.27f, 0.27f), 0.45f, metallic: 0.6f, kind: 1f);
         public static readonly Finish RearLight = new Finish(new Color(0.35f, 0.03f, 0.03f), 0.9f, kind: 2f);
+        /// <summary>Coil springs (M6m round 9): bright yellow, so the rear suspension reads from the chase cam.</summary>
+        public static readonly Finish Spring = new Finish(new Color(0.95f, 0.74f, 0.1f), 0.6f, metallic: 0.3f);
+        /// <summary>Where the rear pushrods meet the rockers on the gearbox (right side; mirror x).</summary>
+        public static readonly Vector3 RearPushrodMount = new Vector3(0.14f, 0.44f, -2.15f);
+        /// <summary>Where the front pushrods enter the chassis (right side; mirror x).</summary>
+        public static readonly Vector3 FrontPushrodMount = new Vector3(0.14f, 0.47f, 1.62f);
         /// <summary>Painted per pixel by the shader (two-tone, stripe, cockpit; see CarPaint's BodyLivery).</summary>
         public static readonly Finish BodyLivery = new Finish(Color.white, 0.9f, kind: 4f);
         public static readonly Finish HelmetLivery = new Finish(Color.white, 0.92f, kind: 5f);
@@ -108,9 +114,10 @@ namespace RubberbandRacing.Vehicle
                 new Section(-0.55f, 0f, 0.29f, 0.09f, 0.92f, 3f),
                 new Section(-1.00f, 0f, 0.26f, 0.10f, 0.80f, 3f),
                 new Section(-1.50f, 0f, 0.22f, 0.11f, 0.66f, 3f),
-                new Section(-1.95f, 0f, 0.17f, 0.13f, 0.54f, 3f),
-                new Section(-2.25f, 0f, 0.13f, 0.16f, 0.46f, 3f),
-                new Section(-2.42f, 0f, 0.09f, 0.20f, 0.40f, 3f),
+                // M6m round 9: the cover ends ahead of the gearbox, so the rear suspension on it is exposed.
+                new Section(-1.85f, 0f, 0.18f, 0.13f, 0.56f, 3f),
+                new Section(-2.02f, 0f, 0.15f, 0.15f, 0.50f, 3f),
+                new Section(-2.08f, 0f, 0.12f, 0.18f, 0.45f, 3f),
             };
             b.Loft(tub, seg, (p, n) => BodyLivery, Accent, Carbon);
 
@@ -171,9 +178,27 @@ namespace RubberbandRacing.Vehicle
             b.ExtrudeX(Airfoil(-2.24f, -2.50f, 0.47f, 0.03f, 8f, foil), -0.5f, 0.5f, Carbon, true);
 
             // ---- gearbox crash structure with the rain light on its tail, exhaust
-            b.Box(new Vector3(0f, 0.32f, -2.40f), new Vector3(0.17f, 0.15f, 0.32f), Carbon);
+            b.Box(new Vector3(0f, 0.32f, -2.30f), new Vector3(0.17f, 0.15f, 0.52f), Carbon);
+            // The exhaust's bracket down to the gearbox.
+            b.Box(new Vector3(0f, 0.42f, -2.40f), new Vector3(0.03f, 0.06f, 0.03f), Carbon);
             b.Box(new Vector3(0f, 0.335f, -2.562f), new Vector3(0.13f, 0.055f, 0.012f), RearLight);
             b.Tube(new[] { new Vector3(0f, 0.47f, -2.20f), new Vector3(0f, 0.47f, ExhaustExit.z + 0.01f) }, 0.045f, lod == 0 ? 12 : 6, Chrome, true);
+
+            // ---- M6m round 9: exposed rear suspension on the gearbox (seen from the chase cam under the rear wing): a rocker
+            // per side where the pushrod arrives, and a coil-over (chrome damper in a yellow spring) lying across the
+            // gearbox from the rocker to a centre mount, above the beam wing's line so it shows from behind.
+            if (lod == 0)
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float s = side;
+                    var rocker = new Vector3(RearPushrodMount.x * s, RearPushrodMount.y, RearPushrodMount.z);
+                    b.OrientedBox(rocker + new Vector3(0f, 0.03f, 0f), Vector3.right, Vector3.up, Vector3.forward, new Vector3(0.05f, 0.06f, 0.08f), Carbon);
+                    Vector3 a = rocker + new Vector3(-0.01f * s, 0.06f, 0f), e = new Vector3(0.012f * s, 0.5f, -2.15f);
+                    b.Tube(new[] { a, Vector3.Lerp(a, e, 0.6f) }, 0.016f, 8, Chrome, true);
+                    b.Tube(new[] { Vector3.Lerp(a, e, 0.55f), e }, 0.011f, 6, Chrome, true);
+                    if (side == 1) b.Box(new Vector3(0f, 0.45f, -2.15f), new Vector3(0.05f, 0.11f, 0.06f), Carbon);
+                    b.Tube(Helix(Vector3.Lerp(a, e, 0.06f), Vector3.Lerp(a, e, 0.7f), 0.04f, 5.5f), 0.008f, 5, Spring);
+                }
 
             // ---- driver: helmet with a visor and a stripe, in the cockpit
             var helmet = new[]
@@ -215,6 +240,21 @@ namespace RubberbandRacing.Vehicle
             b.Decal(wc, wn, wup, 0.96f, 0.12f, NameUv);
 
             return b.ToMesh(lod == 0 ? "CarBody LOD0" : "CarBody LOD1");
+        }
+
+        /// <summary>A helix (a coil spring's centreline) from a to b around their axis.</summary>
+        static Vector3[] Helix(Vector3 a, Vector3 b, float radius, float turns)
+        {
+            Vector3 axis = (b - a).normalized;
+            Vector3 u = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized, v = Vector3.Cross(axis, u);
+            int n = Mathf.CeilToInt(turns * 10f);
+            var p = new Vector3[n + 1];
+            for (int i = 0; i <= n; i++)
+            {
+                float t = i / (float)n, ang = t * turns * Mathf.PI * 2f;
+                p[i] = Vector3.Lerp(a, b, t) + (u * Mathf.Cos(ang) + v * Mathf.Sin(ang)) * radius;
+            }
+            return p;
         }
 
         /// <summary>Catmull-Rom subdivision of a path (sub points per span), ends kept.</summary>
@@ -319,7 +359,8 @@ namespace RubberbandRacing.Vehicle
         static Mesh BuildRod()
         {
             var b = new Builder();
-            b.Box(new Vector3(0f, 0f, 0.5f), new Vector3(0.035f, 0.016f, 1f), Carbon);
+            // Round tubes (M6m round 9: flat boxes read as slats).
+            b.Tube(new[] { Vector3.zero, Vector3.forward }, 0.014f, 8, Carbon, true);
             return b.ToMesh("Suspension rod");
         }
 
