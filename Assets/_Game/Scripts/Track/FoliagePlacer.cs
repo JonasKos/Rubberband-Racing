@@ -30,9 +30,9 @@ namespace RubberbandRacing.Track
     public static class FoliagePlacer
     {
         /// <summary>Nothing grows closer than this to the centreline (the clean stadium zone).</summary>
-        public const float MinRoadDistance = 80f;
+        public const float MinRoadDistance = 55f;
         /// <summary>Woods fill in fully this far from the road.</summary>
-        public const float FullDensityDistance = 200f;
+        public const float FullDensityDistance = 150f;
         /// <summary>Jittered grid spacing of the woods (m).</summary>
         public const float Spacing = 30f;
         /// <summary>Clearance (m) kept around every sight-line chord.</summary>
@@ -84,10 +84,10 @@ namespace RubberbandRacing.Track
                     if (d < MinRoadDistance) continue;
 
                     float woods = Woods(x, z, off[0]);
-                    float clumps = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.66f, 0.8f, Mathf.PerlinNoise(x / 210f + off[1].x, z / 210f + off[1].y)));
-                    float density = Mathf.Max(woods, clumps * 0.6f);
+                    float clumps = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.58f, 0.72f, Mathf.PerlinNoise(x / 210f + off[1].x, z / 210f + off[1].y)));
+                    float density = Mathf.Max(woods, clumps * 0.8f);
                     // Thin near the stadium, and fade out where the park flattens into the plain.
-                    density *= Mathf.Lerp(0.35f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(MinRoadDistance, FullDensityDistance, d)));
+                    density *= Mathf.Lerp(0.5f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(MinRoadDistance, FullDensityDistance, d)));
                     float r = Mathf.Max(Mathf.Abs(x - c.x), Mathf.Abs(z - c.y));
                     density *= 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(GroundSurface.FarFadeStart, half, r));
                     if (h2 >= density) continue;
@@ -97,7 +97,7 @@ namespace RubberbandRacing.Track
                     if (density < 0.45f && h3 < 0.45f) kind = FoliageKind.Bush;
                     else
                     {
-                        float pine = Mathf.Lerp(0.2f, 0.75f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(500f, 2500f, d)));
+                        float pine = Mathf.Lerp(0.06f, 0.5f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(500f, 2500f, d)));
                         float h4 = Hash(i, j, seed + 4);
                         kind = h4 < pine ? FoliageKind.Pine : h4 < pine + 0.06f ? FoliageKind.Poplar : FoliageKind.Broadleaf;
                     }

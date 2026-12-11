@@ -48,7 +48,7 @@ Material:
     m_Colors:
     - _DryTint: {r: 1.18, g: 1.06, b: 0.62, a: 1}
     - _GrassTexMean: {r: 0.4841077, g: 0.5066183, b: 0.32130986, a: 1}
-    - _LawnColor: {r: 0.31, g: 0.46, b: 0.21, a: 1}
-    - _OuterColor: {r: 0.39, g: 0.46, b: 0.25, a: 1}
+    - _LawnColor: {r: 0.33, g: 0.49, b: 0.38, a: 1}
+    - _OuterColor: {r: 0.38, g: 0.49, b: 0.37, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

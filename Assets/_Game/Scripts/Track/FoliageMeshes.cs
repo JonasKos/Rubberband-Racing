@@ -17,8 +17,8 @@ namespace RubberbandRacing.Track
         static Mesh[,] _cache;
 
         static readonly Color Bark = new Color(0.36f, 0.25f, 0.17f), BarkPine = new Color(0.33f, 0.22f, 0.16f);
-        static readonly Color Leaf = new Color(0.22f, 0.43f, 0.11f), Needle = new Color(0.12f, 0.29f, 0.11f);
-        static readonly Color PoplarLeaf = new Color(0.27f, 0.47f, 0.11f), BushLeaf = new Color(0.20f, 0.40f, 0.12f);
+        static readonly Color Leaf = new Color(0.15f, 0.32f, 0.12f), Needle = new Color(0.11f, 0.26f, 0.12f);
+        static readonly Color PoplarLeaf = new Color(0.17f, 0.34f, 0.13f), BushLeaf = new Color(0.18f, 0.35f, 0.13f);
 
         /// <summary>The mesh for a kind at a LOD (0 = near, 1 = far).</summary>
         public static Mesh Get(FoliageKind kind, int lod)
@@ -38,20 +38,27 @@ namespace RubberbandRacing.Track
             {
                 case FoliageKind.Broadleaf:
                 {
-                    b.Trunk(Vector3.zero, 6.2f, 0.42f, 0.24f, near ? 8 : 5, Bark);
-                    var crown = new Vector3(0f, 8.2f, 0f);
-                    if (near)
+                    // M6m: an irregular crown of many lumpy leaf clumps on a trunk with a few limbs, closer to a real
+                    // park tree than one round blob (the shader adds leaf-cluster detail on top).
+                    b.Trunk(Vector3.zero, 6.6f, 0.46f, 0.22f, near ? 8 : 5, Bark);
+                    var crown = new Vector3(0f, 9.4f, 0f);
+                    var radii = new Vector3(3.9f, 3.2f, 3.9f);
+                    b.Blob(crown + new Vector3(0.2f, -0.2f, -0.1f), radii * 0.78f, 1, crown, Leaf, rng, 0.16f);
+                    int clumps = near ? 10 : 5;
+                    for (int i = 0; i < clumps; i++)
                     {
-                        b.Blob(new Vector3(0f, 8.9f, 0f), new Vector3(3.6f, 3.1f, 3.6f), 2, crown, Leaf, rng);
-                        for (int i = 0; i < 4; i++)
-                        {
-                            float a = i * Mathf.PI * 0.5f + 0.4f;
-                            b.Blob(new Vector3(Mathf.Cos(a) * 2.6f, 7.2f + (i % 2) * 0.7f, Mathf.Sin(a) * 2.6f), new Vector3(2.5f, 2.2f, 2.5f), 1, crown, Leaf, rng);
-                        }
-                    }
-                    else
-                    {
-                        b.Blob(new Vector3(0f, 8.2f, 0f), new Vector3(4.8f, 3.9f, 4.8f), 1, crown, Leaf, rng);
+                        // Spread over the crown's shell (golden-angle spiral, jittered), lower ones wider and lower.
+                        float f = (i + 0.5f) / clumps;
+                        float y = Mathf.Lerp(0.85f, -0.55f, f) + ((float)rng.NextDouble() - 0.5f) * 0.25f;
+                        float ring = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y));
+                        float a = i * 2.39996f + (float)rng.NextDouble() * 0.6f;
+                        var dir = new Vector3(Mathf.Cos(a) * ring, y, Mathf.Sin(a) * ring);
+                        var pos = crown + Vector3.Scale(dir, radii) * (0.72f + 0.2f * (float)rng.NextDouble());
+                        float size = Mathf.Lerp(1.5f, 2.3f, (float)rng.NextDouble()) * (near ? 1f : 1.35f);
+                        b.Blob(pos, new Vector3(size, size * 0.85f, size), near ? 1 : 0, crown, Leaf, rng, 0.22f);
+                        // Limbs reaching out to the lower clumps.
+                        if (near && y < 0.1f && i % 2 == 0)
+                            b.Limb(new Vector3(0f, 5.2f + y, 0f), pos - dir * size * 0.4f, 0.17f, 0.07f, 5, Bark);
                     }
                     break;
                 }
@@ -130,6 +137,36 @@ namespace RubberbandRacing.Track
                 }
             }
 
+            /// <summary>A thin tapered limb (a cylinder from <paramref name="from"/> to <paramref name="to"/>).</summary>
+            public void Limb(Vector3 from, Vector3 to, float r0, float r1, int sides, Color color)
+            {
+                int start = _v.Count;
+                var axis = (to - from).normalized;
+                var side = Vector3.Cross(axis, Mathf.Abs(axis.y) > 0.9f ? Vector3.right : Vector3.up).normalized;
+                var side2 = Vector3.Cross(axis, side);
+                for (int ring = 0; ring < 2; ring++)
+                {
+                    var c = ring == 0 ? from : to;
+                    float r = ring == 0 ? r0 : r1;
+                    for (int i = 0; i <= sides; i++)
+                    {
+                        float a = i * Mathf.PI * 2f / sides;
+                        var dir = side * Mathf.Cos(a) + side2 * Mathf.Sin(a);
+                        _v.Add(c + dir * r);
+                        _n.Add(dir);
+                        float ao = ring == 0 ? 0.6f : 0.5f;
+                        _c.Add(new Color(color.r * ao, color.g * ao, color.b * ao, 0.3f + ring * 0.3f));
+                    }
+                }
+                for (int i = 0; i < sides; i++)
+                {
+                    int a = start + i, b = a + 1, c = a + sides + 1, d = c + 1;
+                    // Both windings: the limb's orientation varies, and the far side stays hidden behind the near one.
+                    _t.Add(a); _t.Add(b); _t.Add(c); _t.Add(b); _t.Add(d); _t.Add(c);
+                    _t.Add(a); _t.Add(c); _t.Add(b); _t.Add(b); _t.Add(c); _t.Add(d);
+                }
+            }
+
             /// <summary>
             /// A soft, slightly lumpy ellipsoid (an icosphere subdivided <paramref name="subdiv"/> times). Normals are
             /// bent towards the direction from <paramref name="crown"/>, so a clump of blobs shades as one crown.
@@ -142,7 +179,8 @@ namespace RubberbandRacing.Track
                 float crownTop = crown.y + radii.y * 1.3f, crownBottom = crown.y - radii.y * 1.6f;
                 foreach (var u in verts)
                 {
-                    float lump = 1f + lumps * (Mathf.Sin(u.x * 5.1f + phase) * Mathf.Sin(u.y * 4.3f + phase * 0.7f) * Mathf.Sin(u.z * 4.7f + phase * 1.3f));
+                    float lump = 1f + lumps * (Mathf.Sin(u.x * 5.1f + phase) * Mathf.Sin(u.y * 4.3f + phase * 0.7f) * Mathf.Sin(u.z * 4.7f + phase * 1.3f)
+                        + 0.5f * Mathf.Sin(u.x * 9.7f + u.z * 7.3f + phase * 2.1f) * Mathf.Sin(u.y * 8.9f - phase));
                     var p = centre + Vector3.Scale(u, radii) * lump;
                     _v.Add(p);
                     var own = new Vector3(u.x / radii.x, u.y / radii.y, u.z / radii.z).normalized;

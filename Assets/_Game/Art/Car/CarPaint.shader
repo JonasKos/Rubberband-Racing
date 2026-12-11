@@ -63,6 +63,8 @@ Shader "RubberbandRacing/CarPaint"
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
+            // M6m: a clear coat over the paint (a second, sharper specular and reflection layer, like real car paint).
+            #define _CLEARCOAT 1
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             struct Attributes
@@ -177,6 +179,10 @@ Shader "RubberbandRacing/CarPaint"
                 surf.occlusion = 1;
                 surf.alpha = 1;
                 surf.normalTS = half3(0, 0, 1);
+                // Clear coat on the painted body and wings (livery or band colour), not on tyres, carbon or decals' cut-outs.
+                half painted = saturate(max(saturate(i.paint.x), step(3.5, kind) * step(kind, 4.5))) * step(0.35, smooth);
+                surf.clearCoatMask = painted;
+                surf.clearCoatSmoothness = 0.92;
                 half disc = saturate(1 - abs(kind - 1)), light = saturate(1 - abs(kind - 2));
                 half glow = saturate(_BrakeHeat * 1.5 - 0.1);
                 surf.emission = _DiscGlow.rgb * (disc * glow) + _LightGlow.rgb * (light * (0.12 + 0.88 * saturate(_BrakeLight)));

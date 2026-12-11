@@ -18,6 +18,7 @@ namespace RubberbandRacing.Track
         static readonly Color Steel = new Color(0.30f, 0.32f, 0.35f, 0.45f);
         static readonly Color SteelLight = new Color(0.78f, 0.80f, 0.82f, 0.55f);
         static readonly Color White = new Color(0.94f, 0.94f, 0.92f, 0.45f);
+        static readonly Color SteelUnder = new Color(0.22f, 0.23f, 0.26f, 0.3f), Lamp = new Color(1.0f, 0.98f, 0.92f, 0.6f);
         static readonly Color SignBack = new Color(0.18f, 0.19f, 0.21f, 0.3f);
         static readonly Color[] SignColors = { new Color(1f, 0.80f, 0.08f, 0.5f), new Color(1f, 0.48f, 0.05f, 0.5f), new Color(0.92f, 0.12f, 0.10f, 0.5f) };
         static readonly Color[] Shirts =
@@ -379,7 +380,8 @@ namespace RubberbandRacing.Track
             }
 
             // Roof: columns at the back, a slab rising towards the track, an accent fascia.
-            float roofBack = rail + 4.2f, roofFront = roofBack + 1.2f, thick = 0.5f, vF = 0.9f, vR = back + 0.6f;
+            // M6m: a cantilevered roof that reaches out over the front wall, with a dark underside and girders.
+            float roofBack = rail + 4.2f, roofFront = roofBack + 2.2f, thick = 0.35f, vF = -2.5f, vR = back + 0.6f;
             int cols = Mathf.Max(2, Mathf.RoundToInt(L / 15f) + 1);
             for (int k = 0; k < cols; k++)
             {
@@ -395,13 +397,37 @@ namespace RubberbandRacing.Track
             Vector3 up = Vector3.Cross(RoofP(0, vR, 0) - RoofP(0, vF, 0), A).normalized;
             if (up.y < 0f) up = -up;
             b.Quad(RoofP(0, vF, 0), RoofP(L, vF, 0), RoofP(0, vR, 0), RoofP(L, vR, 0), up, SteelLight);
-            b.Quad(RoofP(0, vF, -thick), RoofP(L, vF, -thick), RoofP(0, vR, -thick), RoofP(L, vR, -thick), -up, White);
+            b.Quad(RoofP(0, vF, -thick), RoofP(L, vF, -thick), RoofP(0, vR, -thick), RoofP(L, vR, -thick), -up, SteelUnder);
             b.Quad(RoofP(0, vF, -thick - 0.7f), RoofP(L, vF, -thick - 0.7f), RoofP(0, vF, 0.1f), RoofP(L, vF, 0.1f), -O, seat);
             b.Quad(RoofP(0, vR, -thick), RoofP(L, vR, -thick), RoofP(0, vR, 0), RoofP(L, vR, 0), O, Steel);
             foreach (float u in new[] { 0f, L })
             {
                 Vector3 nrm = u == 0f ? -A : A;
                 b.Quad(RoofP(u, vF, -thick - 0.7f), RoofP(u, vR, -thick), RoofP(u, vF, 0.1f), RoofP(u, vR, 0f), nrm, seat);
+            }
+            // Cantilever girders under the roof at every column: a tapering web from the back down-stand to the tip.
+            for (int k = 0; k < cols; k++)
+            {
+                float u = Mathf.Lerp(0.4f, L - 0.4f, (float)k / (cols - 1));
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float uu = u + side * 0.12f;
+                    Vector3 nrm = A * side;
+                    var p0 = RoofP(uu, vR, -thick); var p1 = RoofP(uu, vF, -thick);
+                    var p2 = RoofP(uu, vR, -thick - 2.2f); var p3 = RoofP(uu, vF, -thick - 0.25f);
+                    if (side < 0) b.Quad(p2, p3, p0, p1, nrm, Steel); else b.Quad(p3, p2, p1, p0, nrm, Steel);
+                }
+                // Its bottom chord.
+                var q0 = RoofP(u - 0.12f, vR, -thick - 2.2f); var q1 = RoofP(u + 0.12f, vR, -thick - 2.2f);
+                var q2 = RoofP(u - 0.12f, vF, -thick - 0.25f); var q3 = RoofP(u + 0.12f, vF, -thick - 0.25f);
+                b.Quad(q1, q0, q3, q2, Vector3.down, Steel);
+            }
+            // A row of floodlight strips under the roof's front edge (bright panels).
+            for (float u = 2f; u < L - 2f; u += 4f)
+            {
+                var l0 = RoofP(u, vF + 0.6f, -thick - 0.02f); var l1 = RoofP(u + 2.2f, vF + 0.6f, -thick - 0.02f);
+                var l2 = RoofP(u, vF + 1.1f, -thick - 0.02f); var l3 = RoofP(u + 2.2f, vF + 1.1f, -thick - 0.02f);
+                b.Quad(l0, l1, l2, l3, -up, Lamp);
             }
             // Flags along the back of the roof.
             int flags = Mathf.Max(2, Mathf.RoundToInt(L / 12f));

@@ -34,9 +34,9 @@ namespace RubberbandRacing.EditorTools
             var noise = SaveTexture("GroundNoise", 256, (x, y, s) => { float n = Fbm((float)x / s, (float)y / s, 4, 5, 91); return new Color(n, n, n, 1f); }, false, 1f, TerrainFolder, linear: true);
 
             var lit = Shader.Find("Universal Render Pipeline/Lit");
-            // Road: existing material (the dive ribbon reads its colour), now textured. The texture averages ~0.85, so
-            // the tint keeps the old overall brightness.
-            var road = Lit(Materials + "/Road.mat", lit, new Color(0.27f, 0.27f, 0.29f), 0.42f, asphaltA, asphaltN, 0.6f, new Vector2(3f, 3f));
+            // Road: existing material (the dive ribbon reads its colour), textured. M6m: a light grey stadium surface
+            // (the reference look) instead of dark asphalt; the texture averages ~0.85.
+            var road = Lit(Materials + "/Road.mat", lit, new Color(0.64f, 0.64f, 0.66f), 0.38f, asphaltA, asphaltN, 0.6f, new Vector2(3f, 3f));
             var skirt = Lit(Materials + "/RoadSkirt.mat", lit, new Color(0.78f, 0.78f, 0.76f), 0.15f, concreteA, null, 0f, new Vector2(0.25f, 0.25f));
             var kerbRed = Lit(Materials + "/KerbRed.mat", lit, new Color(0.86f, 0.07f, 0.05f), 0.72f, null, null, 0f, Vector2.one);
             var kerbWhite = Lit(Materials + "/KerbWhite.mat", lit, new Color(0.93f, 0.93f, 0.93f), 0.72f, null, null, 0f, Vector2.one);
@@ -92,7 +92,7 @@ namespace RubberbandRacing.EditorTools
         }
 
         // ── materials ───────────────────────────────────────────────────────────────────────
-        static readonly Color LawnColor = new Color(0.31f, 0.46f, 0.21f), OuterColor = new Color(0.39f, 0.46f, 0.25f);
+        static readonly Color LawnColor = new Color(0.33f, 0.49f, 0.38f), OuterColor = new Color(0.38f, 0.49f, 0.37f);
 
         /// <summary>
         /// The terrain material (M6g) and the plain lawn material that matches it with its detail faded out (the
@@ -388,10 +388,10 @@ namespace RubberbandRacing.EditorTools
             float dark = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.80f, 0.92f, Value(u, v, 200, 33)));
             if (height)
             {
-                float h = 0.5f + 0.35f * light + 0.25f * dark + 0.12f * grain;
+                float h = 0.5f + 0.16f * light + 0.12f * dark + 0.12f * grain; // M6m: finer, calmer surface
                 return new Color(h, h, h, 1f);
             }
-            float g = 0.84f + 0.10f * mottle + 0.10f * grain + 0.22f * light - 0.18f * dark;
+            float g = 0.85f + 0.08f * mottle + 0.06f * grain + 0.06f * light - 0.08f * dark;
             return new Color(g, g, g * 1.01f, 1f);
         }
 

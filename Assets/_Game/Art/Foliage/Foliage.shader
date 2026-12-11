@@ -33,6 +33,24 @@ Shader "RubberbandRacing/Foliage"
             return frac(p.x * p.y);
         }
 
+        float Hash31(float3 p)
+        {
+            p = frac(p * 0.3183099 + 0.1);
+            p *= 17.0;
+            return frac(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+
+        // Smooth 3D value noise (leaf clusters, M6m).
+        float Noise3(float3 p)
+        {
+            float3 i = floor(p), f = frac(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return lerp(lerp(lerp(Hash31(i), Hash31(i + float3(1, 0, 0)), f.x),
+                             lerp(Hash31(i + float3(0, 1, 0)), Hash31(i + float3(1, 1, 0)), f.x), f.y),
+                        lerp(lerp(Hash31(i + float3(0, 0, 1)), Hash31(i + float3(1, 0, 1)), f.x),
+                             lerp(Hash31(i + float3(0, 1, 1)), Hash31(i + float3(1, 1, 1)), f.x), f.y), f.z);
+        }
+
         // Instance origin (world) and the swayed world position of a vertex.
         float3 FoliageWorld(float3 positionOS, half sway, out float3 origin)
         {
@@ -84,6 +102,8 @@ Shader "RubberbandRacing/Foliage"
                 float3 normalWS : TEXCOORD1;
                 half3 color : COLOR;
                 half fog : TEXCOORD2;
+                float3 local : TEXCOORD3; // position relative to the tree's origin (leaf detail that sways with it)
+                half leafy : TEXCOORD4;   // 1 on foliage, 0 on bark
             };
 
             Varyings vert(Attributes i)
@@ -99,7 +119,14 @@ Shader "RubberbandRacing/Foliage"
                 half3 c = i.color.rgb * _Tint.rgb * (1.0 + (h1 - 0.5) * 2.0 * _Variation);
                 // Warm shift only (yellow-green ↔ deep green): a blue shift reads as teal under the blue sky light.
                 c *= half3(1.0 + (h2 - 0.5) * _Variation, 1.0, 1.0 - h2 * _Variation);
+                // M6m: some trees turn yellow-ochre and some deep green (the reference parks mix both).
+                float h3 = Hash21(origin.xz * 0.0071 + 7.7);
+                half green = saturate((i.color.g - i.color.r) * 8.0); // foliage, not bark
+                c = lerp(c, c * half3(1.9, 1.35, 0.55), green * smoothstep(0.86, 0.90, h3));
+                c = lerp(c, c * half3(0.75, 0.9, 0.85), green * (1.0 - smoothstep(0.12, 0.18, h3)));
                 o.color = c;
+                o.local = o.positionWS - origin;
+                o.leafy = green;
                 o.fog = ComputeFogFactor(o.positionCS.z);
                 return o;
             }
@@ -107,6 +134,21 @@ Shader "RubberbandRacing/Foliage"
             half4 frag(Varyings i) : SV_Target
             {
                 float3 n = normalize(i.normalWS);
+                // M6m: leaf clusters. Two octaves of 3D noise around the tree break the smooth clumps into
+                // bunches: darker gaps, brighter tips, and normals tilted by the noise so the sun catches the
+                // bunches. Fades out with distance (no shimmer far away).
+                half3 albedo = i.color;
+                float dist = distance(i.positionWS, _WorldSpaceCameraPos);
+                half detail = i.leafy * (1.0 - smoothstep(90.0, 320.0, dist));
+                if (detail > 0.01)
+                {
+                    float3 q = i.local * 1.15;
+                    float n1 = Noise3(q), n2 = Noise3(q * 2.3 + 5.1);
+                    float leaf = n1 * 0.65 + n2 * 0.35;
+                    albedo *= lerp(1.0, lerp(0.55, 1.22, leaf), detail);
+                    float3 tilt = float3(Noise3(q + 11.3), Noise3(q + 23.9), Noise3(q + 37.1)) - 0.5;
+                    n = normalize(n + tilt * 1.3 * detail);
+                }
                 InputData input = (InputData)0;
                 input.positionWS = i.positionWS;
                 input.positionCS = i.positionCS;
@@ -119,7 +161,7 @@ Shader "RubberbandRacing/Foliage"
                 input.shadowMask = half4(1, 1, 1, 1);
 
                 SurfaceData surf = (SurfaceData)0;
-                surf.albedo = i.color;
+                surf.albedo = albedo;
                 surf.smoothness = _Smoothness;
                 surf.occlusion = 1;
                 surf.alpha = 1;
@@ -129,7 +171,7 @@ Shader "RubberbandRacing/Foliage"
                 // Soft back-light: leaves glow a little when the sun is behind them.
                 Light sun = GetMainLight(input.shadowCoord);
                 half back = saturate(dot(-input.viewDirectionWS, sun.direction));
-                c.rgb += i.color * sun.color * (back * back * _Translucency * sun.shadowAttenuation);
+                c.rgb += albedo * sun.color * (back * back * _Translucency * sun.shadowAttenuation);
                 c.rgb = MixFog(c.rgb, i.fog);
                 c.a = 1;
                 return c;

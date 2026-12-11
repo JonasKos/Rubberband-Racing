@@ -100,21 +100,58 @@ Shader "RubberbandRacing/StylisedSky"
                 float glow = pow(saturate(cosSun), 24.0) * 0.6 + pow(saturate(cosSun), 400.0) * 1.4;
                 col += _SunColor.rgb * glow * _SunGlow;
 
-                // Clouds on a plane above the camera; they thin out towards the horizon.
+                // Clouds (M6m): heaped cumulus, ray-marched through a slab above the camera. A 2D coverage field
+                // (domain-warped fbm) gives each cloud a footprint; inside it the cloud rises from a flat base to a
+                // rounded top (taller where the field is denser). Light: one step towards the sun through the same
+                // shape (shaded undersides and sides away from the sun), an ambient term rising with height, and a
+                // silver lining on thin parts near the sun. Far clouds sink into the horizon haze.
                 if (d.y > 0.0)
                 {
-                    float2 uv = d.xz / (d.y + 0.08) * _CloudScale + _Time.y * _CloudSpeed * float2(1.0, 0.35);
-                    float n = Fbm(uv);
-                    float c = smoothstep(1.0 - _CloudCover, 1.0 - _CloudCover + _CloudSoftness, n);
-                    c *= smoothstep(0.02, 0.22, d.y) * _CloudOpacity;
-                    // Lighter where the sun shines through the edges and on the sun side; shaded denser cores.
-                    float core = smoothstep(1.0 - _CloudCover, 1.0 - _CloudCover + _CloudSoftness * 3.0, n);
-                    half3 cloud = lerp(_CloudColor.rgb, _CloudShade.rgb, core * 0.6);
-                    cloud += _SunColor.rgb * pow(saturate(cosSun), 8.0) * 0.35;
-                    col = lerp(col, cloud, c);
-                    // The disc stays hidden behind thick cloud.
+                    const int Steps = 28;
+                    const float Base = 1.0, Top = 1.9;
+                    float t0 = Base / (d.y + 0.015), t1 = Top / (d.y + 0.015);
+                    t1 = min(t1, t0 + 3.2);
+                    float dt = (t1 - t0) / Steps;
+                    float2 drift = _Time.y * _CloudSpeed * float2(1.0, 0.35);
+                    float trans = 1.0;
+                    half3 acc = 0;
+                    float lo = 1.0 - _CloudCover;
+                    float3 sunStep = sun * 0.22;
+                    // Interleaved gradient noise: hides the step slices without visible grain.
+                    float jitter = frac(52.9829189 * frac(dot(i.positionCS.xy, float2(0.06711056, 0.00583715))));
+                    for (int k = 0; k < Steps; k++)
+                    {
+                        float3 q = d * (t0 + (k + jitter) * dt);
+                        float h = saturate((q.y - Base) / (Top - Base));
+                        float2 uv = q.xz * _CloudScale + drift;
+                        float2 warp = float2(Noise(uv * 0.5 + 3.1), Noise(uv * 0.5 + 9.7));
+                        float n = Fbm(uv + (warp - 0.5) * 1.2);
+                        float dens = saturate((n - lo - h * h * 0.32) / _CloudSoftness);
+                        if (dens > 0.001)
+                        {
+                            float3 qs = q + sunStep;
+                            float hs = saturate((qs.y - Base) / (Top - Base));
+                            float2 uvs = qs.xz * _CloudScale + drift;
+                            float ns = Fbm(uvs + (warp - 0.5) * 1.2);
+                            float ds = saturate((ns - lo - hs * hs * 0.32) / _CloudSoftness);
+                            float lit = exp(-ds * 3.0);
+                            half3 c = lerp(_CloudShade.rgb, _CloudColor.rgb, saturate(lit * 0.55 + h * 0.6));
+                            c += _SunColor.rgb * pow(saturate(cosSun), 5.0) * (1.0 - dens) * 0.8;
+                            c += _SunColor.rgb * 0.06;
+                            float a = 1.0 - exp(-dens * dt * 14.0);
+                            acc += trans * a * c;
+                            trans *= 1.0 - a;
+                            if (trans < 0.02) break;
+                        }
+                    }
+                    float cover = (1.0 - trans) * _CloudOpacity;
+                    half3 cloud = acc / max(1.0 - trans, 1e-3);
+                    float far = 1.0 - smoothstep(0.0, 0.30, d.y);
+                    cloud = lerp(cloud, horizon * 1.04, far * 0.6);
+                    cover *= smoothstep(0.0, 0.04, d.y);
+                    col = lerp(col, cloud, cover);
                     float disc = smoothstep(1.0 - _SunSize, 1.0 - _SunSize * 0.6, cosSun);
-                    col += _SunColor.rgb * disc * _SunIntensity * (1.0 - c);
+                    col += _SunColor.rgb * disc * _SunIntensity * (1.0 - cover);
                 }
                 return half4(col, 1.0);
             }
