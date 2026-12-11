@@ -386,12 +386,16 @@ namespace RubberbandRacing.EditorTools
             float grain = Hash(x, y, 7) - 0.5f;
             float light = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.80f, 0.90f, Value(u, v, 160, 21)));
             float dark = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.80f, 0.92f, Value(u, v, 200, 33)));
+            // M6m: the stadium surface is laid in slabs (the reference look): a thin sawn joint along two tile
+            // edges (the road texture tiles 3 × 3 across the road's width, so slabs are ~4 m), slightly darker.
+            int ex = Mathf.Min(x, size - 1 - x), ey = Mathf.Min(y, size - 1 - y);
+            float joint = Mathf.Max(ex < 2 ? 1f - ex * 0.4f : 0f, ey < 2 ? 1f - ey * 0.4f : 0f);
             if (height)
             {
-                float h = 0.5f + 0.16f * light + 0.12f * dark + 0.12f * grain; // M6m: finer, calmer surface
+                float h = 0.5f + 0.16f * light + 0.12f * dark + 0.12f * grain - 0.35f * joint; // finer, calmer surface
                 return new Color(h, h, h, 1f);
             }
-            float g = 0.85f + 0.08f * mottle + 0.06f * grain + 0.06f * light - 0.08f * dark;
+            float g = (0.85f + 0.08f * mottle + 0.06f * grain + 0.06f * light - 0.08f * dark) * (1f - 0.32f * joint);
             return new Color(g, g, g * 1.01f, 1f);
         }
 

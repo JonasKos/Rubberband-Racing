@@ -21,11 +21,12 @@ namespace RubberbandRacing.Track
         static readonly Color SteelUnder = new Color(0.22f, 0.23f, 0.26f, 0.3f), Lamp = new Color(1.0f, 0.98f, 0.92f, 0.6f);
         static readonly Color SignBack = new Color(0.18f, 0.19f, 0.21f, 0.3f);
         static readonly Color[] SignColors = { new Color(1f, 0.80f, 0.08f, 0.5f), new Color(1f, 0.48f, 0.05f, 0.5f), new Color(0.92f, 0.12f, 0.10f, 0.5f) };
+        // M6m: an everyday crowd (whites, greys, denim, navy, black, a few brights); the team colour comes on top.
         static readonly Color[] Shirts =
         {
-            new Color(0.92f, 0.20f, 0.18f), new Color(0.15f, 0.40f, 0.90f), new Color(0.98f, 0.82f, 0.15f), new Color(0.95f, 0.95f, 0.93f),
-            new Color(0.15f, 0.70f, 0.35f), new Color(0.98f, 0.50f, 0.10f), new Color(0.12f, 0.12f, 0.14f), new Color(0.60f, 0.25f, 0.80f),
-            new Color(0.20f, 0.75f, 0.85f), new Color(0.95f, 0.45f, 0.65f),
+            new Color(0.92f, 0.92f, 0.90f), new Color(0.90f, 0.90f, 0.88f), new Color(0.62f, 0.63f, 0.65f), new Color(0.20f, 0.26f, 0.42f),
+            new Color(0.32f, 0.44f, 0.62f), new Color(0.10f, 0.10f, 0.12f), new Color(0.14f, 0.15f, 0.18f), new Color(0.78f, 0.20f, 0.18f),
+            new Color(0.25f, 0.40f, 0.28f), new Color(0.80f, 0.72f, 0.58f), new Color(0.95f, 0.80f, 0.25f), new Color(0.45f, 0.30f, 0.24f),
         };
         static readonly Color[] Skins =
         {
@@ -475,7 +476,7 @@ namespace RubberbandRacing.Track
                     if (Mathf.Repeat(u, 20f) < 1.3f) continue;
                     if (Rand() > 0.8f) continue;
                     Color shirt = Shirts[Mathf.FloorToInt(Rand() * Shirts.Length) % Shirts.Length];
-                    if (Rand() < 0.25f) shirt = new Color(accent.r, accent.g, accent.b);
+                    if (Rand() < 0.3f) shirt = new Color(accent.r, accent.g, accent.b);
                     shirt.a = 0.15f;
                     Color skin = Skins[Mathf.FloorToInt(Rand() * Skins.Length) % Skins.Length];
                     skin.a = 0.2f;
