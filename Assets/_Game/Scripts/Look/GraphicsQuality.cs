@@ -44,9 +44,9 @@ namespace RubberbandRacing.Look
             public float foliageDensity = 1f;
             public float foliageDistance = 9000f;
             /// <summary>Within this distance (m) trees use their detailed mesh.</summary>
-            public float foliageNearLod = 520f;
+            public float foliageNearLod = 290f; // M6m round 7: was 520, the woods now reach the circuit
             /// <summary>Trees cast shadows within this distance (m; further out their shadows don't read from the chase cam).</summary>
-            public float foliageShadowDistance = 300f;
+            public float foliageShadowDistance = 220f; // was 300
             public bool floorDepthOfField = true;
             public int reflectionResolution = 128;
         }
@@ -59,19 +59,19 @@ namespace RubberbandRacing.Look
                 ambientOcclusion = AmbientOcclusion.Off, lodBias = 1f, anisotropic = 1,
                 shadowDistance = 250f, shadowCascades = 2, antialiasing = AntialiasingMode.FastApproximateAntialiasing,
                 antialiasingQuality = AntialiasingQuality.Low, motionBlur = false,
-                foliageDensity = 0.45f, foliageDistance = 2200f, foliageNearLod = 300f, foliageShadowDistance = 120f, floorDepthOfField = false, reflectionResolution = 64,
+                foliageDensity = 0.45f, foliageDistance = 2200f, foliageNearLod = 200f, foliageShadowDistance = 90f, floorDepthOfField = false, reflectionResolution = 64,
             },
             new Preset
             {
                 name = "Medium", shadowmapResolution = 2048, softShadowQuality = 1, ambientOcclusion = AmbientOcclusion.Off, lodBias = 1.5f, anisotropic = 2,
                 shadowDistance = 400f, shadowCascades = 3, antialiasingQuality = AntialiasingQuality.Medium,
-                foliageDensity = 0.7f, foliageDistance = 3800f, foliageNearLod = 420f, foliageShadowDistance = 200f,
+                foliageDensity = 0.7f, foliageDistance = 3800f, foliageNearLod = 270f, foliageShadowDistance = 150f,
             },
             new Preset { name = "High", softShadowQuality = 2 },
             new Preset
             {
                 name = "Ultra", shadowmapResolution = 4096, lodBias = 3f, ambientOcclusion = AmbientOcclusion.Full,
-                shadowDistance = 900f, foliageNearLod = 800f, foliageShadowDistance = 600f, reflectionResolution = 256,
+                shadowDistance = 900f, foliageNearLod = 600f, foliageShadowDistance = 400f, reflectionResolution = 256,
             },
         };
 

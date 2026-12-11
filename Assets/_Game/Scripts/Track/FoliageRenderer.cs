@@ -81,7 +81,7 @@ namespace RubberbandRacing.Track
                     _cells.Add(cell);
                 }
                 cell.items[(int)f.kind].Add(f);
-                float h = FoliagePlacer.Heights[(int)f.kind] * f.scale * 1.15f, r = FoliagePlacer.Radii[(int)f.kind] * f.scale;
+                float h = FoliagePlacer.Heights[(int)f.kind] * f.scale * Mathf.Max(1f, f.stretch) * 1.15f, r = FoliagePlacer.Radii[(int)f.kind] * f.scale;
                 cell.localBounds.Encapsulate(new Bounds(f.position + Vector3.up * (h * 0.5f - FoliageMeshes.Sink * 0.5f), new Vector3(2f * r, h + FoliageMeshes.Sink, 2f * r)));
             }
             foreach (var c in _cells)
@@ -143,7 +143,8 @@ namespace RubberbandRacing.Track
                         if (g <= 0.01f) continue;
                         // The base follows the (possibly squashed) world; the tree keeps its own shape and just grows.
                         Vector3 p = toWorld.MultiplyPoint3x4(f.position);
-                        m[n++] = Matrix4x4.TRS(p, Quaternion.Euler(0f, f.yaw, 0f), Vector3.one * (f.scale * g));
+                        float s = f.scale * g;
+                        m[n++] = Matrix4x4.TRS(p, Quaternion.Euler(0f, f.yaw, 0f), new Vector3(s, s * (f.stretch > 0f ? f.stretch : 1f), s));
                     }
                     c.count[k] = n;
                 }
@@ -207,7 +208,10 @@ namespace RubberbandRacing.Track
                 {
                     int n = c.count[k];
                     if (n == 0) continue;
-                    int g = (k * 2 + lod) * 2 + (shadows ? 1 : 0);
+                    // Bushes cast no shadows: under the woods and at their edge, theirs fall where nobody sees them.
+                    bool cast = shadows && k != (int)FoliageKind.Bush;
+                    if (!inView && !cast) continue;
+                    int g = (k * 2 + lod) * 2 + (cast ? 1 : 0);
                     int at = _groupCount[g];
                     if (_groupMatrices[g] == null || _groupMatrices[g].Length < at + n)
                         System.Array.Resize(ref _groupMatrices[g], Mathf.Max(at + n, (_groupMatrices[g]?.Length ?? 0) * 2, 256));

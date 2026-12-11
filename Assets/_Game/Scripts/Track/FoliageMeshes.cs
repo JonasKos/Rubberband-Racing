@@ -16,7 +16,8 @@ namespace RubberbandRacing.Track
         public const float Sink = 2f;
         static Mesh[,] _cache;
 
-        static readonly Color Bark = new Color(0.36f, 0.25f, 0.17f), BarkPine = new Color(0.33f, 0.22f, 0.16f);
+        // M6m round 7: grey-brown bark (the warmer one read orange in the sun, an orchard of lit trunks).
+        static readonly Color Bark = new Color(0.2f, 0.17f, 0.14f), BarkPine = new Color(0.2f, 0.15f, 0.12f);
         static readonly Color Leaf = new Color(0.15f, 0.32f, 0.12f), Needle = new Color(0.11f, 0.26f, 0.12f);
         static readonly Color PoplarLeaf = new Color(0.17f, 0.34f, 0.13f), BushLeaf = new Color(0.18f, 0.35f, 0.13f);
 

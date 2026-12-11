@@ -12,6 +12,8 @@ namespace RubberbandRacing.Track
     {
         public Vector3 position;
         public float yaw, scale;
+        /// <summary>Height relative to width (M6m round 7: taller and squatter crowns of the same mesh).</summary>
+        public float stretch;
         public FoliageKind kind;
     }
 
@@ -30,9 +32,9 @@ namespace RubberbandRacing.Track
     public static class FoliagePlacer
     {
         /// <summary>Nothing grows closer than this to the centreline (the clean stadium zone).</summary>
-        public const float MinRoadDistance = 55f;
+        public const float MinRoadDistance = 40f; // M6m round 7: was 55 (the references' woods reach the barriers); gravel ends ≤ 32 m out
         /// <summary>Woods fill in fully this far from the road.</summary>
-        public const float FullDensityDistance = 150f;
+        public const float FullDensityDistance = 120f;
         /// <summary>Jittered grid spacing of the woods (m).</summary>
         public const float Spacing = 30f;
         /// <summary>Clearance (m) kept around every sight-line chord.</summary>
@@ -70,22 +72,25 @@ namespace RubberbandRacing.Track
             int n = Mathf.CeilToInt(2f * half / Spacing);
             for (int j = 0; j < n; j++)
                 for (int ci = 0; ci < n; ci++)
-                for (int sub = 0; sub < 3; sub++)
+                for (int sub = 0; sub < 4; sub++)
                 {
-                    // Up to three trees per cell inside the woods, so their canopy closes.
+                    // Up to four trees per cell inside the woods, so their canopy closes (M6m round 7: was three).
+                    float cx = c.x - half + (ci + 0.5f) * Spacing, cz = c.y - half + (j + 0.5f) * Spacing;
+                    // Far from the circuit one bigger tree stands for several (seen only from the air or the hills).
+                    float far = Mathf.InverseLerp(FarWoodsStart, FarWoodsEnd, sub == 0 ? 0f : g.Distance.At(cx, cz));
                     if (sub > 0)
                     {
-                        float cx = c.x - half + (ci + 0.5f) * Spacing, cz = c.y - half + (j + 0.5f) * Spacing;
-                        if (Woods(cx, cz, off[0]) < (sub == 1 ? 0.35f : 0.7f)) break;
+                        if (sub >= Mathf.Lerp(4f, 1f, far)) break;
+                        if (Woods(cx, cz, off[0], g.Distance.At(cx, cz)) < SubCellWoods[sub]) break;
                     }
-                    int i = ci * 3 + sub;
+                    int i = ci * 4 + sub;
                     float h0 = Hash(i, j, seed), h1 = Hash(i, j, seed + 1), h2 = Hash(i, j, seed + 2), h3 = Hash(i, j, seed + 3);
                     float x = c.x - half + (ci + 0.05f + 0.9f * h0) * Spacing;
                     float z = c.y - half + (j + 0.05f + 0.9f * h1) * Spacing;
                     float d = g.Distance.At(x, z);
                     if (d < MinRoadDistance) continue;
 
-                    float woods = Woods(x, z, off[0]);
+                    float woods = Woods(x, z, off[0], d);
                     float clumps = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.58f, 0.72f, Mathf.PerlinNoise(x / 210f + off[1].x, z / 210f + off[1].y)));
                     float density = Mathf.Max(woods, clumps * 0.8f);
                     // Thin near the stadium, and fade out where the park flattens into the plain.
@@ -104,18 +109,34 @@ namespace RubberbandRacing.Track
                         kind = h4 < pine ? FoliageKind.Pine : h4 < pine + 0.06f ? FoliageKind.Poplar : FoliageKind.Broadleaf;
                     }
                     // Deep in the woods the trees are forest-sized, so the canopy closes.
-                    float scale = Mathf.Lerp(0.72f, 1.3f, Hash(i, j, seed + 5)) * Mathf.Lerp(1f, 1.4f, Mathf.InverseLerp(0.3f, 0.9f, woods));
+                    float scale = Mathf.Lerp(0.72f, 1.3f, Hash(i, j, seed + 5)) * Mathf.Lerp(1f, 1.4f, Mathf.InverseLerp(0.3f, 0.9f, woods))
+                        * Mathf.Lerp(1f, 1.45f, Mathf.InverseLerp(FarWoodsStart, FarWoodsEnd, d) * woods);
                     if (!Clear(x, z, d, Radii[(int)kind] * scale)) continue;
                     list.Add(Make(g, x, z, kind, scale, Hash(i, j, seed + 6)));
 
-                    // A bush or two at the foot of trees on the woods' edge.
-                    if (kind != FoliageKind.Bush && density < 0.6f && Hash(i, j, seed + 7) < 0.35f)
+                    // Undergrowth at the foot of trees on the woods' edge, big enough to hide the row of trunks
+                    // (M6m round 7: the references' woods read as a wall of leaves, not an orchard).
+                    if (kind != FoliageKind.Bush && density < 0.85f && d < FarWoodsStart && Hash(i, j, seed + 7) < 0.6f)
                     {
                         float a = Hash(i, j, seed + 8) * Mathf.PI * 2f;
-                        float bx = x + Mathf.Cos(a) * 7f, bz = z + Mathf.Sin(a) * 7f;
+                        float bx = x + Mathf.Cos(a) * 6f, bz = z + Mathf.Sin(a) * 6f;
                         float bd = g.Distance.At(bx, bz);
-                        if (Clear(bx, bz, bd, Radii[(int)FoliageKind.Bush]))
-                            list.Add(Make(g, bx, bz, FoliageKind.Bush, Mathf.Lerp(0.8f, 1.2f, Hash(i, j, seed + 9)), Hash(i, j, seed + 10)));
+                        float bs = Mathf.Lerp(1.1f, 2.1f, Hash(i, j, seed + 9));
+                        if (Clear(bx, bz, bd, Radii[(int)FoliageKind.Bush] * bs))
+                            list.Add(Make(g, bx, bz, FoliageKind.Bush, bs, Hash(i, j, seed + 10)));
+                    }
+                    // Inside the woods near the circuit: young trees and bushes between the trunks, so the woods
+                    // read as a mass of leaves from the road rather than rows of bare trunks.
+                    else if (kind != FoliageKind.Bush && woods > 0.4f && d < FarWoodsStart && Hash(i, j, seed + 19) < 0.55f)
+                    {
+                        float a = Hash(i, j, seed + 20) * Mathf.PI * 2f;
+                        float ux = x + Mathf.Cos(a) * 8f, uz = z + Mathf.Sin(a) * 8f;
+                        float ud = g.Distance.At(ux, uz);
+                        bool young = Hash(i, j, seed + 21) < 0.5f;
+                        var uk = young ? FoliageKind.Broadleaf : FoliageKind.Bush;
+                        float us = young ? Mathf.Lerp(0.42f, 0.62f, Hash(i, j, seed + 22)) : Mathf.Lerp(1.3f, 2.2f, Hash(i, j, seed + 22));
+                        if (Clear(ux, uz, ud, Radii[(int)uk] * us))
+                            list.Add(Make(g, ux, uz, uk, us, Hash(i, j, seed + 23)));
                     }
                 }
 
@@ -132,11 +153,29 @@ namespace RubberbandRacing.Track
 
         /// <summary>0…1 woods cover at (x, z) as <see cref="Plan"/> sees it (the ground darkens its floor; M6m).</summary>
         public static float WoodsAt(float x, float z, Vector2 offset, float roadDistance) =>
-            roadDistance < MinRoadDistance ? 0f : Woods(x, z, offset);
+            roadDistance < MinRoadDistance ? 0f : Woods(x, z, offset, roadDistance);
 
-        /// <summary>0…1: how much (x, z) lies inside one of the park's woods.</summary>
-        static float Woods(float x, float z, Vector2 off) =>
-            Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.61f, 0.72f, Mathf.PerlinNoise(x / 1100f + off.x, z / 1100f + off.y)));
+        /// <summary>Road distances (m) over which the woods go from four trees per cell to one bigger one.</summary>
+        const float FarWoodsStart = 850f, FarWoodsEnd = 1900f;
+        /// <summary>Woods cover above which a grid cell gets its 2nd, 3rd and 4th tree.</summary>
+        static readonly float[] SubCellWoods = { 0f, 0.35f, 0.65f, 0.9f };
+
+        /// <summary>
+        /// 0…1: how much (x, z) lies inside one of the park's woods. M6m round 7: big woods (1100 m noise) cover
+        /// about half the park, with smaller copses (380 m noise) between them (was a fifth: the references' circuits
+        /// run through forest, ours through a lawn), and along about half the lap a belt of woods 40–220 m from the
+        /// road, so the forest comes up to the circuit wherever the big woods don't.
+        /// </summary>
+        static float Woods(float x, float z, Vector2 off, float roadDistance)
+        {
+            // On the backdrop hills (2.6–4 km out) the big woods shrink back to round 6's cover (the instance budget).
+            float lo = Mathf.Lerp(0.50f, 0.58f, Mathf.InverseLerp(2600f, 4000f, roadDistance));
+            float big = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(lo, lo + 0.1f, Mathf.PerlinNoise(x / 1100f + off.x, z / 1100f + off.y)));
+            float copse = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.62f, 0.70f, Mathf.PerlinNoise(x / 380f + off.y, z / 380f + off.x)));
+            float beltBand = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(160f, 230f, roadDistance));
+            float belt = beltBand * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.44f, 0.54f, Mathf.PerlinNoise(x / 300f + off.x * 1.7f, z / 300f + off.y * 1.3f)));
+            return Mathf.Max(Mathf.Max(big, copse * 0.85f), belt * 0.8f);
+        }
 
         /// <summary>Tree lines along stretches of the circuit, on either side, 66–115 m out, with a looser second row.</summary>
         static void AddTreeLines(List<FoliageInstance> list, GroundSurface g, TrackSamples t, uint seed, Func<float, float, float, float, bool> clear)
@@ -183,6 +222,8 @@ namespace RubberbandRacing.Track
             position = new Vector3(x, g.HeightAt(x, z), z),
             yaw = yawHash * 360f,
             scale = scale,
+            // Crowns from squat to tall (bushes stay round-ish); a hash of the yaw keeps it deterministic.
+            stretch = kind == FoliageKind.Bush ? Mathf.Lerp(0.8f, 1.1f, Frac(yawHash * 7.31f)) : Mathf.Lerp(0.82f, 1.3f, Frac(yawHash * 13.7f)),
             kind = kind,
         };
 
@@ -245,6 +286,8 @@ namespace RubberbandRacing.Track
             var f = g.Field;
             return (uint)(f.offset1.y * 6151f) ^ ((uint)(f.offset2.x * 92821f) << 5) ^ 0x85EBCA6Bu;
         }
+
+        static float Frac(float v) => v - Mathf.Floor(v);
 
         static float Rand(ref uint s)
         {
