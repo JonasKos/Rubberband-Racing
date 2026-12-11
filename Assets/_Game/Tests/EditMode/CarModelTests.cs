@@ -117,7 +117,7 @@ namespace RubberbandRacing.Tests
                 }
                 else Assert.AreEqual(CarModelMeshes.NoDecalUv, uv[i]);
             }
-            Assert.AreEqual(4 * 6, decals, "nose roundel, 2 sidepod numbers, 2 fin numbers, rear wing name");
+            Assert.AreEqual(4 * 4 + 7 * 5, decals, "nose roundel, 2 sidepod numbers, rear wing name, engine cover number (7×5 grid)");
         }
 
         static bool Contains(Rect r, Vector2 p) => p.x >= r.xMin - 1e-4f && p.x <= r.xMax + 1e-4f && p.y >= r.yMin - 1e-4f && p.y <= r.yMax + 1e-4f;

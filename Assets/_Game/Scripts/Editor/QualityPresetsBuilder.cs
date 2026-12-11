@@ -97,6 +97,9 @@ namespace RubberbandRacing.EditorTools
                 e.FindPropertyRelative("lodBias").floatValue = p.lodBias;
                 e.FindPropertyRelative("anisotropicTextures").intValue = p.anisotropic;
                 e.FindPropertyRelative("vSyncCount").intValue = 0;
+                // The circuit's reflection probe (CircuitLook) is realtime, rendered on demand: off, every glossy surface
+                // (car paint, rims, roofs) reflects an empty cubemap (M6m; the template had them off).
+                e.FindPropertyRelative("realtimeReflectionProbes").boolValue = true;
             }
             q.FindProperty("m_CurrentQuality").intValue = GraphicsQuality.DefaultLevel;
             var defaults = q.FindProperty("m_PerPlatformDefaultQuality");

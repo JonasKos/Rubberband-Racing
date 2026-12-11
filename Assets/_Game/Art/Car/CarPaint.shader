@@ -62,6 +62,10 @@ Shader "RubberbandRacing/CarPaint"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            // Reflection probes (Forward+ samples them from the probe atlas: without these variants the surface reflects nothing).
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
             #pragma multi_compile_fog
             // M6m: a clear coat over the paint (a second, sharper specular and reflection layer, like real car paint).
             #define _CLEARCOAT 1
@@ -90,8 +94,14 @@ Shader "RubberbandRacing/CarPaint"
 
             // Anti-aliased step: 0 below edge, 1 above, blended over one pixel.
             half AAStep(float edge, float v) { return saturate((v - edge) / max(fwidth(v), 1e-5) + 0.5); }
+            // Anti-aliased line of half width hw around c; fades out once it is thinner than a pixel (no shimmer far away).
+            half AALine(float v, float c, float hw)
+            {
+                float fw = max(fwidth(v), 1e-5);
+                return saturate((hw - abs(v - c)) / fw + 0.5) * saturate(hw * 2 / fw);
+            }
 
-            static const half3 CarbonLin = half3(0.0030, 0.0030, 0.0040);
+            static const half3 CarbonLin = half3(0.014, 0.014, 0.017);
             static const half3 BlackLin = half3(0.0002, 0.0002, 0.0003);
 
             // Tub and sidepods: two-tone primary (darker below the waist), an accent stripe along the top and an accent
@@ -103,6 +113,14 @@ Shader "RubberbandRacing/CarPaint"
                 half stripe = (1 - AAStep(0.055, abs(p.x))) * AAStep(0.55, n.y) * AAStep(-2.3, p.z);
                 half accent = max(stripe, AAStep(2.78, p.z));
                 albedo = lerp(paint, _AccentColor.rgb, accent);
+                // M6m: an accent pinstripe on the two-tone split along the sides, and panel seams (nose cone joint,
+                // engine cover edges, sidepod hatch) so the body reads as built from parts.
+                half sides = 1 - AAStep(0.7, abs(n.y));
+                albedo = lerp(albedo, _AccentColor.rgb, AALine(p.y, 0.262, 0.011) * sides);
+                half seam = AALine(p.z, 2.15, 0.0035)
+                    + AALine(abs(p.x), 0.205, 0.0035) * AAStep(0.45, n.y) * (1 - AAStep(-0.35, p.z)) * AAStep(-2.0, p.z)
+                    + AALine(p.z, -0.62, 0.0035) * AAStep(0.40, abs(p.x)) * AAStep(0.25, p.y);
+                albedo *= 1 - 0.75 * saturate(seam);
                 half inner = 1 - AAStep(0.36, abs(p.x));
                 half cockpit = AAStep(0.08, p.z) * (1 - AAStep(0.86, p.z)) * AAStep(0.47, p.y) * inner;
                 half intake = AAStep(-0.3, p.z) * (1 - AAStep(0.08, p.z)) * AAStep(0.7, p.y) * AAStep(0.35, n.z) * inner;
@@ -185,7 +203,7 @@ Shader "RubberbandRacing/CarPaint"
                 surf.clearCoatSmoothness = 0.92;
                 half disc = saturate(1 - abs(kind - 1)), light = saturate(1 - abs(kind - 2));
                 half glow = saturate(_BrakeHeat * 1.5 - 0.1);
-                surf.emission = _DiscGlow.rgb * (disc * glow) + _LightGlow.rgb * (light * (0.12 + 0.88 * saturate(_BrakeLight)));
+                surf.emission = _DiscGlow.rgb * (disc * glow) + _LightGlow.rgb * (light * (0.3 + 0.7 * saturate(_BrakeLight)));
 
                 half4 c = UniversalFragmentPBR(input, surf);
                 c.rgb = MixFog(c.rgb, i.fog);

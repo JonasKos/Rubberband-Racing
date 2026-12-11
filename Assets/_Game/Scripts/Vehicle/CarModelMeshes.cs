@@ -51,10 +51,10 @@ namespace RubberbandRacing.Vehicle
 
         public static readonly Finish Paint = new Finish(Color.white, 0.9f, primary: 1f);
         public static readonly Finish Accent = new Finish(Color.white, 0.9f, accent: 1f);
-        public static readonly Finish Carbon = new Finish(new Color(0.07f, 0.07f, 0.08f), 0.6f);
+        public static readonly Finish Carbon = new Finish(new Color(0.13f, 0.13f, 0.145f), 0.66f);
         public static readonly Finish Black = new Finish(new Color(0.02f, 0.02f, 0.025f), 0.3f);
-        public static readonly Finish Rubber = new Finish(new Color(0.07f, 0.07f, 0.075f), 0.22f);
-        public static readonly Finish RimMetal = new Finish(new Color(0.45f, 0.45f, 0.48f), 0.72f, metallic: 1f);
+        public static readonly Finish Rubber = new Finish(new Color(0.16f, 0.16f, 0.165f), 0.3f);
+        public static readonly Finish RimMetal = new Finish(new Color(0.72f, 0.72f, 0.74f), 0.78f, metallic: 1f);
         public static readonly Finish Chrome = new Finish(new Color(0.75f, 0.72f, 0.68f), 0.85f, metallic: 1f);
         public static readonly Finish Disc = new Finish(new Color(0.28f, 0.27f, 0.27f), 0.45f, metallic: 0.6f, kind: 1f);
         public static readonly Finish RearLight = new Finish(new Color(0.35f, 0.03f, 0.03f), 0.9f, kind: 2f);
@@ -159,7 +159,10 @@ namespace RubberbandRacing.Vehicle
             {
                 float ex = 0.535f * side;
                 b.ExtrudeX(new[] { new Vector2(-2.12f, 0.60f), new Vector2(-2.12f, 0.98f), new Vector2(-2.72f, 1.01f), new Vector2(-2.72f, 0.52f) },
-                    ex - 0.012f, ex + 0.012f, Paint, false);
+                    ex - 0.012f, ex + 0.012f, Carbon, false);
+                // M6m: carbon endplates with a painted top edge, so the rear reads as a wing, not two coloured slabs.
+                b.ExtrudeX(new[] { new Vector2(-2.115f, 0.925f), new Vector2(-2.115f, 0.985f), new Vector2(-2.725f, 1.015f), new Vector2(-2.725f, 0.955f) },
+                    ex - 0.0145f, ex + 0.0145f, Paint, false);
             }
             b.ExtrudeX(Airfoil(RearMain.lead, RearMain.trail, RearMain.y, RearMain.t, RearMain.angle, foil), -0.525f, 0.525f, Carbon, true);
             b.ExtrudeX(Airfoil(-2.47f, -2.70f, 0.94f, 0.025f, 26f, foil), -0.525f, 0.525f, Paint, true);
@@ -167,10 +170,10 @@ namespace RubberbandRacing.Vehicle
                 -0.015f, 0.015f, Carbon, false);
             b.ExtrudeX(Airfoil(-2.24f, -2.50f, 0.47f, 0.03f, 8f, foil), -0.5f, 0.5f, Carbon, true);
 
-            // ---- rear light, exhaust, engine fin
-            b.Box(new Vector3(0f, 0.355f, -2.455f), new Vector3(0.13f, 0.06f, 0.04f), RearLight);
+            // ---- gearbox crash structure with the rain light on its tail, exhaust
+            b.Box(new Vector3(0f, 0.32f, -2.40f), new Vector3(0.17f, 0.15f, 0.32f), Carbon);
+            b.Box(new Vector3(0f, 0.335f, -2.562f), new Vector3(0.13f, 0.055f, 0.012f), RearLight);
             b.Tube(new[] { new Vector3(0f, 0.47f, -2.20f), new Vector3(0f, 0.47f, ExhaustExit.z + 0.01f) }, 0.045f, lod == 0 ? 12 : 6, Chrome, true);
-            b.ExtrudeX(Fin, -0.012f, 0.012f, Paint, false);
 
             // ---- driver: helmet with a visor and a stripe, in the cockpit
             var helmet = new[]
@@ -196,7 +199,8 @@ namespace RubberbandRacing.Vehicle
             b.Tube(Smooth(new[] { new Vector3(0f, 0.83f, 0.62f), new Vector3(0f, 0.75f, 0.74f), new Vector3(0f, 0.59f, 0.84f) }, lod == 0 ? 4 : 1),
                 0.024f, lod == 0 ? 8 : 5, Carbon);
 
-            // ---- decals: number roundel on the nose, numbers on the sidepods and fin, the name on the rear wing
+            // ---- decals: number roundel on the nose, numbers on the sidepods and a big one on the engine cover (it faces the
+            // chase camera), the name on the rear wing
             const float lift = 0.006f;
             Vector3 noseN = new Vector3(0f, 1f, 0.135f).normalized;
             // Text tops point forward on the nose and wing, so they read from behind (the chase cam).
@@ -205,8 +209,8 @@ namespace RubberbandRacing.Vehicle
             {
                 var n = new Vector3(side, 0f, 0f);
                 b.Decal(new Vector3(0.74f * side + lift * side, 0.29f, 0.48f), n, Vector3.up, 0.22f, 0.22f, NumberUv);
-                b.Decal(new Vector3((0.012f + lift * 0.5f) * side, 0.78f, -1.32f), n, Vector3.up, 0.15f, 0.15f, NumberUv);
             }
+            b.ConformingDecal(tub, -1.2f, 0.36f, 0.36f, 0.008f, RoundelUv);
             RearWingNameFrame(out var wc, out var wn, out var wup);
             b.Decal(wc, wn, wup, 0.96f, 0.12f, NameUv);
 
@@ -232,11 +236,6 @@ namespace RubberbandRacing.Vehicle
 
         struct Foil { public float lead, trail, y, t, angle; }
         static readonly Foil RearMain = new Foil { lead = -2.16f, trail = -2.52f, y = 0.83f, t = 0.045f, angle = 12f };
-
-        static readonly Vector2[] Fin =
-        {
-            new Vector2(-0.40f, 0.97f), new Vector2(-2.10f, 0.78f), new Vector2(-2.10f, 0.50f), new Vector2(-0.50f, 0.86f),
-        };
 
         /// <summary>A flat frame just above the rear wing's main plane for the name decal (centre, normal, text up).</summary>
         static void RearWingNameFrame(out Vector3 centre, out Vector3 normal, out Vector3 up)
@@ -557,6 +556,44 @@ namespace RubberbandRacing.Vehicle
                         Quad(first + k * 2, first + k1 * 2, first + k1 * 2 + 1, first + k * 2 + 1);
                     }
                 }
+            }
+
+            /// <summary>Height of a loft's top surface at (x, z): sections interpolated along z, then the superellipse.</summary>
+            static float LoftTop(Section[] s, float x, float z)
+            {
+                int i = 0;
+                while (i < s.Length - 2 && s[i + 1].z > z) i++;
+                float t = Mathf.Clamp01((z - s[i].z) / (s[i + 1].z - s[i].z));
+                float hw = Mathf.Lerp(s[i].hw, s[i + 1].hw, t), yb = Mathf.Lerp(s[i].yb, s[i + 1].yb, t), yt = Mathf.Lerp(s[i].yt, s[i + 1].yt, t);
+                float n = Mathf.Lerp(s[i].n, s[i + 1].n, t);
+                float f = Mathf.Clamp01(Mathf.Abs(x) / hw);
+                return (yb + yt) * 0.5f + (yt - yb) * 0.5f * Mathf.Pow(1f - Mathf.Pow(f, n), 1f / n);
+            }
+
+            /// <summary>
+            /// A decal draped over the top of a loft (a grid that follows its curvature, lifted a little), centred at z, the top
+            /// of its texture forward (+z) so it reads from behind.
+            /// </summary>
+            public void ConformingDecal(Section[] s, float zc, float w, float h, float lift, Rect uv)
+            {
+                const int nx = 6, nz = 4;
+                Vector3 Pos(float x, float z) => new Vector3(x, LoftTop(s, x, z) + lift, z);
+                int first = _v.Count;
+                for (int j = 0; j <= nz; j++)
+                    for (int i = 0; i <= nx; i++)
+                    {
+                        float u = i / (float)nx, v = j / (float)nz;
+                        float x = (u - 0.5f) * w, z = zc + (v - 0.5f) * h;
+                        Vector3 n = Vector3.Cross(Pos(x, z + 0.01f) - Pos(x, z - 0.01f), Pos(x + 0.01f, z) - Pos(x - 0.01f, z));
+                        if (n.y < 0f) n = -n;
+                        Vert(Pos(x, z), n, DecalFinish, new Vector2(Mathf.Lerp(uv.xMin, uv.xMax, u), Mathf.Lerp(uv.yMin, uv.yMax, v)));
+                    }
+                for (int j = 0; j < nz; j++)
+                    for (int i = 0; i < nx; i++)
+                    {
+                        int a = first + j * (nx + 1) + i;
+                        Quad(a, a + 1, a + nx + 2, a + nx + 1);
+                    }
             }
 
             /// <summary>A decal quad facing n, the top of its texture towards up; reads the right way round from the front.</summary>
