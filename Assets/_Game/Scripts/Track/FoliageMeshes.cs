@@ -189,7 +189,7 @@ namespace RubberbandRacing.Track
                     // Ambient occlusion: darker underneath and towards the crown's core.
                     float h = Mathf.InverseLerp(crownBottom, crownTop, p.y);
                     float core = Mathf.Clamp01(Vector3.Dot(own, fromCrown) * 0.5f + 0.5f);
-                    float ao = Mathf.Lerp(0.55f, 1.08f, h) * Mathf.Lerp(0.8f, 1f, core);
+                    float ao = Mathf.Lerp(0.5f, 0.98f, h) * Mathf.Lerp(0.78f, 1f, core);
                     _c.Add(new Color(color.r * ao, color.g * ao, color.b * ao, Mathf.Clamp01(0.35f + 0.65f * h)));
                 }
                 foreach (var i in tris) _t.Add(start + i);

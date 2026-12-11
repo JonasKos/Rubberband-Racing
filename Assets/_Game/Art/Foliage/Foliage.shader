@@ -16,7 +16,7 @@ Shader "RubberbandRacing/Foliage"
     }
     SubShader
     {
-        Tags { "RenderType" = "Opaque" "Queue" = "Geometry" "RenderPipeline" = "UniversalPipeline" }
+        Tags { "RenderType" = "TransparentCutout" "Queue" = "AlphaTest" "RenderPipeline" = "UniversalPipeline" }
 
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -49,6 +49,26 @@ Shader "RubberbandRacing/Foliage"
                              lerp(Hash31(i + float3(0, 1, 0)), Hash31(i + float3(1, 1, 0)), f.x), f.y),
                         lerp(lerp(Hash31(i + float3(0, 0, 1)), Hash31(i + float3(1, 0, 1)), f.x),
                              lerp(Hash31(i + float3(0, 1, 1)), Hash31(i + float3(1, 1, 1)), f.x), f.y), f.z);
+        }
+
+        // M6m: ragged leafy silhouettes. Near the crown's outline (where the surface turns away from the viewer)
+        // the leaf-cluster noise cuts holes, so the edge reads as bunches of leaves instead of a smooth blob. The
+        // same cut runs in every pass that writes depth (towards the camera; the shadow pass towards the sun).
+        half LeafyOf(half4 color) { return saturate((color.g - color.r) * 8.0); }
+
+        float LeafCluster(float3 local)
+        {
+            float3 q = local * 1.15;
+            return Noise3(q) * 0.65 + Noise3(q * 2.3 + 5.1) * 0.35;
+        }
+
+        void LeafCut(float3 local, float3 normalWS, float3 toViewer, half leafy, float dist)
+        {
+            half detail = leafy * (1.0 - smoothstep(120.0, 380.0, dist));
+            if (detail <= 0.01) return;
+            float facing = abs(dot(normalize(normalWS), toViewer));
+            float rim = 1.0 - smoothstep(0.1, 0.75, facing);
+            clip(LeafCluster(local) + 0.5 - rim * 0.95 * detail - 0.5);
         }
 
         // Instance origin (world) and the swayed world position of a vertex.
@@ -121,7 +141,7 @@ Shader "RubberbandRacing/Foliage"
                 c *= half3(1.0 + (h2 - 0.5) * _Variation, 1.0, 1.0 - h2 * _Variation);
                 // M6m: some trees turn yellow-ochre and some deep green (the reference parks mix both).
                 float h3 = Hash21(origin.xz * 0.0071 + 7.7);
-                half green = saturate((i.color.g - i.color.r) * 8.0); // foliage, not bark
+                half green = LeafyOf(i.color); // foliage, not bark
                 c = lerp(c, c * half3(1.9, 1.35, 0.55), green * smoothstep(0.86, 0.90, h3));
                 c = lerp(c, c * half3(0.75, 0.9, 0.85), green * (1.0 - smoothstep(0.12, 0.18, h3)));
                 o.color = c;
@@ -134,6 +154,8 @@ Shader "RubberbandRacing/Foliage"
             half4 frag(Varyings i) : SV_Target
             {
                 float3 n = normalize(i.normalWS);
+                float3 toCam = _WorldSpaceCameraPos - i.positionWS;
+                LeafCut(i.local, n, normalize(toCam), i.leafy, length(toCam));
                 // M6m: leaf clusters. Two octaves of 3D noise around the tree break the smooth clumps into
                 // bunches: darker gaps, brighter tips, and normals tilted by the noise so the sun catches the
                 // bunches. Fades out with distance (no shimmer far away).
@@ -143,8 +165,7 @@ Shader "RubberbandRacing/Foliage"
                 if (detail > 0.01)
                 {
                     float3 q = i.local * 1.15;
-                    float n1 = Noise3(q), n2 = Noise3(q * 2.3 + 5.1);
-                    float leaf = n1 * 0.65 + n2 * 0.35;
+                    float leaf = LeafCluster(i.local);
                     albedo *= lerp(1.0, lerp(0.55, 1.22, leaf), detail);
                     float3 tilt = float3(Noise3(q + 11.3), Noise3(q + 23.9), Noise3(q + 37.1)) - 0.5;
                     n = normalize(n + tilt * 1.3 * detail);
@@ -200,7 +221,7 @@ Shader "RubberbandRacing/Foliage"
             float3 _LightPosition;
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; half4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Varyings { float4 positionCS : SV_POSITION; };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 local : TEXCOORD0; float3 normalWS : TEXCOORD1; float3 positionWS : TEXCOORD2; half leafy : TEXCOORD3; };
             Varyings vert(Attributes i)
             {
                 UNITY_SETUP_INSTANCE_ID(i);
@@ -208,6 +229,7 @@ Shader "RubberbandRacing/Foliage"
                 float3 origin;
                 float3 ws = FoliageWorld(i.positionOS.xyz, i.color.a, origin);
                 float3 nws = TransformObjectToWorldNormal(i.normalOS);
+                o.local = ws - origin; o.normalWS = nws; o.positionWS = ws; o.leafy = LeafyOf(i.color);
             #if _CASTING_PUNCTUAL_LIGHT_SHADOW
                 float3 dir = normalize(_LightPosition - ws);
             #else
@@ -221,7 +243,11 @@ Shader "RubberbandRacing/Foliage"
             #endif
                 return o;
             }
-            half4 frag(Varyings i) : SV_Target { return 0; }
+            half4 frag(Varyings i) : SV_Target
+            {
+                LeafCut(i.local, i.normalWS, _LightDirection, i.leafy, distance(i.positionWS, _WorldSpaceCameraPos));
+                return 0;
+            }
             ENDHLSL
         }
 
@@ -238,17 +264,24 @@ Shader "RubberbandRacing/Foliage"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
-            struct Attributes { float4 positionOS : POSITION; half4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Varyings { float4 positionCS : SV_POSITION; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; half4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 local : TEXCOORD0; float3 normalWS : TEXCOORD1; float3 positionWS : TEXCOORD2; half leafy : TEXCOORD3; };
             Varyings vert(Attributes i)
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 Varyings o;
                 float3 origin;
-                o.positionCS = TransformWorldToHClip(FoliageWorld(i.positionOS.xyz, i.color.a, origin));
+                float3 ws = FoliageWorld(i.positionOS.xyz, i.color.a, origin);
+                o.positionCS = TransformWorldToHClip(ws);
+                o.local = ws - origin; o.normalWS = TransformObjectToWorldNormal(i.normalOS); o.positionWS = ws; o.leafy = LeafyOf(i.color);
                 return o;
             }
-            half frag(Varyings i) : SV_Target { return i.positionCS.z; }
+            half frag(Varyings i) : SV_Target
+            {
+                float3 toCam = _WorldSpaceCameraPos - i.positionWS;
+                LeafCut(i.local, i.normalWS, normalize(toCam), i.leafy, length(toCam));
+                return i.positionCS.z;
+            }
             ENDHLSL
         }
 
@@ -266,19 +299,23 @@ Shader "RubberbandRacing/Foliage"
             #pragma multi_compile_instancing
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; half4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float3 local : TEXCOORD1; float3 positionWS : TEXCOORD2; half leafy : TEXCOORD3; };
             Varyings vert(Attributes i)
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 Varyings o;
                 float3 origin;
-                o.positionCS = TransformWorldToHClip(FoliageWorld(i.positionOS.xyz, i.color.a, origin));
+                float3 ws = FoliageWorld(i.positionOS.xyz, i.color.a, origin);
+                o.positionCS = TransformWorldToHClip(ws);
                 o.normalWS = TransformObjectToWorldNormal(i.normalOS);
+                o.local = ws - origin; o.positionWS = ws; o.leafy = LeafyOf(i.color);
                 return o;
             }
             half4 frag(Varyings i) : SV_Target
             {
                 float3 n = normalize(i.normalWS);
+                float3 toCam = _WorldSpaceCameraPos - i.positionWS;
+                LeafCut(i.local, n, normalize(toCam), i.leafy, length(toCam));
             #if defined(_GBUFFER_NORMALS_OCT)
                 float2 oct = PackNormalOctQuadEncode(n);
                 return half4(PackFloat2To888(saturate(oct * 0.5 + 0.5)), 0.0);

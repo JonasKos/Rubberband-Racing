@@ -58,12 +58,13 @@ namespace RubberbandRacing.Track
             int fx = Mathf.RoundToInt((x1 - x0) / FineCell), fz = Mathf.RoundToInt((z1 - z0) / FineCell);
             var fine = new float[(fx + 1) * (fz + 1)];
             var fineZones = new Color32[fine.Length];
+            Vector2 woodsOff = FoliagePlacer.WoodsOffset(g);
             for (int j = 0; j <= fz; j++)
                 for (int i = 0; i <= fx; i++)
                 {
                     int k = j * (fx + 1) + i;
                     fine[k] = g.HeightAt(x0 + i * FineCell, z0 + j * FineCell, out float d);
-                    fineZones[k] = ZoneColour(d);
+                    fineZones[k] = ZoneColour(d, FoliagePlacer.WoodsAt(x0 + i * FineCell, z0 + j * FineCell, woodsOff, d));
                 }
             for (int cj = 0; cj < fz; cj += FineChunk)
                 for (int ci = 0; ci < fx; ci += FineChunk)
@@ -82,7 +83,8 @@ namespace RubberbandRacing.Track
                     float x = ox + i * CoarseCell, z = oz + j * CoarseCell;
                     int k = j * (cn + 1) + i;
                     coarse[k] = g.FieldAt(x, z);
-                    coarseZones[k] = ZoneColour(g.Distance.At(x, z));
+                    float cd = g.Distance.At(x, z);
+                    coarseZones[k] = ZoneColour(cd, FoliagePlacer.WoodsAt(x, z, woodsOff, cd));
                 }
             float minHeight = float.MaxValue;
             foreach (var v in fine) minHeight = Mathf.Min(minHeight, v);
@@ -109,10 +111,11 @@ namespace RubberbandRacing.Track
         }
 
         /// <summary>Terrain zones (see <see cref="GroundSurface.Zones"/>) as a vertex colour.</summary>
-        public static Color32 ZoneColour(float roadDistance)
+        public static Color32 ZoneColour(float roadDistance, float woods = 0f)
         {
             Vector2 z = GroundSurface.Zones(roadDistance);
-            return new Color32((byte)Mathf.RoundToInt(z.x * 255f), (byte)Mathf.RoundToInt(z.y * 255f), 0, 255);
+            // b = woods cover (M6m): the forest floor under the trees.
+            return new Color32((byte)Mathf.RoundToInt(z.x * 255f), (byte)Mathf.RoundToInt(z.y * 255f), (byte)Mathf.RoundToInt(Mathf.Clamp01(woods) * 255f), 255);
         }
 
         /// <summary>

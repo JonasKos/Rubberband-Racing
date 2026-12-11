@@ -97,6 +97,10 @@ Shader "RubberbandRacing/Ground"
                 half amount = lerp(_LawnVariation, _OuterVariation, outer) * detail;
                 base *= 1.0h + v * amount;
                 base = lerp(base, base * _DryTint.rgb, saturate(v * 1.6h) * outer * 0.6h * detail);
+                // Forest floor under the woods (M6m): darker, browner and patchy (leaf litter, shade, undergrowth).
+                half woods = i.zones.b * detail;
+                half litter = saturate(n2 * 1.8h - 0.3h);
+                base = lerp(base, base * lerp(half3(0.30h, 0.34h, 0.24h), half3(0.58h, 0.44h, 0.28h), litter), saturate(woods * 1.3h) * 0.95h);
 
                 // Mowing stripes on the lawn, anti-aliased and faded out where they get thinner than a few pixels.
                 float2 dir = float2(cos(_StripeAngle), sin(_StripeAngle));

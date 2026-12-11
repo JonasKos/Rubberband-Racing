@@ -126,12 +126,17 @@ namespace RubberbandRacing.Track
 
         // ── barriers ────────────────────────────────────────────────────────────────────────
         /// <summary>Cross-sections (lateral from the road-side face, height above the ground) and per-edge colour slot.</summary>
+        // M6m: a white stadium wall with a rounded top (the reference look): an accent band at the foot, a white face,
+        // then a bull-nose curving over to the back. Per edge: 0 = white, 1 = accent, 2 = back concrete.
         static readonly Vector2[] WallProfile =
         {
-            new Vector2(0f, -0.3f), new Vector2(0f, 0.9f), new Vector2(0.08f, StadiumPlan.WallHeight),
-            new Vector2(StadiumPlan.WallThickness, StadiumPlan.WallHeight), new Vector2(StadiumPlan.WallThickness, -0.3f),
+            new Vector2(0f, -0.3f), new Vector2(0f, 0.16f), new Vector2(0f, 0.8f),
+            new Vector2(0.025f, 0.88f), new Vector2(0.08f, 0.95f), new Vector2(0.16f, 0.99f), new Vector2(0.25f, StadiumPlan.WallHeight),
+            new Vector2(0.34f, 0.99f), new Vector2(0.42f, 0.95f), new Vector2(0.475f, 0.88f), new Vector2(StadiumPlan.WallThickness, 0.8f),
+            new Vector2(StadiumPlan.WallThickness, -0.3f),
         };
-        static readonly bool[] WallCap = { false, true, true, false };
+        static readonly int[] WallPaint = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2 };
+        static readonly Color WallWhite = new Color(0.93f, 0.93f, 0.92f, 0.5f);
         static readonly Vector2[] FoamProfile =
         {
             new Vector2(0f, -0.2f), new Vector2(0f, 0.95f), new Vector2(0.14f, StadiumPlan.FoamHeight),
@@ -182,7 +187,7 @@ namespace RubberbandRacing.Track
                         Vector2 d = qb - qa;
                         Vector2 n2 = new Vector2(d.y, -d.x).normalized;
                         if (Vector2.Dot(n2, (qa + qb) * 0.5f - centroid) < 0f) n2 = -n2;
-                        Color c = foam ? FoamCol() : (WallCap[e] ? capColor : Concrete);
+                        Color c = foam ? FoamCol() : WallPaint[e] == 1 ? capColor : WallPaint[e] == 0 ? WallWhite : Concrete;
                         Vector3 ni = Out(i) * n2.x + Vector3.up * n2.y, nj = Out(j) * n2.x + Vector3.up * n2.y;
                         var w = StadiumAtlas.WhiteUv;
                         int a0 = b.Add(At(i, qa), ni, c, w), a1 = b.Add(At(j, qa), nj, c, w);

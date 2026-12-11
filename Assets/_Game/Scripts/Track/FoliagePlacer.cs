@@ -22,7 +22,7 @@ namespace RubberbandRacing.Track
     /// <item><b>Woods and clumps</b> from two scales of noise on a jittered grid, thinning out towards the track and
     /// gone within <see cref="MinRoadDistance"/> of the centreline; pines take over on the far hills, bushes fringe
     /// the woods.</item>
-    /// <item><b>Tree lines</b> that follow the circuit at 100–140 m along some stretches (poplars or broadleaf).</item>
+    /// <item><b>Tree lines</b> that follow the circuit at 66–115 m along some stretches (poplars or broadleaf, a looser broadleaf row behind).</item>
     /// <item><b>Sight lines</b> stay clear: nothing within <see cref="SightMargin"/> of a chord across a corner
     /// (where a driver looks through the bend).</item>
     /// </list>
@@ -121,11 +121,22 @@ namespace RubberbandRacing.Track
             return list;
         }
 
+        /// <summary>The woods' noise offset for this park (the first offset <see cref="Plan"/> draws).</summary>
+        public static Vector2 WoodsOffset(GroundSurface g)
+        {
+            uint s = Seed(g);
+            return new Vector2(Rand(ref s) * 500f, Rand(ref s) * 500f);
+        }
+
+        /// <summary>0…1 woods cover at (x, z) as <see cref="Plan"/> sees it (the ground darkens its floor; M6m).</summary>
+        public static float WoodsAt(float x, float z, Vector2 offset, float roadDistance) =>
+            roadDistance < MinRoadDistance ? 0f : Woods(x, z, offset);
+
         /// <summary>0…1: how much (x, z) lies inside one of the park's woods.</summary>
         static float Woods(float x, float z, Vector2 off) =>
             Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.61f, 0.72f, Mathf.PerlinNoise(x / 1100f + off.x, z / 1100f + off.y)));
 
-        /// <summary>Tree lines along stretches of the circuit, on either side, 100–140 m out.</summary>
+        /// <summary>Tree lines along stretches of the circuit, on either side, 66–115 m out, with a looser second row.</summary>
         static void AddTreeLines(List<FoliageInstance> list, GroundSurface g, TrackSamples t, uint seed, Func<float, float, float, float, bool> clear)
         {
             int count = t.Count;
@@ -136,10 +147,10 @@ namespace RubberbandRacing.Track
                 for (int k = 0; k < count; k += step)
                 {
                     float arc = k * t.spacing;
-                    if (Mathf.PerlinNoise(arc / 700f + sideOff, 0.5f) < 0.58f) continue;
+                    if (Mathf.PerlinNoise(arc / 700f + sideOff, 0.5f) < 0.47f) continue;
                     // Straight-ish stretches only: around tight bends the offset curve folds over itself.
                     if (Mathf.Abs(t.curvature[k]) > 1f / 260f) continue;
-                    float offset = Mathf.Lerp(100f, 140f, Mathf.PerlinNoise(arc / 1500f + sideOff, 3.7f));
+                    float offset = Mathf.Lerp(66f, 115f, Mathf.PerlinNoise(arc / 1500f + sideOff, 3.7f)); // M6m: closer (was 100–140)
                     bool poplar = Mathf.PerlinNoise(arc / 900f + sideOff, 7.3f) > 0.5f;
                     float h = Hash(k, side, seed + 11);
                     Vector3 p = t.positions[k] + t.rights[k] * (side * offset);
@@ -152,6 +163,15 @@ namespace RubberbandRacing.Track
                     float scale = Mathf.Lerp(0.9f, 1.1f, Hash(k, side, seed + 12));
                     if (!clear(p.x, p.z, d, Radii[(int)kind] * scale)) continue;
                     list.Add(Make(g, p.x, p.z, kind, scale, Hash(k, side, seed + 13)));
+                    // M6m: a second, looser row of broadleaf behind most of the line, so it reads as a woodland edge.
+                    if (Hash(k, side, seed + 14) < 0.7f)
+                    {
+                        Vector3 q = p + t.rights[k] * (side * Mathf.Lerp(10f, 16f, Hash(k, side, seed + 15))) + t.tangents[k] * ((Hash(k, side, seed + 16) - 0.5f) * 9f);
+                        float dq = g.Distance.At(q.x, q.z);
+                        float sq = Mathf.Lerp(0.95f, 1.3f, Hash(k, side, seed + 17));
+                        if (dq > offset && clear(q.x, q.z, dq, Radii[(int)FoliageKind.Broadleaf] * sq))
+                            list.Add(Make(g, q.x, q.z, FoliageKind.Broadleaf, sq, Hash(k, side, seed + 18)));
+                    }
                 }
             }
         }
