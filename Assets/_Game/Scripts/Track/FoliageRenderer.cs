@@ -54,12 +54,16 @@ namespace RubberbandRacing.Track
         public long LastTriangles { get; private set; }
         public double LastDrawMs { get; private set; }
 
+        static readonly int LeafCardsId = Shader.PropertyToID("_RbrLeafCards");
+
         public static FoliageRenderer Create(Transform parent, List<FoliageInstance> plan, Material material, TrackWorld world)
         {
             var go = new GameObject("Foliage");
             go.transform.SetParent(parent, false);
             var r = go.AddComponent<FoliageRenderer>();
             r._material = material;
+            // The near meshes' leaf cards (M6m round 8); a global so the shared material asset stays unchanged.
+            Shader.SetGlobalTexture(LeafCardsId, FoliageMeshes.LeafTexture());
             r._world = world;
             r.Bin(plan);
             return r;

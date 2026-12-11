@@ -21,6 +21,14 @@ namespace RubberbandRacing.Track
         static readonly Color Leaf = new Color(0.15f, 0.32f, 0.12f), Needle = new Color(0.11f, 0.26f, 0.12f);
         static readonly Color PoplarLeaf = new Color(0.17f, 0.34f, 0.13f), BushLeaf = new Color(0.18f, 0.35f, 0.13f);
 
+        /// <summary>
+        /// M6m round 8: the solid core inside a near crown's leaf cards is darker (the shaded inside of a crown), so
+        /// the cards read as the lit outer leaves instead of dark patches on a bright blob.
+        /// </summary>
+        static Color Core(Color c) => new Color(c.r * 0.68f, c.g * 0.68f, c.b * 0.68f, c.a);
+        /// <summary>The far meshes' leaves, as dark as a near crown's cards and core average out (no step at the LOD switch).</summary>
+        static Color Far(Color c) => new Color(c.r * 0.86f, c.g * 0.86f, c.b * 0.86f, c.a);
+
         /// <summary>The mesh for a kind at a LOD (0 = near, 1 = far).</summary>
         public static Mesh Get(FoliageKind kind, int lod)
         {
@@ -44,7 +52,7 @@ namespace RubberbandRacing.Track
                     b.Trunk(Vector3.zero, 6.6f, 0.46f, 0.22f, near ? 8 : 5, Bark);
                     var crown = new Vector3(0f, 9.4f, 0f);
                     var radii = new Vector3(3.9f, 3.2f, 3.9f);
-                    b.Blob(crown + new Vector3(0.2f, -0.2f, -0.1f), radii * 0.78f, 1, crown, Leaf, rng, 0.16f);
+                    b.Blob(crown + new Vector3(0.2f, -0.2f, -0.1f), radii * 0.78f, 1, crown, near ? Core(Leaf) : Far(Leaf), rng, 0.16f);
                     int clumps = near ? 10 : 5;
                     for (int i = 0; i < clumps; i++)
                     {
@@ -56,7 +64,10 @@ namespace RubberbandRacing.Track
                         var dir = new Vector3(Mathf.Cos(a) * ring, y, Mathf.Sin(a) * ring);
                         var pos = crown + Vector3.Scale(dir, radii) * (0.72f + 0.2f * (float)rng.NextDouble());
                         float size = Mathf.Lerp(1.5f, 2.3f, (float)rng.NextDouble()) * (near ? 1f : 1.35f);
-                        b.Blob(pos, new Vector3(size, size * 0.85f, size), near ? 1 : 0, crown, Leaf, rng, 0.22f);
+                        // M6m round 8: near, the clump is a slightly shrunk solid core inside a shell of leaf cards.
+                        var clump = new Vector3(size, size * 0.85f, size);
+                        b.Blob(pos, near ? clump * 0.82f : clump, near ? 1 : 0, crown, near ? Core(Leaf) : Far(Leaf), rng, 0.22f);
+                        if (near) b.Cards(pos, clump, 8, 1.7f, crown, Leaf, rng);
                         // Limbs reaching out to the lower clumps.
                         if (near && y < 0.1f && i % 2 == 0)
                             b.Limb(new Vector3(0f, 5.2f + y, 0f), pos - dir * size * 0.4f, 0.17f, 0.07f, 5, Bark);
@@ -83,7 +94,9 @@ namespace RubberbandRacing.Track
                 {
                     b.Trunk(Vector3.zero, 5f, 0.34f, 0.2f, near ? 7 : 5, Bark);
                     var crown = new Vector3(0f, 11f, 0f);
-                    b.Blob(new Vector3(0f, 11.5f, 0f), new Vector3(2.4f, 8.5f, 2.4f), near ? 2 : 1, crown, PoplarLeaf, rng, 0.06f);
+                    var poplar = new Vector3(2.4f, 8.5f, 2.4f);
+                    b.Blob(new Vector3(0f, 11.5f, 0f), near ? Vector3.Scale(poplar, new Vector3(0.85f, 0.95f, 0.85f)) : poplar, near ? 2 : 1, crown, near ? Core(PoplarLeaf) : Far(PoplarLeaf), rng, 0.06f);
+                    if (near) b.Cards(new Vector3(0f, 11.5f, 0f), poplar, 24, 1.9f, crown, PoplarLeaf, rng);
                     break;
                 }
                 default: // bush
@@ -91,11 +104,12 @@ namespace RubberbandRacing.Track
                     var centre = new Vector3(0f, 0.6f, 0f);
                     if (near)
                     {
-                        b.Blob(new Vector3(0f, 1.2f, 0f), new Vector3(1.6f, 1.3f, 1.6f), 1, centre, BushLeaf, rng);
-                        b.Blob(new Vector3(1.1f, 0.8f, 0.4f), new Vector3(1.1f, 0.95f, 1.1f), 1, centre, BushLeaf, rng);
-                        b.Blob(new Vector3(-0.8f, 0.75f, -0.7f), new Vector3(1.05f, 0.9f, 1.05f), 1, centre, BushLeaf, rng);
+                        b.Blob(new Vector3(0f, 1.2f, 0f), new Vector3(1.45f, 1.2f, 1.45f), 1, centre, Core(BushLeaf), rng);
+                        b.Blob(new Vector3(1.1f, 0.8f, 0.4f), new Vector3(1.0f, 0.85f, 1.0f), 1, centre, Core(BushLeaf), rng);
+                        b.Blob(new Vector3(-0.8f, 0.75f, -0.7f), new Vector3(0.95f, 0.8f, 0.95f), 1, centre, Core(BushLeaf), rng);
+                        b.Cards(new Vector3(0f, 1.1f, 0f), new Vector3(1.9f, 1.3f, 1.9f), 12, 1.2f, centre, BushLeaf, rng);
                     }
-                    else b.Blob(new Vector3(0f, 1f, 0f), new Vector3(2f, 1.5f, 2f), 0, centre, BushLeaf, rng);
+                    else b.Blob(new Vector3(0f, 1f, 0f), new Vector3(2f, 1.5f, 2f), 0, centre, Far(BushLeaf), rng);
                     break;
                 }
             }
@@ -103,11 +117,163 @@ namespace RubberbandRacing.Track
             return mesh;
         }
 
+        static Texture2D _leafTex;
+
+        /// <summary>
+        /// M6m round 8: the leaf cards' texture, drawn once: a cluster of ~300 small pointed leaves filling a disc,
+        /// pointing roughly outwards. rgb = shade (each leaf lighter or darker, a darker midrib, darker
+        /// towards the cluster's core), a = coverage, cut at 0.5 by the shader. Each mip is rescaled so the same
+        /// fraction of it passes the cut, so cards keep their fill in the distance instead of thinning to nothing.
+        /// </summary>
+        public static Texture2D LeafTexture()
+        {
+            if (_leafTex) return _leafTex;
+            const int N = 256;
+            var shade = new float[N * N];
+            var alpha = new float[N * N];
+            var rng = new System.Random(4242);
+            float R() => (float)rng.NextDouble();
+            for (int k = 0; k < 300; k++)
+            {
+                // Leaves centred on a disc (uniform, so the middle fills too), pointing roughly outwards.
+                float r = Mathf.Sqrt(R()) * 0.36f, a = R() * Mathf.PI * 2f;
+                float dir = a + (R() - 0.5f) * 2.2f;
+                var d = new Vector2(Mathf.Cos(dir), Mathf.Sin(dir));
+                var side = new Vector2(-d.y, d.x);
+                float len = Mathf.Lerp(0.06f, 0.1f, R());
+                float wid = len * Mathf.Lerp(0.42f, 0.55f, R());
+                var b = new Vector2(0.5f + Mathf.Cos(a) * r, 0.5f + Mathf.Sin(a) * r) - d * len * 0.5f;
+                float tone = Mathf.Lerp(0.72f, 1.18f, R()) * Mathf.Lerp(0.85f, 1.05f, r / 0.36f);
+                int x0 = Mathf.Max(0, (int)((Mathf.Min(b.x, b.x + d.x * len) - wid) * N) - 1), x1 = Mathf.Min(N - 1, (int)((Mathf.Max(b.x, b.x + d.x * len) + wid) * N) + 1);
+                int y0 = Mathf.Max(0, (int)((Mathf.Min(b.y, b.y + d.y * len) - wid) * N) - 1), y1 = Mathf.Min(N - 1, (int)((Mathf.Max(b.y, b.y + d.y * len) + wid) * N) + 1);
+                for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    var p = new Vector2((x + 0.5f) / N, (y + 0.5f) / N) - b;
+                    float along = Vector2.Dot(p, d) / len, across = Vector2.Dot(p, side);
+                    if (along < 0f || along > 1f) continue;
+                    // A pointed oval: widest a third of the way along.
+                    float half = wid * 0.5f * Mathf.Sin(Mathf.PI * Mathf.Pow(along, 0.75f));
+                    float edge = half - Mathf.Abs(across);
+                    float cov = Mathf.Clamp01(edge * N + 0.5f);
+                    if (cov <= 0f) continue;
+                    int i = y * N + x;
+                    float rib = 1f - 0.18f * Mathf.Clamp01(1f - Mathf.Abs(across) / (0.12f * wid + 1e-4f));
+                    float s = tone * rib * Mathf.Lerp(0.9f, 1.05f, along);
+                    // Later leaves lie on top.
+                    shade[i] = Mathf.Lerp(shade[i], s, cov);
+                    alpha[i] = Mathf.Max(alpha[i], cov);
+                }
+            }
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true, true)
+            {
+                name = "LeafCards", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 2,
+            };
+            float coverage = 0f;
+            foreach (var a0 in alpha) if (a0 >= 0.5f) coverage++;
+            coverage /= alpha.Length;
+            int size = N;
+            float[] sh = shade, al = alpha;
+            for (int mip = 0; mip < tex.mipmapCount; mip++)
+            {
+                if (mip > 0)
+                {
+                    // Box-filter down; shade averaged over covered texels only (no dark fringe).
+                    int s2 = size / 2;
+                    var nsh = new float[s2 * s2]; var nal = new float[s2 * s2];
+                    for (int y = 0; y < s2; y++)
+                    for (int x = 0; x < s2; x++)
+                    {
+                        float aSum = 0f, sSum = 0f;
+                        for (int k = 0; k < 4; k++)
+                        {
+                            int i = (2 * y + (k >> 1)) * size + 2 * x + (k & 1);
+                            aSum += al[i]; sSum += sh[i] * al[i];
+                        }
+                        nal[y * s2 + x] = aSum * 0.25f;
+                        nsh[y * s2 + x] = aSum > 0f ? sSum / aSum : 1f;
+                    }
+                    size = s2; sh = nsh; al = nal;
+                }
+                // Scale this mip's alpha so the same fraction passes the 0.5 cut as at full size.
+                float scale = 1f;
+                if (mip > 0)
+                {
+                    float lo = 0.5f, hi = 8f;
+                    for (int it = 0; it < 16; it++)
+                    {
+                        float m = (lo + hi) * 0.5f, c = 0f;
+                        foreach (var v in al) if (v * m >= 0.5f) c++;
+                        if (c / al.Length < coverage) lo = m; else hi = m;
+                    }
+                    scale = (lo + hi) * 0.5f;
+                }
+                var px = new Color32[size * size];
+                for (int i = 0; i < px.Length; i++)
+                {
+                    byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp(sh[i] * 0.8f, 0f, 1f) * 255f), 0, 255);
+                    px[i] = new Color32(g, g, g, (byte)Mathf.RoundToInt(Mathf.Clamp01(al[i] * scale) * 255f));
+                }
+                tex.SetPixels32(px, mip);
+            }
+            tex.Apply(false, true);
+            _leafTex = tex;
+            return tex;
+        }
+
         /// <summary>Accumulates triangles with normals and vertex colours.</summary>
         class Builder
         {
             readonly List<Vector3> _v = new List<Vector3>(), _n = new List<Vector3>();
             readonly List<Color> _c = new List<Color>();
+            /// <summary>uv.xy = leaf-card texture coordinates, uv.z = 1 on cards (0 on the solid parts).</summary>
+            readonly List<Vector3> _uv = new List<Vector3>();
+            void PadUv() { while (_uv.Count < _v.Count) _uv.Add(Vector3.zero); }
+
+            /// <summary>
+            /// M6m round 8: alpha-tested leaf cards scattered over an ellipsoid's shell, mostly sticking out (they make the outline), each at a
+            /// random tilt off the surface (cards flat on the shell read as a sphere again). Normals point away from
+            /// the crown like the blobs', so the cards shade as one crown; both windings, as cards are seen from
+            /// either side. The shader cuts them to the leaf-cluster texture (<see cref="LeafTexture"/>).
+            /// </summary>
+            public void Cards(Vector3 centre, Vector3 radii, int count, float size, Vector3 crown, Color color, System.Random rng)
+            {
+                PadUv();
+                float R() => (float)rng.NextDouble();
+                float crownTop = crown.y + radii.y * 1.3f, crownBottom = crown.y - radii.y * 1.6f;
+                for (int k = 0; k < count; k++)
+                {
+                    // An even-ish spread over the shell (golden-angle spiral, jittered), a little more on top.
+                    float f = (k + 0.5f) / count;
+                    float y = Mathf.Lerp(0.95f, -0.75f, f) + (R() - 0.5f) * 0.2f;
+                    float ring = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y));
+                    float a = k * 2.39996f + R() * 0.8f;
+                    var u = new Vector3(Mathf.Cos(a) * ring, y, Mathf.Sin(a) * ring);
+                    var mid = centre + Vector3.Scale(u, radii) * Mathf.Lerp(0.92f, 1.12f, R());
+                    var facing = (u + new Vector3(R() - 0.5f, R() - 0.5f, R() - 0.5f) * 1.8f).normalized;
+                    var t1 = Vector3.Cross(facing, Mathf.Abs(facing.y) > 0.95f ? Vector3.right : Vector3.up).normalized;
+                    var t2 = Vector3.Cross(facing, t1);
+                    float roll = R() * Mathf.PI * 2f, s = size * Mathf.Lerp(0.8f, 1.2f, R()) * 0.5f;
+                    var ax = (t1 * Mathf.Cos(roll) + t2 * Mathf.Sin(roll)) * s;
+                    var ay = (t2 * Mathf.Cos(roll) - t1 * Mathf.Sin(roll)) * s;
+                    int start = _v.Count;
+                    for (int c = 0; c < 4; c++)
+                    {
+                        float cx = (c == 1 || c == 2) ? 1f : -1f, cy = c >= 2 ? 1f : -1f;
+                        var p = mid + ax * cx + ay * cy;
+                        _v.Add(p);
+                        var own = u;
+                        var fromCrown = (p - crown).normalized;
+                        _n.Add(Vector3.Slerp(own, fromCrown, 0.55f).normalized);
+                        float h = Mathf.InverseLerp(crownBottom, crownTop, p.y);
+                        float ao = Mathf.Lerp(0.55f, 1.02f, h);
+                        _c.Add(new Color(color.r * ao, color.g * ao, color.b * ao, Mathf.Clamp01(0.35f + 0.65f * h)));
+                        _uv.Add(new Vector3(cx * 0.5f + 0.5f, cy * 0.5f + 0.5f, 1f));
+                    }
+                    _t.Add(start); _t.Add(start + 2); _t.Add(start + 1); _t.Add(start); _t.Add(start + 3); _t.Add(start + 2);
+                    _t.Add(start); _t.Add(start + 1); _t.Add(start + 2); _t.Add(start); _t.Add(start + 2); _t.Add(start + 3);
+                }
+            }
             readonly List<int> _t = new List<int>();
 
             /// <summary>A tapered cylinder from <see cref="Sink"/> below the base up to <paramref name="height"/>, closed at the top.</summary>
@@ -238,6 +404,8 @@ namespace RubberbandRacing.Track
                 m.SetVertices(_v);
                 m.SetNormals(_n);
                 m.SetColors(_c);
+                PadUv();
+                m.SetUVs(0, _uv);
                 m.SetTriangles(_t, 0);
                 m.RecalculateBounds();
                 m.UploadMeshData(true);
