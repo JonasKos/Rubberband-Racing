@@ -31,6 +31,13 @@ namespace RubberbandRacing.CameraControl
         public float endFov = 62f;
         [Tooltip("Visual width of the band strip being morphed (m, band scale).")]
         public float bandWidth = 0.0045f;
+        /// <summary>
+        /// The morphing ribbon is lit by the bedroom until the swap, the road after it by the circuit's sun: the ribbon ends
+        /// this much brighter than the road material so the light concrete road doesn't jump on the swap frame (M6m). The
+        /// bedroom's light under the band varies with where it lands (the dive check measured 1.5× and 2.3× on two throws),
+        /// so this is a compromise.
+        /// </summary>
+        public float ribbonEndGain = 1.8f;
         public float bandHeight = 0.0006f;
         [Tooltip("Heights above the floor (band scale) of the grass disc and the track ribbon, so they win the depth test.")]
         public float grassLift = 0.0003f;
@@ -336,7 +343,9 @@ namespace RubberbandRacing.CameraControl
             }
             _ribbon.vertices = _verts;
             _ribbon.RecalculateBounds();
-            _mpb.SetColor(BaseColorId, Color.Lerp(_bandColor, _roadColor, k));
+            var end = _roadColor * ribbonEndGain;
+            end.a = _roadColor.a;
+            _mpb.SetColor(BaseColorId, Color.Lerp(_bandColor, end, k));
             _ribbonGo.GetComponent<MeshRenderer>().SetPropertyBlock(_mpb);
         }
 

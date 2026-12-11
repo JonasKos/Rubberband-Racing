@@ -209,23 +209,25 @@ namespace RubberbandRacing.Track
             var b = new Buf(1);
             var line = d.RacingLine;
             float lift = TrackMeshBuilder.RoadLift + LineLift;
-            // Darker where the line is loaded (corners and braking zones), lighter on straights.
-            var core = new Color[n];
+            // Darker where the line is loaded (corners and braking zones), lighter on straights, and patchy along the lap.
+            // M6m: two tyre tracks (the car's wheels, ~1.7 m apart) with a lighter strip between, like real laid rubber.
+            var track = new Color[n];
+            var between = new Color[n];
             for (int i = 0; i < n; i++)
             {
                 float load = Mathf.Clamp01(Mathf.Abs(t.curvature[i]) * 120f);
-                float dark = 0.2f + 0.12f * load;
-                core[i] = new Color(1f - dark, 1f - dark * 0.97f, 1f - dark * 0.92f, 1f);
+                float patch = Mathf.PerlinNoise(i * t.spacing * 0.021f, 3.7f) * 0.7f + Mathf.PerlinNoise(i * t.spacing * 0.09f, 8.1f) * 0.3f;
+                float dark = (0.26f + 0.22f * load) * Mathf.Lerp(0.6f, 1.3f, patch);
+                track[i] = new Color(1f - dark, 1f - dark * 0.97f, 1f - dark * 0.92f, 1f);
+                float mid = dark * 0.45f;
+                between[i] = new Color(1f - mid, 1f - mid * 0.97f, 1f - mid * 0.92f, 1f);
             }
             var edge = new Color[n];
             for (int i = 0; i < n; i++) edge[i] = Color.white;
-            float hw = bandWidth * 0.5f;
-            var left = Rail(t, line, -hw, lift);
-            var mid = Rail(t, line, 0f, lift);
-            var right = Rail(t, line, hw, lift);
-            // Two ribbons sharing the core colour at the middle rail: soft edges both sides.
-            BlendRibbon(b, left, mid, edge, core);
-            BlendRibbon(b, mid, right, core, edge);
+            float hw = bandWidth * 0.5f, tw = 0.85f;
+            var rails = new[] { Rail(t, line, -hw, lift), Rail(t, line, -tw, lift), Rail(t, line, 0f, lift), Rail(t, line, tw, lift), Rail(t, line, hw, lift) };
+            var colours = new[] { edge, track, between, track, edge };
+            for (int k = 0; k < 4; k++) BlendRibbon(b, rails[k], rails[k + 1], colours[k], colours[k + 1]);
             return b.ToMesh("TrackRacingLine");
         }
 

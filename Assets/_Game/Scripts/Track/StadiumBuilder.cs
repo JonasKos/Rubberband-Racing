@@ -18,6 +18,9 @@ namespace RubberbandRacing.Track
         static readonly Color Steel = new Color(0.30f, 0.32f, 0.35f, 0.45f);
         static readonly Color SteelLight = new Color(0.78f, 0.80f, 0.82f, 0.55f);
         static readonly Color White = new Color(0.94f, 0.94f, 0.92f, 0.45f);
+        // LED boards: a near-black glossy cabinet; the face is dark, its picture is emission (uv1.w × atlas texel).
+        static readonly Color LedBlack = new Color(0.04f, 0.04f, 0.045f, 0.5f), LedFace = new Color(0.12f, 0.12f, 0.12f, 0.75f);
+        const float LedGlow = 1.3f;
         static readonly Color SteelUnder = new Color(0.22f, 0.23f, 0.26f, 0.3f), Lamp = new Color(1.0f, 0.98f, 0.92f, 0.6f);
         static readonly Color SignBack = new Color(0.18f, 0.19f, 0.21f, 0.3f);
         static readonly Color[] SignColors = { new Color(1f, 0.80f, 0.08f, 0.5f), new Color(1f, 0.48f, 0.05f, 0.5f), new Color(0.92f, 0.12f, 0.10f, 0.5f) };
@@ -361,6 +364,23 @@ namespace RubberbandRacing.Track
                     b.Quad(Pt(ua, -0.03f, 0.55f), Pt(ub, -0.03f, 0.55f), Pt(ua, -0.03f, 0.55f + bh), Pt(ub, -0.03f, 0.55f + bh), -O, new Color(1, 1, 1, 0.4f), uv);
                 }
             }
+            // M6m: an LED ribbon along the top of the front wall: brand boards glowing on a black band (the references'
+            // stadiums run a logo ribbon between the seats and the track).
+            {
+                Vector3 viewRight = Vector3.Cross(Vector3.up, O);
+                bool forward = Vector3.Dot(A, viewRight) > 0f;
+                float y0 = 2.0f, y1 = P + 0.82f, bh = y1 - y0 - 0.16f, bl = bh * 8f;
+                b.Quad(Pt(0, -0.02f, y0), Pt(L, -0.02f, y0), Pt(0, -0.02f, y1), Pt(L, -0.02f, y1), -O, LedBlack);
+                int count = Mathf.FloorToInt((L - 0.6f) / (bl + 0.3f));
+                float start = (L - count * (bl + 0.3f) + 0.3f) * 0.5f;
+                for (int k = 0; k < count; k++)
+                {
+                    float u0 = start + k * (bl + 0.3f), ua = forward ? u0 : u0 + bl, ub = forward ? u0 + bl : u0;
+                    float yb = y0 + 0.08f;
+                    b.Quad(Pt(ua, -0.04f, yb), Pt(ub, -0.04f, yb), Pt(ua, -0.04f, yb + bh), Pt(ub, -0.04f, yb + bh), -O, LedFace,
+                        StadiumAtlas.Brand(s.brand + 2 + k), new Vector4(0f, 0f, 0f, LedGlow));
+                }
+            }
             // Rows: risers in the seat colour (they face the track), treads in concrete.
             for (int r = 0; r < R; r++)
             {
@@ -434,6 +454,23 @@ namespace RubberbandRacing.Track
                 var l0 = RoofP(u, vF + 0.6f, -thick - 0.02f); var l1 = RoofP(u + 2.2f, vF + 0.6f, -thick - 0.02f);
                 var l2 = RoofP(u, vF + 1.1f, -thick - 0.02f); var l3 = RoofP(u + 2.2f, vF + 1.1f, -thick - 0.02f);
                 b.Quad(l0, l1, l2, l3, -up, Lamp);
+            }
+            // M6m: a big LED board standing on the roof's front edge, facing the track, on two legs.
+            {
+                Vector3 viewRight = Vector3.Cross(Vector3.up, O);
+                bool forward = Vector3.Dot(A, viewRight) > 0f;
+                float bw = Mathf.Min(28f, L * 0.5f), bh = bw / 8f, uc = L * 0.5f, v = vF + 1.4f;
+                Vector3 baseP = RoofP(uc, v, 0f);
+                float yLeg = baseP.y + 1.8f, yTop = yLeg + bh + 0.5f;
+                foreach (float du in new[] { -bw * 0.3f, bw * 0.3f })
+                    b.Box(Pt(uc + du, v + 0.35f, 0f), A * 0.15f, O * 0.15f, RoofP(uc + du, v + 0.35f, 0f).y - 0.1f, yLeg + 0.2f, Steel, default, false);
+                Vector3 c0 = Pt(uc, v + 0.3f, 0f);
+                // The cabinet (dark, a frame around the face) and the face.
+                b.Block(new Vector3(c0.x, (yLeg + yTop) * 0.5f, c0.z), A * (bw * 0.5f + 0.25f), Vector3.up * ((yTop - yLeg) * 0.5f), O * 0.25f, LedBlack);
+                float ua = forward ? uc - bw * 0.5f : uc + bw * 0.5f, ub = forward ? uc + bw * 0.5f : uc - bw * 0.5f;
+                float fy0 = yLeg + 0.25f - s.origin.y, fy1 = fy0 + bh;
+                b.Quad(Pt(ua, v + 0.03f, fy0), Pt(ub, v + 0.03f, fy0), Pt(ua, v + 0.03f, fy1), Pt(ub, v + 0.03f, fy1), -O, LedFace,
+                    StadiumAtlas.Brand(s.brand + 1), new Vector4(0f, 0f, 0f, LedGlow));
             }
             // Flags along the back of the roof.
             int flags = Mathf.Max(2, Mathf.RoundToInt(L / 12f));
