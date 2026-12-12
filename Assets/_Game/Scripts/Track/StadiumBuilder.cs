@@ -588,64 +588,150 @@ namespace RubberbandRacing.Track
             public (Vector3 centre, Vector3 half, Quaternion rot)[] legs;
         }
 
-        /// <summary>The start/finish arch (with start lights) or a sector arch (labelled 1 or 2).</summary>
+        /// <summary>
+        /// The start/finish arch (with start lights) or a sector arch (labelled 1 or 2). M6m round 12: a swept arch,
+        /// not a box gantry: a rounded tube along a half-ellipse from leg to leg (white crown, graphite faces, an
+        /// accent underside), brand lettering following the curve on both faces of the start arch, and a sign box
+        /// at the apex carrying the brand or sector label. The feet run straight down into the ground.
+        /// </summary>
         public static ArchMeshes BuildArch(StadiumPlan.ArchPose a, Color accent, int sector, int lights, int brand)
         {
             var b = new Buf();
+            var strip = new Buf();
             bool start = sector == 0;
             Vector3 f = a.forward, r = a.right;
             float roadY = a.centre.y;
-            float legW = start ? 0.8f : 0.5f, beamY0 = roadY + (start ? 7.2f : 6.4f), beamH = start ? 2.4f : 1.3f, beamD = start ? 1.0f : 0.5f;
-            var acc = new Color(accent.r, accent.g, accent.b, 0.5f);
+            var acc = new Color(accent.r, accent.g, accent.b, 0.55f);
+            var graphite = new Color(0.15f, 0.16f, 0.18f, 0.55f);
             Vector3 lp = a.centre - r * a.left, rp = a.centre + r * a.rightLeg;
             lp.y = rp.y = 0f;
-            var legs = new List<(Vector3, Vector3, Quaternion)>();
-            foreach (var (pos, gy) in new[] { (lp, a.groundLeft), (rp, a.groundRight) })
-            {
-                b.Box(pos, r * legW, f * legW, gy - 1f, beamY0 + beamH, start ? White : acc);
-                // An accent band near the foot.
-                b.Box(pos, r * (legW + 0.02f), f * (legW + 0.02f), gy + 0.3f, gy + 1.5f, start ? acc : White, default, false);
-                float mid = (gy - 1f + beamY0 + beamH) * 0.5f;
-                legs.Add((new Vector3(pos.x, mid, pos.z), new Vector3(legW, (beamY0 + beamH - gy + 1f) * 0.5f, legW), Quaternion.LookRotation(f, Vector3.up)));
-            }
-            // Beam.
             Vector3 c0 = (lp + rp) * 0.5f;
-            float span = (a.left + a.rightLeg) * 0.5f + legW;
-            Vector3 bc = new Vector3(c0.x, beamY0 + beamH * 0.5f, c0.z);
-            b.Block(bc, r * span, Vector3.up * (beamH * 0.5f), f * beamD, start ? acc : White);
-            // Panels on both faces: a brand (start) or the sector label, centred; checkers at the ends of the start beam.
+            float half = (a.left + a.rightLeg) * 0.5f;
+            float hw = start ? 0.9f : 0.55f, hd = start ? 1.05f : 0.65f, rc = start ? 0.42f : 0.26f;
+            float H = start ? Mathf.Clamp(half * 0.55f + 4.5f, 9.5f, 12f) : Mathf.Clamp(half * 0.45f + 4f, 8f, 10f);
+
+            // The centreline: x across the road (along r from c0), y up from the road.
+            Vector3 Centre(float th) => new Vector3(c0.x, roadY, c0.z) + r * (half * Mathf.Cos(th)) + Vector3.up * (H * Mathf.Sin(th));
+            Vector3 Outward(float th) => (r * (Mathf.Cos(th) / half) + Vector3.up * (Mathf.Sin(th) / H)).normalized;
+
+            // Profile: a rounded rectangle (u along the outward normal, v along f), as runs of points per face so
+            // the colours change crisply at the middle of each rounded corner.
+            const int CornerSteps = 3;
+            var ring = new List<(Vector2 p, Vector2 n, Color c)>();
+            void Corner(float cu, float cv, float a0, float a1, Color ca, Color cb)
+            {
+                for (int k = 0; k <= CornerSteps * 2; k++)
+                {
+                    float t = k / (float)(CornerSteps * 2), ang = Mathf.Lerp(a0, a1, t);
+                    var n = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
+                    var pt = new Vector2(cu, cv) + n * rc;
+                    if (k == CornerSteps) { ring.Add((pt, n, ca)); ring.Add((pt, n, cb)); }
+                    else ring.Add((pt, n, k < CornerSteps ? ca : cb));
+                }
+            }
+            float iu = hw - rc, iv = hd - rc;
+            var crown = White;
+            Corner(iu, iv, 0f, Mathf.PI * 0.5f, crown, graphite);                       // crown → front face (+f)
+            Corner(-iu, iv, Mathf.PI * 0.5f, Mathf.PI, graphite, acc);                  // front face → underside
+            Corner(-iu, -iv, Mathf.PI, Mathf.PI * 1.5f, acc, graphite);                 // underside → back face
+            Corner(iu, -iv, Mathf.PI * 1.5f, Mathf.PI * 2f, graphite, crown);           // back face → crown
+            ring.Add(ring[0]);
+
+            // Sweep from the left foot (θ = π) to the right one (θ = 0); the feet continue straight down.
+            const int Segs = 44;
+            var path = new List<(Vector3 c, Vector3 n)>();
+            path.Add((new Vector3(lp.x, Mathf.Min(a.groundLeft, roadY) - 1f, lp.z), -r));
+            for (int k = 0; k <= Segs; k++)
+            {
+                float th = Mathf.PI * (1f - k / (float)Segs);
+                path.Add((Centre(th), Outward(th)));
+            }
+            path.Add((new Vector3(rp.x, Mathf.Min(a.groundRight, roadY) - 1f, rp.z), r));
+            int prev = -1;
+            foreach (var (pc, pn) in path)
+            {
+                int first = b.VertexCount;
+                foreach (var (pp, nn, cc) in ring)
+                    b.Add(pc + pn * pp.x + f * pp.y, (pn * nn.x + f * nn.y).normalized, cc, StadiumAtlas.WhiteUv);
+                if (prev >= 0)
+                    for (int j = 0; j < ring.Count - 1; j++)
+                    {
+                        var rn = pn * ring[j].n.x + f * ring[j].n.y;
+                        b.Tri(prev + j, prev + j + 1, first + j, rn);
+                        b.Tri(first + j, prev + j + 1, first + j + 1, rn);
+                    }
+                prev = first;
+            }
+
+            // A band in the plane of one face (side = ±1 along f), between profile u0..u1, over θ0..θ1 (θ0 > θ1),
+            // mapped to an atlas rect; `forward` maps the rect's u along decreasing θ.
+            void Band(Buf buf, int side, float u0, float u1, float th0, float th1, int segs, Color c, Rect uv, bool forward, Vector4 anim = default)
+            {
+                Vector3 n = f * side;
+                int pv = -1;
+                for (int k = 0; k <= segs; k++)
+                {
+                    float t = k / (float)segs, th = Mathf.Lerp(th0, th1, t);
+                    Vector3 pc = Centre(th) + n * (hd + 0.012f), on = Outward(th);
+                    float tu = forward ? t : 1f - t;
+                    int i0 = buf.Add(pc + on * u0, n, c, new Vector2(Mathf.Lerp(uv.xMin, uv.xMax, tu), uv.yMin), anim);
+                    int i1 = buf.Add(pc + on * u1, n, c, new Vector2(Mathf.Lerp(uv.xMin, uv.xMax, tu), uv.yMax), anim);
+                    if (pv >= 0) { buf.Tri(pv, pv + 1, i0, n); buf.Tri(i0, pv + 1, i1, n); }
+                    pv = i0;
+                }
+            }
+            // Arc length per radian near θ, to size the lettering.
+            float ArcRate(float th) => new Vector2(half * Mathf.Sin(th), H * Mathf.Cos(th)).magnitude;
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // Face -f is seen by the grid (looking along +f): its right is +r, i.e. along decreasing θ.
+                bool fwd = side < 0;
+                if (start)
+                {
+                    float bh = (hw - 0.1f) * 2f * 0.62f, len = bh * 8f;
+                    foreach (float thc in new[] { Mathf.PI * 0.76f, Mathf.PI * 0.24f })
+                    {
+                        float dth = len * 0.5f / ArcRate(thc);
+                        Band(b, side, -bh * 0.5f, bh * 0.5f, thc + dth, thc - dth, 16, new Color(1, 1, 1, 0.45f), StadiumAtlas.Brand(brand), fwd);
+                    }
+                }
+                // Glow strip along the inner edge of the face.
+                Band(strip, side, -hw + 0.06f, -hw + 0.2f, Mathf.PI * 0.97f, Mathf.PI * 0.03f, Segs, new Color(0.9f, 0.9f, 0.9f, 0.6f),
+                    new Rect(StadiumAtlas.WhiteUv, Vector2.zero), fwd, new Vector4(0f, 0f, 0f, 1f));
+            }
+
+            // The sign box at the apex.
+            float signH = start ? 2.6f : 1.4f, signW = start ? Mathf.Min(12f, half * 1.1f) : Mathf.Min(6.5f, half * 0.8f), signD = hd + 0.18f;
+            Vector3 bc = new Vector3(c0.x, roadY + H, c0.z);
+            b.Block(bc, r * (signW * 0.5f), Vector3.up * (signH * 0.5f), f * signD, start ? acc : White);
             for (int side = -1; side <= 1; side += 2)
             {
                 Vector3 n = f * side;
                 Vector3 viewRight = Vector3.Cross(Vector3.up, -n).normalized;
-                Vector3 o = bc + n * (beamD + 0.01f);
-                float ph = beamH * 0.8f, pw = ph * 8f;
+                Vector3 o = bc + n * (signD + 0.01f);
+                float ph = signH * 0.78f, pw = Mathf.Min(ph * 8f, signW - (start ? signH * 1.9f : 0.4f));
                 var uv = start ? StadiumAtlas.Brand(brand) : StadiumAtlas.Sector(sector);
-                pw = Mathf.Min(pw, span * 2f - 2f);
                 b.Quad(o - viewRight * (pw * 0.5f) - Vector3.up * (ph * 0.5f), o + viewRight * (pw * 0.5f) - Vector3.up * (ph * 0.5f),
                     o - viewRight * (pw * 0.5f) + Vector3.up * (ph * 0.5f), o + viewRight * (pw * 0.5f) + Vector3.up * (ph * 0.5f), n, new Color(1, 1, 1, 0.45f), uv);
                 if (start)
-                {
                     foreach (float e in new[] { -1f, 1f })
                     {
-                        Vector3 cc = o + viewRight * (e * (span - beamH * 0.5f - 0.3f));
-                        float hs = beamH * 0.42f;
+                        Vector3 cc = o + viewRight * (e * (signW * 0.5f - signH * 0.5f));
+                        float hs = signH * 0.38f;
                         b.Quad(cc - viewRight * hs - Vector3.up * hs, cc + viewRight * hs - Vector3.up * hs, cc - viewRight * hs + Vector3.up * hs,
                             cc + viewRight * hs + Vector3.up * hs, n, new Color(1, 1, 1, 0.4f), StadiumAtlas.Checker);
                     }
-                }
-            }
-            // Glow strips along the bottom edge of both faces.
-            var strip = new Buf();
-            for (int side = -1; side <= 1; side += 2)
-            {
-                Vector3 n = f * side;
-                Vector3 o = new Vector3(bc.x, beamY0 + 0.12f, bc.z) + n * (beamD + 0.02f);
-                float sw = span - 0.3f, sh = 0.11f;
-                strip.Quad(o - r * sw - Vector3.up * sh, o + r * sw - Vector3.up * sh, o - r * sw + Vector3.up * sh, o + r * sw + Vector3.up * sh,
-                    n, new Color(0.9f, 0.9f, 0.9f, 0.6f), new Vector4(0f, 0f, 0f, 1f));
             }
 
+            // Colliders: the feet, up to where the arch has curved out of reach.
+            var legs = new List<(Vector3, Vector3, Quaternion)>();
+            foreach (var (pos, gy) in new[] { (lp, a.groundLeft), (rp, a.groundRight) })
+            {
+                float y0 = Mathf.Min(gy, roadY) - 1f, y1 = roadY + 4f;
+                legs.Add((new Vector3(pos.x, (y0 + y1) * 0.5f, pos.z), new Vector3(hw, (y1 - y0) * 0.5f, hd), Quaternion.LookRotation(f, Vector3.up)));
+            }
+            float beamY0 = roadY + H - signH * 0.5f;
             Mesh[] lampMeshes = null;
             if (start && lights > 0)
             {

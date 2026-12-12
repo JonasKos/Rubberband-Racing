@@ -28,7 +28,7 @@ Material:
     - _CloudCover: 0.43
     - _CloudOpacity: 0.95
     - _CloudScale: 0.55
-    - _CloudSoftness: 0.12
+    - _CloudSoftness: 0.07
     - _CloudSpeed: 0.004
     - _HorizonWidth: 0.22
     - _SunGlow: 0.7

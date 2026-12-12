@@ -116,6 +116,11 @@ Shader "RubberbandRacing/StylisedSky"
                     float trans = 1.0;
                     half3 acc = 0;
                     float lo = 1.0 - _CloudCover;
+                    // Towards the horizon the slab is seen edge-on and perspective stretches the field into
+                    // horizontal strokes: there the billows fade and the edges soften.
+                    float grazing = 1.0 - smoothstep(0.04, 0.22, d.y);
+                    float billowAmp = 1.0 - grazing * 0.8;
+                    float soft = _CloudSoftness * (1.0 + grazing * 1.5);
                     float3 sunStep = sun * 0.22;
                     // Interleaved gradient noise: hides the step slices without visible grain.
                     float jitter = frac(52.9829189 * frac(dot(i.positionCS.xy, float2(0.06711056, 0.00583715))));
@@ -139,7 +144,18 @@ Shader "RubberbandRacing/StylisedSky"
                         // straight up and its fine detail runs down the cloud sides as vertical streaks.
                         float e = Noise(uv * 3.3 + float2(h * 2.7, -h * 2.1) + 5.3) - 0.5;
                         float bulge = (1.0 - h) * (1.0 - h);
-                        float dens = saturate((n - lo - h * h * 0.32 - e * (0.07 + 0.08 * bulge)) / _CloudSoftness);
+                        float base = n - lo - h * h * 0.32 - e * (0.07 + 0.08 * bulge);
+                        // Billows: near a cloud's surface, finer "cauliflower" puffs. Billowy noise (|2n-1|) has
+                        // rounded bumps between sharp creases; eroding along the creases splits the surface into
+                        // round heaps, more towards the top (the base stays flat). Slanted with height like the
+                        // erosion so they don't run down the sides.
+                        if (base > -0.12 && base < 0.18)
+                        {
+                            float2 ub = uv * 4.3 + float2(h * 4.6, -h * 3.7) + 11.3;
+                            float b = abs(2.0 * Noise(ub) - 1.0) * 0.65 + abs(2.0 * Noise(ub * 2.3 + 4.1) - 1.0) * 0.35;
+                            base -= (1.0 - b) * (0.05 + 0.09 * h) * billowAmp;
+                        }
+                        float dens = saturate(base / soft);
                         if (!fine && dens > 0.001)
                         {
                             // Step back towards the last sample (never past it: that air is already counted).
@@ -157,12 +173,12 @@ Shader "RubberbandRacing/StylisedSky"
                             float hs = saturate((qs.y - Base) / (Top - Base));
                             float2 uvs = qs.xz * _CloudScale + drift;
                             float ns = Fbm(uvs + (warp - 0.5) * (1.0 + 1.1 * hs));
-                            float ds = saturate((ns - lo - hs * hs * 0.32) / _CloudSoftness);
+                            float ds = saturate((ns - lo - hs * hs * 0.32) / soft);
                             float lit = exp(-ds * 3.0);
                             half3 c = lerp(_CloudShade.rgb, _CloudColor.rgb, saturate(lit * 0.55 + h * 0.6));
                             c += _SunColor.rgb * pow(saturate(cosSun), 5.0) * (1.0 - dens) * 0.8;
                             c += _SunColor.rgb * 0.06;
-                            float a = 1.0 - exp(-dens * st * 14.0);
+                            float a = 1.0 - exp(-dens * st * 26.0);
                             acc += trans * a * c;
                             trans *= 1.0 - a;
                             if (trans < 0.02) break;
