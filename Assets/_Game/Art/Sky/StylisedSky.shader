@@ -119,30 +119,55 @@ Shader "RubberbandRacing/StylisedSky"
                     float3 sunStep = sun * 0.22;
                     // Interleaved gradient noise: hides the step slices without visible grain.
                     float jitter = frac(52.9829189 * frac(dot(i.positionCS.xy, float2(0.06711056, 0.00583715))));
-                    for (int k = 0; k < Steps; k++)
+                    // Coarse steps through clear air; on the first hit, step back and march the cloud in
+                    // fine steps. Near the horizon a coarse step is long and the cloud goes opaque within one or
+                    // two of them, which showed the step slices as vertical streaks down the cloud sides.
+                    float t = t0 + jitter * dt;
+                    bool fine = false;
+                    float tPrev = t0 - dt;
+                    int clear = 0;
+                    for (int k = 0; k < Steps + 16; k++)
                     {
-                        float3 q = d * (t0 + (k + jitter) * dt);
+                        if (t > t1) break;
+                        float3 q = d * t;
                         float h = saturate((q.y - Base) / (Top - Base));
                         float2 uv = q.xz * _CloudScale + drift;
                         float2 warp = float2(Noise(uv * 0.5 + 3.1), Noise(uv * 0.5 + 9.7));
-                        float n = Fbm(uv + (warp - 0.5) * 1.2);
-                        float dens = saturate((n - lo - h * h * 0.32) / _CloudSoftness);
+                        // The warp grows with height, so each cloud leans and twists rather than standing as a column.
+                        float n = Fbm(uv + (warp - 0.5) * (1.0 + 1.1 * h));
+                        // Erosion that slants and changes with height: without it the 2D field is extruded
+                        // straight up and its fine detail runs down the cloud sides as vertical streaks.
+                        float e = Noise(uv * 3.3 + float2(h * 2.7, -h * 2.1) + 5.3) - 0.5;
+                        float bulge = (1.0 - h) * (1.0 - h);
+                        float dens = saturate((n - lo - h * h * 0.32 - e * (0.07 + 0.08 * bulge)) / _CloudSoftness);
+                        if (!fine && dens > 0.001)
+                        {
+                            // Step back towards the last sample (never past it: that air is already counted).
+                            fine = true; clear = 0;
+                            float tb = max(t - dt * 0.95, tPrev + dt * 0.3);
+                            if (tb < t - dt * 0.05) { t = tb; continue; }
+                        }
+                        tPrev = t;
+                        // Back to coarse steps a little way out of a cloud, so the far ones still get the budget.
+                        if (fine) { clear = dens > 0.001 ? 0 : clear + 1; if (clear >= 4) fine = false; }
+                        float st = fine ? dt * 0.3 : dt;
                         if (dens > 0.001)
                         {
                             float3 qs = q + sunStep;
                             float hs = saturate((qs.y - Base) / (Top - Base));
                             float2 uvs = qs.xz * _CloudScale + drift;
-                            float ns = Fbm(uvs + (warp - 0.5) * 1.2);
+                            float ns = Fbm(uvs + (warp - 0.5) * (1.0 + 1.1 * hs));
                             float ds = saturate((ns - lo - hs * hs * 0.32) / _CloudSoftness);
                             float lit = exp(-ds * 3.0);
                             half3 c = lerp(_CloudShade.rgb, _CloudColor.rgb, saturate(lit * 0.55 + h * 0.6));
                             c += _SunColor.rgb * pow(saturate(cosSun), 5.0) * (1.0 - dens) * 0.8;
                             c += _SunColor.rgb * 0.06;
-                            float a = 1.0 - exp(-dens * dt * 14.0);
+                            float a = 1.0 - exp(-dens * st * 14.0);
                             acc += trans * a * c;
                             trans *= 1.0 - a;
                             if (trans < 0.02) break;
                         }
+                        t += st;
                     }
                     float cover = (1.0 - trans) * _CloudOpacity;
                     half3 cloud = acc / max(1.0 - trans, 1e-3);

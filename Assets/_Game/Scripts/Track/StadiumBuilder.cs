@@ -22,6 +22,8 @@ namespace RubberbandRacing.Track
         static readonly Color LedBlack = new Color(0.04f, 0.04f, 0.045f, 0.5f), LedFace = new Color(0.12f, 0.12f, 0.12f, 0.75f);
         const float LedGlow = 1.3f;
         static readonly Color SteelUnder = new Color(0.22f, 0.23f, 0.26f, 0.3f), Lamp = new Color(1.0f, 0.98f, 0.92f, 0.6f);
+        static readonly Color RoofSheet = new Color(0.62f, 0.64f, 0.66f, 0.5f), RoofRib = new Color(0.74f, 0.76f, 0.78f, 0.6f);
+        static readonly Color RoofRibSide = new Color(0.48f, 0.50f, 0.53f, 0.5f), RoofGlass = new Color(0.20f, 0.27f, 0.34f, 0.9f);
         static readonly Color SignBack = new Color(0.18f, 0.19f, 0.21f, 0.3f);
         static readonly Color[] SignColors = { new Color(1f, 0.80f, 0.08f, 0.5f), new Color(1f, 0.48f, 0.05f, 0.5f), new Color(0.92f, 0.12f, 0.10f, 0.5f) };
         // M6m: an everyday crowd (whites, greys, denim, navy, black, a few brights); the team colour comes on top.
@@ -422,7 +424,33 @@ namespace RubberbandRacing.Track
             }
             Vector3 up = Vector3.Cross(RoofP(0, vR, 0) - RoofP(0, vF, 0), A).normalized;
             if (up.y < 0f) up = -up;
-            b.Quad(RoofP(0, vF, 0), RoofP(L, vF, 0), RoofP(0, vR, 0), RoofP(L, vR, 0), up, SteelLight);
+            // M6m round 11: the top is sheet metal, not a blank slab (it fills the shot from the arch and the
+            // air): bays between the columns in slightly different greys, a glazed strip across each bay, a dark
+            // gutter along the back and standing-seam ribs every 2 m running down the slope.
+            float vS0 = Mathf.Lerp(vF, vR, 0.34f), vS1 = Mathf.Lerp(vF, vR, 0.46f), vG = vR - 0.45f;
+            for (int k = 0; k < cols - 1; k++)
+            {
+                float u0 = k == 0 ? 0f : Mathf.Lerp(0.4f, L - 0.4f, (float)k / (cols - 1));
+                float u1 = k == cols - 2 ? L : Mathf.Lerp(0.4f, L - 0.4f, (float)(k + 1) / (cols - 1));
+                float g = (k % 3) * 0.025f - 0.025f;
+                var sheet = new Color(RoofSheet.r + g, RoofSheet.g + g, RoofSheet.b + g, RoofSheet.a);
+                b.Quad(RoofP(u0, vF, 0), RoofP(u1, vF, 0), RoofP(u0, vS0, 0), RoofP(u1, vS0, 0), up, sheet);
+                b.Quad(RoofP(u0 + 0.5f, vS0, 0), RoofP(u1 - 0.5f, vS0, 0), RoofP(u0 + 0.5f, vS1, 0), RoofP(u1 - 0.5f, vS1, 0), up, RoofGlass);
+                b.Quad(RoofP(u0, vS0, 0), RoofP(u0 + 0.5f, vS0, 0), RoofP(u0, vS1, 0), RoofP(u0 + 0.5f, vS1, 0), up, Steel);
+                b.Quad(RoofP(u1 - 0.5f, vS0, 0), RoofP(u1, vS0, 0), RoofP(u1 - 0.5f, vS1, 0), RoofP(u1, vS1, 0), up, Steel);
+                b.Quad(RoofP(u0, vS1, 0), RoofP(u1, vS1, 0), RoofP(u0, vG, 0), RoofP(u1, vG, 0), up, sheet);
+            }
+            b.Quad(RoofP(0, vG, 0), RoofP(L, vG, 0), RoofP(0, vR, 0), RoofP(L, vR, 0), up, SteelUnder);
+            for (float u = 1f; u < L - 0.3f; u += 2f)
+            {
+                const float hw = 0.07f, hr = 0.09f;
+                foreach (var (va, vb) in new[] { (vF, vS0), (vS1, vG) })
+                {
+                    b.Quad(RoofP(u - hw, va, hr), RoofP(u + hw, va, hr), RoofP(u - hw, vb, hr), RoofP(u + hw, vb, hr), up, RoofRib);
+                    b.Quad(RoofP(u - hw, va, 0), RoofP(u - hw, vb, 0), RoofP(u - hw, va, hr), RoofP(u - hw, vb, hr), -A, RoofRibSide);
+                    b.Quad(RoofP(u + hw, vb, 0), RoofP(u + hw, va, 0), RoofP(u + hw, vb, hr), RoofP(u + hw, va, hr), A, RoofRibSide);
+                }
+            }
             b.Quad(RoofP(0, vF, -thick), RoofP(L, vF, -thick), RoofP(0, vR, -thick), RoofP(L, vR, -thick), -up, SteelUnder);
             b.Quad(RoofP(0, vF, -thick - 0.7f), RoofP(L, vF, -thick - 0.7f), RoofP(0, vF, 0.1f), RoofP(L, vF, 0.1f), -O, seat);
             b.Quad(RoofP(0, vR, -thick), RoofP(L, vR, -thick), RoofP(0, vR, 0), RoofP(L, vR, 0), O, Steel);

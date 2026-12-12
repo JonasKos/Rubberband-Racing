@@ -62,6 +62,8 @@ namespace RubberbandRacing.EditorTools
             string pending = SessionState.GetString(PendingKey, "");
             if (pending.Length == 0) return;
             SessionState.EraseString(PendingKey);
+            // Driven from the command line, the Editor usually lacks focus: without this Play mode stalls.
+            UnityEngine.Application.runInBackground = true;
             SessionState.SetBool("rbr.perfcheck.ran", true);
             var parts = pending.Split('|');
             PerfProbe.Finished += OnFinished;
