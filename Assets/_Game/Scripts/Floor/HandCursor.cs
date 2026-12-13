@@ -1,3 +1,4 @@
+using RubberbandRacing.Band;
 using RubberbandRacing.Race;
 using RubberbandRacing.UI;
 using UnityEngine;
@@ -6,17 +7,14 @@ using UnityEngine.InputSystem;
 namespace RubberbandRacing.Floor
 {
     /// <summary>
-    /// The player's hand on the floor (plan M6k), as a big cartoon hand cursor in place of the system cursor. It is an
-    /// open pinch (thumb and index apart, seen from the side) that follows the mouse, pinched shut where the band is held while swinging a throw
-    /// (<see cref="Band.BandThrowController"/> calls <see cref="Grip"/>), and closes on the band for tugs
-    /// (<see cref="Band.BandTugController"/> calls <see cref="Pinch"/>). Over the UI, and once the floor is hidden for
-    /// the race, the system cursor comes back.
+    /// The floor cursor reaches down to the mouse and pinches the band for swings and tugs.
+    /// Over the UI and during the race the system cursor comes back.
     /// </summary>
     [DefaultExecutionOrder(100)] // after the throw/tug controllers, which also set Cursor.visible
     public class HandCursor : MonoBehaviour
     {
         [Tooltip("Cursor height as a fraction of the screen height.")]
-        public float size = 0.1f;
+        public float size = 0.11f;
         [Tooltip("How fast it opens and closes (1/s).")]
         public float snapSpeed = 14f;
 
@@ -26,6 +24,7 @@ namespace RubberbandRacing.Floor
         readonly Texture2D[] _tex = new Texture2D[Steps + 1];
         bool _requested;
         Vector3 _at;
+        BandSimulation _held;
         float _wantOpen;
         float _shownOpen = 1f;
         Vector2 _screen;
@@ -33,7 +32,7 @@ namespace RubberbandRacing.Floor
 
         /// <summary>True while it replaces the system cursor this frame.</summary>
         public bool Visible => _visible;
-        /// <summary>0 = fist, 1 = open (eased).</summary>
+        /// <summary>0 = pinched, 1 = open (eased).</summary>
         public float Openness => _shownOpen;
         public Vector2 ScreenPosition => _screen;
 
@@ -55,15 +54,16 @@ namespace RubberbandRacing.Floor
             foreach (var t in _tex) if (t) Destroy(t);
         }
 
-        /// <summary>This frame, the hand is at <paramref name="at"/> (world), <paramref name="open"/> 0 = fist, 1 = open.</summary>
-        public void Pinch(Vector3 at, Vector3 forward, float open)
+        /// <summary>Follow the band in world space with the requested finger separation.</summary>
+        public void Pinch(Vector3 at, Vector3 forward, float open, BandSimulation held = null)
         {
             _requested = true;
             _at = at;
+            _held = held;
             _wantOpen = Mathf.Clamp01(open);
         }
 
-        /// <summary>This frame, a fist holding the band at <paramref name="at"/> (world).</summary>
+        /// <summary>Hold the band between the fingertips at <paramref name="at"/> this frame.</summary>
         public void Grip(Vector3 at) => Pinch(at, Vector3.forward, 0f);
 
         void LateUpdate()
@@ -78,7 +78,10 @@ namespace RubberbandRacing.Floor
                 bool inWindow = m.x >= 0f && m.y >= 0f && m.x <= Screen.width && m.y <= Screen.height;
                 if (_requested)
                 {
-                    Vector3 sp = cam.WorldToScreenPoint(_at);
+                    // A tug can be requested before the simulation advances. Project the same
+                    // node the ribbon uses, after both the simulation and camera have moved.
+                    Vector3 at = _held != null && _held.IsPinched ? _held.Positions[_held.PinchedNode] : _at;
+                    Vector3 sp = cam.WorldToScreenPoint(at);
                     if (sp.z > 0f) { _screen = sp; show = true; want = _wantOpen; }
                 }
                 else if (inWindow && !BandToyUI.IsPointerOverUI(m))
@@ -92,6 +95,7 @@ namespace RubberbandRacing.Floor
             _visible = show;
             Cursor.visible = !show;
             _requested = false;
+            _held = null;
         }
 
         void OnGUI()

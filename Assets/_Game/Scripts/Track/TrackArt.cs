@@ -29,8 +29,8 @@ namespace RubberbandRacing.Track
         [Tooltip("Accent colours; each track picks one from its shape, so every client agrees.")]
         public Color[] accents =
         {
-            new Color(0.10f, 0.45f, 0.95f), new Color(0.95f, 0.55f, 0.05f), new Color(0.15f, 0.75f, 0.35f),
-            new Color(0.85f, 0.15f, 0.55f), new Color(0.55f, 0.25f, 0.90f), new Color(0.05f, 0.70f, 0.80f),
+            new Color(0.05f, 0.43f, 0.72f), new Color(0.05f, 0.56f, 0.365f), new Color(0.96f, 0.61f, 0.08f),
+            new Color(0.82f, 0.16f, 0.34f), new Color(0.37f, 0.29f, 0.74f), new Color(0.035f, 0.61f, 0.68f),
         };
 
         [Header("Dive fade-in (filled by the art builder)")]

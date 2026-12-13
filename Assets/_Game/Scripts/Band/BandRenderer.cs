@@ -182,12 +182,19 @@ namespace RubberbandRacing.Band
             float half = width * shadowWidth * 0.5f;
             for (int i = 0; i < n; i++)
             {
-                Vector3 t = nodes[(i + 1) % n] - nodes[(i - 1 + n) % n];
-                t.y = 0f;
+                Vector3 prev = nodes[(i - 1 + n) % n] - nodes[i], next = nodes[(i + 1) % n] - nodes[i];
+                prev.y = next.y = 0f;
+                Vector3 t = next - prev;
                 Vector3 side = t.sqrMagnitude > 1e-12f ? new Vector3(t.z, 0f, -t.x).normalized : Vector3.right;
                 Vector3 p = new Vector3(nodes[i].x, 0.0002f, nodes[i].z) - origin;
-                _shadowVerts[i * 2] = p - side * half;
-                _shadowVerts[i * 2 + 1] = p + side * half;
+
+                // Under the fingertips the inside edge can fold back and draw dark spikes.
+                // Keep its projection just short of either adjacent segment's midpoint.
+                float bend = Vector3.Dot(side, next);
+                float limit = 0.46f * Mathf.Min(prev.sqrMagnitude, next.sqrMagnitude);
+                float inner = Mathf.Abs(bend) * half > limit ? limit / Mathf.Abs(bend) : half;
+                _shadowVerts[i * 2] = p - side * (bend < 0f ? inner : half);
+                _shadowVerts[i * 2 + 1] = p + side * (bend > 0f ? inner : half);
                 float a = Mathf.Clamp01(1f - (nodes[i].y - contactHeight) / shadowFadeHeight);
                 _shadowColors[i * 2] = _shadowColors[i * 2 + 1] = new Color(0f, 0f, 0f, a * a);
             }

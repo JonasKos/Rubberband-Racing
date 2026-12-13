@@ -8,6 +8,29 @@ namespace RubberbandRacing.Tests
 {
     public class AudioSynthTests
     {
+        [TestCase("Slipstream", 120f)]
+        [TestCase("Podium", 9.375f)]
+        public void Score_IsStereoAndKeepsTheArrangementLength(string name, float seconds)
+        {
+            var clip = Resources.Load<AudioClip>("Score/" + name);
+            Assert.IsNotNull(clip);
+            Assert.AreEqual(2, clip.channels);
+            Assert.AreEqual(seconds, clip.length, 0.005f);
+            Assert.AreEqual(AudioClipLoadType.CompressedInMemory, clip.loadType);
+        }
+
+        [Test]
+        public void Exhaust_FirstPulseCoincidesWithTheShiftAndDecays()
+        {
+            for (int seed = 200; seed < 206; seed++)
+            {
+                var clip = Sfx.CrackleData(seed);
+                float attack = Synth.Rms(clip, 0, Synth.Rate / 25);
+                Assert.Greater(attack, 0.04f);
+                Assert.Less(Synth.Rms(clip, Synth.Rate / 10, Synth.Rate / 10), attack * 0.65f);
+            }
+        }
+
         /// <summary>Spectral centroid (Hz) via a naive DFT over a window, up to 6 kHz.</summary>
         static float Centroid(float[] d, int window = 4096)
         {

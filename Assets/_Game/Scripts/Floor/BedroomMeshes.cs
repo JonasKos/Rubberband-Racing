@@ -286,7 +286,7 @@ namespace RubberbandRacing.Floor
             new Color(0.42f, 0.75f, 0.45f), new Color(0.98f, 0.6f, 0.3f), new Color(0.98f, 0.94f, 0.85f),
         };
 
-        static void Block(MeshKit k, Vector3 bottomCentre, float yaw, int seed)
+        internal static void Block(MeshKit k, Vector3 bottomCentre, float yaw, int seed)
         {
             var paint = BlockPaint[seed % BlockPaint.Length];
             k.Push(bottomCentre, Quaternion.Euler(0f, yaw, 0f));
@@ -295,12 +295,12 @@ namespace RubberbandRacing.Floor
             k.Pop();
         }
 
-        static void BlockStack(MeshKit k, int count, int seed)
+        internal static void BlockStack(MeshKit k, int count, int seed)
         {
             for (int i = 0; i < count; i++) Block(k, new Vector3(0f, i * BlockSize, 0f), (i * 37 + seed * 11) % 30 - 15, seed + i);
         }
 
-        static void BlockTower(MeshKit k)
+        internal static void BlockTower(MeshKit k)
         {
             BlockStack(k, 4, 1);
             Block(k, new Vector3(0.065f, 0f, 0.01f), 20f, 5);
@@ -323,7 +323,7 @@ namespace RubberbandRacing.Floor
             k.Pop();
         }
 
-        static void Bear(MeshKit k)
+        internal static void Bear(MeshKit k)
         {
             // A sitting teddy facing +z, about 30 cm tall.
             var fur = S(0.72f, 0.5f, 0.32f, 0.05f);
@@ -348,9 +348,21 @@ namespace RubberbandRacing.Floor
             }
             k.Sphere(new Vector3(-0.025f, 0.195f, 0.055f), new Vector3(0.045f, 0.03f, 0.02f), S(0.9f, 0.25f, 0.3f, 0.4f), 4); // bow
             k.Sphere(new Vector3(0.025f, 0.195f, 0.055f), new Vector3(0.045f, 0.03f, 0.02f), S(0.9f, 0.25f, 0.3f, 0.4f), 4);
+            k.Sphere(new Vector3(0, .195f, .066f), new Vector3(.022f, .023f, .019f), S(.75f, .105f, .16f), 5);
+            var thread = S(.255f, .133f, .079f, .1f);
+            k.Cylinder(new Vector3(0, .245f, .094f), new Vector3(0, .232f, .095f), .0013f, 6, thread);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // Embroidered smile and three felt pads per paw.
+                k.Cylinder(new Vector3(0, .232f, .095f), new Vector3(.009f * side, .226f, .093f), .0014f, 6, thread);
+                k.Cylinder(new Vector3(.009f * side, .226f, .093f), new Vector3(.017f * side, .231f, .091f), .0014f, 6, thread);
+                k.Sphere(new Vector3(.032f * side - .0024f, .277f, .071f), Vector3.one * .004f, S(1, .99f, .91f), 3);
+                for (int j = -1; j <= 1; j++)
+                    k.Sphere(new Vector3(.05f * side + .011f * j, .047f - j*j*.002f, .136f), new Vector3(.008f, .009f, .005f), fur, 3);
+            }
         }
 
-        static void Ball(MeshKit k)
+        internal static void Ball(MeshKit k)
         {
             // A beach ball: six coloured gores and white caps.
             Color[] gores = { S(0.92f, 0.3f, 0.3f, 0.7f), S(0.98f, 0.95f, 0.92f, 0.7f), S(0.3f, 0.55f, 0.92f, 0.7f), S(0.98f, 0.95f, 0.92f, 0.7f), S(0.98f, 0.8f, 0.25f, 0.7f), S(0.98f, 0.95f, 0.92f, 0.7f) };
@@ -366,7 +378,7 @@ namespace RubberbandRacing.Floor
 
         static readonly Color[] CarPaint = { new Color(0.2f, 0.5f, 0.9f), new Color(0.95f, 0.75f, 0.2f), new Color(0.4f, 0.75f, 0.4f) };
 
-        static void ToyCar(MeshKit k, int variant)
+        internal static void ToyCar(MeshKit k, int variant)
         {
             // A chunky toy car, ~12 cm long, nose towards +z.
             var p = CarPaint[variant % CarPaint.Length];
@@ -379,7 +391,21 @@ namespace RubberbandRacing.Floor
                 float x = i % 2 == 0 ? -0.033f : 0.033f, z = i < 2 ? -0.038f : 0.038f;
                 k.Cylinder(new Vector3(x - 0.007f, 0.015f, z), new Vector3(x + 0.007f, 0.015f, z), 0.015f, 14, S(0.12f, 0.12f, 0.13f, 0.3f));
                 float o = x < 0f ? -0.0075f : 0.0075f;
+                k.Cylinder(new Vector3(x + o * 1.11f, .015f, z), new Vector3(x + o * 1.32f, .015f, z), .0039f, 14, paint);
                 k.Cylinder(new Vector3(x + o, 0.015f, z), new Vector3(x + o * 1.15f, 0.015f, z), 0.007f, 10, S(0.85f, 0.85f, 0.88f, 0.8f));
+            }
+            // Painted window posts, rub rails and the twin stripes on the little racer's bonnet.
+            var trim = S(.105f, .132f, .18f, .39f);
+            var chrome = S(.85f, .87f, .9f, .78f);
+            k.RoundedBox(new Vector3(0, .0195f, .059f), new Vector3(.052f, .005f, .006f), .002f, chrome, 3);
+            k.RoundedBox(new Vector3(0, .03f, .0603f), new Vector3(.019f, .008f, .002f), .001f, trim, 2);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                k.RoundedBox(new Vector3(side * .0255f, .051f, -.014f), new Vector3(.003f, .025f, .004f), .001f, paint, 2);
+                k.RoundedBox(new Vector3(side * .031f, .028f, 0), new Vector3(.001f, .004f, .097f), .0004f, trim, 2);
+                k.RoundedBox(new Vector3(side * .021f, .03f, -.059f), new Vector3(.011f, .008f, .004f), .001f, S(.9f,.09f,.05f,.65f), 3);
+                k.RoundedBox(new Vector3(side * .005f, .041f, .033f), new Vector3(.007f, .0007f, .036f), .0003f, trim, 2);
+                k.RoundedBox(new Vector3(side * .005f, .066f, -.012f), new Vector3(.007f, .0007f, .045f), .0003f, trim, 2);
             }
             k.Sphere(new Vector3(-0.02f, 0.03f, 0.06f), new Vector3(0.014f, 0.01f, 0.004f), S(1f, 0.95f, 0.7f, 0.9f), 3);
             k.Sphere(new Vector3(0.02f, 0.03f, 0.06f), new Vector3(0.014f, 0.01f, 0.004f), S(1f, 0.95f, 0.7f, 0.9f), 3);
@@ -437,7 +463,7 @@ namespace RubberbandRacing.Floor
             }
         }
 
-        static void TrainCar(MeshKit k, int index)
+        internal static void TrainCar(MeshKit k, int index)
         {
             Color[] paint = { S(0.9f, 0.28f, 0.25f, 0.6f), S(0.3f, 0.55f, 0.9f, 0.6f), S(0.4f, 0.75f, 0.42f, 0.6f) };
             var black = S(0.15f, 0.15f, 0.17f, 0.4f);
@@ -453,6 +479,19 @@ namespace RubberbandRacing.Floor
                 k.RoundedBox(new Vector3(0f, 0.052f, -0.025f), new Vector3(0.042f, 0.05f, 0.032f), 0.005f, S(0.98f, 0.8f, 0.3f, 0.6f), 2); // cab
                 k.RoundedBox(new Vector3(0f, 0.08f, -0.025f), new Vector3(0.05f, 0.006f, 0.04f), 0.002f, black, 1);
                 k.Cylinder(new Vector3(0f, 0.06f, 0.028f), new Vector3(0f, 0.078f, 0.028f), 0.006f, 10, black, true, 0.009f); // chimney
+                // Painted window surrounds, brass hub caps and coupling rods.
+                var brass = S(.995f, .715f, .25f, .58f);
+                var glass = S(.135f, .265f, .32f, .74f);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    k.RoundedBox(new Vector3(.021f * side, .058f, -.025f), new Vector3(.002f, .02f, .019f), .001f, glass, 3);
+                    k.Cylinder(new Vector3(.024f * side, .011f, -.025f), new Vector3(.027f * side, .011f, -.025f), .006f, 16, brass);
+                    k.Cylinder(new Vector3(.024f * side, .011f, .025f), new Vector3(.027f * side, .011f, .025f), .006f, 16, brass);
+                    k.RoundedBox(new Vector3(.027f * side, .011f, 0), new Vector3(.0018f, .003f, .053f), .0008f, S(.61f, .66f, .66f), 2);
+                }
+                k.Cylinder(new Vector3(0, .045f, .039f), new Vector3(0, .045f, .043f), .0165f, 24, black);
+                k.Cylinder(new Vector3(0, .045f, .043f), new Vector3(0, .045f, .045f), .0075f, 20, brass);
+                k.Cylinder(new Vector3(0, .073f, .028f), new Vector3(0, .076f, .028f), .0095f, 16, brass);
             }
             else if (index == 1)
             {

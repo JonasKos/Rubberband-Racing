@@ -26,6 +26,7 @@ namespace RubberbandRacing.Vehicle
 
         CarController _car;
         CarFeel _feel;
+        CarContactShade _shade;
         readonly List<Renderer> _renderers = new List<Renderer>();
         MaterialPropertyBlock _mpb;
         Texture2D _decals;
@@ -36,6 +37,7 @@ namespace RubberbandRacing.Vehicle
         struct Rod { public Transform t; public int wheel; public Vector3 mount, hubOffset; public bool steers; }
         readonly List<Rod> _rods = new List<Rod>();
 
+        static readonly int SpeedId = Shader.PropertyToID("_SpeedKph");
         static readonly int PrimaryId = Shader.PropertyToID("_PrimaryColor"), AccentId = Shader.PropertyToID("_AccentColor"),
             DecalId = Shader.PropertyToID("_DecalMap"), HeatId = Shader.PropertyToID("_BrakeHeat"), LightId = Shader.PropertyToID("_BrakeLight");
 
@@ -55,6 +57,7 @@ namespace RubberbandRacing.Vehicle
         void OnDestroy()
         {
             if (_decals) Destroy(_decals);
+            _shade?.Dispose();
         }
 
         void Build()
@@ -141,6 +144,7 @@ namespace RubberbandRacing.Vehicle
             if (_decals) _mpb.SetTexture(DecalId, _decals);
             _mpb.SetFloat(HeatId, _heat);
             _mpb.SetFloat(LightId, _light);
+            _mpb.SetFloat(SpeedId, _feel ? Mathf.Round(_feel.Speed * 3.6f) : 0f);
             foreach (var r in _renderers) if (r) r.SetPropertyBlock(_mpb);
         }
 
@@ -158,6 +162,12 @@ namespace RubberbandRacing.Vehicle
             Apply();
 
             UpdateRods(proxy ? _proxySteer : _car.SteerAngle);
+            if (_feel && _feel.Visible && Track.TrackWorld.Current)
+            {
+                if (_shade == null && Track.TrackWorld.Current.RoadMultiply)
+                    _shade = new CarContactShade(transform, Track.TrackWorld.Current.RoadMultiply);
+                _shade?.Update(_feel);
+            }
         }
 
         Vector3 MountLocal(int i) => new Vector3(

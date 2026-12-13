@@ -289,16 +289,16 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Vehicle.CarCamera
   target: {fileID: 0}
-  distance: 7.5
-  height: 2.4
-  lookAhead: 6
-  lookHeight: 1
+  distance: 6.15
+  height: 2.22
+  lookAhead: 5.5
+  lookHeight: 0.58
   yawLag: 0.15
   heightLag: 0.25
   pitchLag: 0.25
   pitchFollow: 0.8
-  baseFov: 62
-  fastFov: 76
+  baseFov: 58
+  fastFov: 66
   fastSpeed: 90
   skyColor: {r: 0.56, g: 0.71, b: 0.88, a: 1}
 --- !u!1 &245318432
@@ -906,13 +906,13 @@ MonoBehaviour:
   hazeColor: {r: 0.78, g: 0.86, b: 0.94, a: 1}
   fogDensity: 0.00026
   sun: {fileID: 1905075490}
-  sunElevation: 42
-  sunYaw: 135
-  sunColor: {r: 1, g: 0.93, b: 0.82, a: 1}
-  sunIntensity: 2.5
-  ambientSky: {r: 0.5, g: 0.64, b: 0.92, a: 1}
-  ambientEquator: {r: 0.6, g: 0.66, b: 0.74, a: 1}
-  ambientGround: {r: 0.24, g: 0.27, b: 0.21, a: 1}
+  sunElevation: 23
+  sunYaw: 22
+  sunColor: {r: 1, g: 0.9, b: 0.775, a: 1}
+  sunIntensity: 3.05
+  ambientSky: {r: 0.52, g: 0.66, b: 0.91, a: 1}
+  ambientEquator: {r: 0.58, g: 0.66, b: 0.78, a: 1}
+  ambientGround: {r: 0.27, g: 0.29, b: 0.25, a: 1}
   ambientIntensity: 1
   profile: {fileID: 11400000, guid: 101e97c89a25a154687e8b145940c393, type: 2}
   floorExposure: 0.8

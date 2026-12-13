@@ -3,7 +3,7 @@
 //   vertex colour rgb = albedo (linear; multiplied by the livery colours below), a = smoothness
 //   uv0 = the car's decal texture (number roundel, plain number, name); plain parts sample a transparent corner
 //   uv1 = x: primary livery weight, y: accent weight, z: metallic,
-//         w: kind (0 plain, 1 brake disc, 2 rear light, 3 decal, 4 body livery, 5 helmet livery)
+//         w: kind (0 plain, 1 brake disc, 2 rear light, 3 decal, 4 body livery, 5 helmet livery, 6 speed display, 7 tyre, 8 carbon)
 //   Kinds 4 and 5 are painted per pixel from the object-space position (crisp stripes and edges that vertex colours
 //   would smear): see BodyLivery / HelmetLivery, which mirror the zones in CarModelMeshes.
 //   albedo = vertex rgb × lerp(1, _PrimaryColor, x) × lerp(1, _AccentColor, y), then the decal over it.
@@ -19,6 +19,7 @@ Shader "RubberbandRacing/CarPaint"
         [HDR] _LightGlow ("Rear light", Color) = (8, 0.25, 0.15, 1)
         _BrakeHeat ("Brake heat 0..1", Range(0, 1)) = 0
         _BrakeLight ("Brake light 0..1", Range(0, 1)) = 0
+        _SpeedKph ("Road speed", Float) = 0
     }
     SubShader
     {
@@ -35,6 +36,7 @@ Shader "RubberbandRacing/CarPaint"
             half4 _LightGlow;
             half _BrakeHeat;
             half _BrakeLight;
+            float _SpeedKph;
         CBUFFER_END
         TEXTURE2D(_DecalMap); SAMPLER(sampler_DecalMap);
 
@@ -101,6 +103,25 @@ Shader "RubberbandRacing/CarPaint"
                 return saturate((hw - abs(v - c)) / fw + 0.5) * saturate(hw * 2 / fw);
             }
 
+            // The seven segments are ordered clockwise from the top, then the centre bar.
+            // Use object space so both mesh LODs keep the same display without another atlas.
+            half SpeedBoard(float3 pos)
+            {
+                static const uint mask[10] = {63,6,91,79,102,109,125,7,127,111};
+                float2 uv = float2(pos.x / 0.151 + 1.5, (pos.y - 0.728) / 0.166);
+                float place = uv.x < 1 ? 100 : (uv.x < 2 ? 10 : 1);
+                uint bits = mask[(uint)(clamp(_SpeedKph, 0, 999) / place) % 10];
+                float2 p = float2(frac(uv.x) - 0.5, uv.y);
+                uint h = abs(p.y) < 0.21 ? 64 : (p.y > 0 ? 1 : 8);
+                uint v = p.x > 0 ? (p.y > 0 ? 2 : 4) : (p.y > 0 ? 32 : 16);
+                float2 aa = max(fwidth(uv), 0.001);
+                float2 dh = float2(abs(p.x), min(abs(p.y), abs(abs(p.y) - 0.413))) - float2(0.279, 0.063);
+                float2 dv = abs(abs(p) - float2(0.282, 0.208)) - float2(0.07, 0.171);
+                float2 bar = saturate(0.5 - dh / aa), post = saturate(0.5 - dv / aa);
+                return max((bits & h) ? bar.x * bar.y : 0, (bits & v) ? post.x * post.y : 0)
+                    * (1 - smoothstep(0.45, 0.56, abs(uv.y))) * step(abs(uv.x - 1.5), 1.5);
+            }
+
             static const half3 CarbonLin = half3(0.014, 0.014, 0.017);
             static const half3 BlackLin = half3(0.0002, 0.0002, 0.0003);
 
@@ -110,7 +131,16 @@ Shader "RubberbandRacing/CarPaint"
             {
                 half shade = 1 - AAStep(0.24, p.y);
                 half3 paint = _PrimaryColor.rgb * lerp(1.0, 0.36, shade);
-                half stripe = (1 - AAStep(0.055, abs(p.x))) * AAStep(0.55, n.y) * AAStep(-2.3, p.z);
+                // Twin side stripes sweep forward over the sidepods. A thin carbon keyline
+                // separates the centre stripe from pale liveries in overhead sun.
+                float x = abs(p.x);
+                half top = AAStep(0.55, n.y);
+                half stripe = (1 - AAStep(0.051, x)) * top;
+                paint = lerp(paint, CarbonLin, AALine(x, 0.066, 0.015) * top);
+                float sweep = x - p.z * 0.18;
+                half pod = AAStep(0.28, x) * (1 - AAStep(1.06, p.z)) * top;
+                stripe = max(stripe, AALine(sweep, 0.496, 0.039) * pod);
+                paint = lerp(paint, CarbonLin, AALine(sweep, 0.57, 0.026) * pod);
                 half accent = max(stripe, AAStep(2.78, p.z));
                 albedo = lerp(paint, _AccentColor.rgb, accent);
                 // M6m: an accent pinstripe on the two-tone split along the sides, and panel seams (nose cone joint,
@@ -129,7 +159,7 @@ Shader "RubberbandRacing/CarPaint"
                 albedo = lerp(albedo, CarbonLin, under);
                 albedo = lerp(albedo, BlackLin, black);
                 smooth = lerp(0.9, 0.35, max(black, under * 0.5));
-                metal = 0;
+                metal = 0.23 * (1 - max(black, under));
             }
 
             // Helmet: accent shell, a primary stripe over the top, a dark mirrored visor, a carbon collar.
@@ -182,13 +212,34 @@ Shader "RubberbandRacing/CarPaint"
                     * lerp(half3(1, 1, 1), _PrimaryColor.rgb, saturate(i.paint.x))
                     * lerp(half3(1, 1, 1), _AccentColor.rgb, saturate(i.paint.y));
                 half smooth = i.color.a, metal = saturate(i.paint.z);
-                if (kind > 3.5)
+                if (kind > 3.5 && kind < 5.5)
                 {
                     float3 nOS = normalize(i.normalOS);
                     if (kind < 4.5) BodyLivery(i.positionOS, nOS, albedo, smooth, metal);
                     else HelmetLivery(i.positionOS, nOS, albedo, smooth, metal);
                 }
                 albedo = lerp(albedo, decal.rgb, decal.a);
+                // Race numbers are printed vinyl. Glossy sky reflections used to erase the ink.
+                if (abs(kind - 7) < 0.5)
+                {
+                    float3 p = i.positionOS;
+                    float r = length(p.yz);
+                    half wall = smoothstep(0.43, 0.85, abs(i.normalOS.x));
+                    half band = wall * saturate(AALine(r, 0.272, 0.009) + AALine(r, 0.293, 0.0025));
+                    half grooves = (1 - wall) * saturate(AALine(abs(p.x), 0.038, 0.005) + AALine(abs(p.x), 0.105, 0.005));
+                    albedo *= 1 - 0.88 * grooves;
+                    smooth += (1 - wall) * 0.09 - grooves * 0.26;
+                    albedo = lerp(albedo, _PrimaryColor.rgb * 0.84 + 0.05, band);
+                }
+                if (abs(kind - 8) < 0.5)
+                {
+                    float2 weave = (i.positionOS.xy + i.positionOS.z * float2(1,-1)) * 320;
+                    float detail = 1 - smoothstep(1, 3.1416, length(fwidth(weave)));
+                    half thread = sin(weave.x + weave.y) * sin(weave.x - weave.y) * detail;
+                    albedo *= 1 + 0.4 * thread;
+                    smooth += thread * 0.09;
+                }
+                if (IsDecal(kind)) smooth = 0.39;
 
                 SurfaceData surf = (SurfaceData)0;
                 surf.albedo = albedo;
@@ -204,6 +255,8 @@ Shader "RubberbandRacing/CarPaint"
                 half disc = saturate(1 - abs(kind - 1)), light = saturate(1 - abs(kind - 2));
                 half glow = saturate(_BrakeHeat * 1.5 - 0.1);
                 surf.emission = _DiscGlow.rgb * (disc * glow) + _LightGlow.rgb * (light * (0.3 + 0.7 * saturate(_BrakeLight)));
+                if (abs(kind - 6) < 0.5 && i.normalOS.z < -0.8)
+                    surf.emission = half3(1.5, 2.15, 2.4) * SpeedBoard(i.positionOS);
 
                 half4 c = UniversalFragmentPBR(input, surf);
                 c.rgb = MixFog(c.rgb, i.fog);

@@ -59,6 +59,7 @@ namespace RubberbandRacing.Vehicle
         float _cutTimer, _blipTimer, _lastHit;
         int _lastGear = 1, _crackle;
         bool _own, _full = true;
+        bool _boostCharged;
         float _listenerDist;
 
         static AudioClip[] s_on, s_off;
@@ -112,6 +113,8 @@ namespace RubberbandRacing.Vehicle
             _scrape = Loop(Sfx.Scrape, minDistance * 0.6f);
             _shots = Loop(null, minDistance);
             _shots.loop = false;
+            // PlayOneShot scales the source volume. Loops start at zero until Set runs, shots never use Set.
+            _shots.volume = 1f;
             _sources = GetComponents<AudioSource>();
             _lpf = gameObject.AddComponent<AudioLowPassFilter>();
             _lpf.cutoffFrequency = 22000f;
@@ -202,7 +205,7 @@ namespace RubberbandRacing.Vehicle
             _load = Mathf.MoveTowards(_load, load, 8f * dt);
 
             float rpmN = live ? Mathf.InverseLerp(_feel.Spec.idleRpm, _feel.Spec.maxRpm, _rpm) : 0f;
-            float engine = live ? volume * engineVolume * (0.5f + 0.5f * rpmN) * (_own ? 1f : 0.9f) * Mix.Volume(Bus.Engines) : 0f;
+            float engine = live ? volume * engineVolume * (0.5f + 0.5f * rpmN) * (_own ? 0.93f : 0.62f) * Mix.Volume(Bus.Engines) : 0f;
             if (_cutTimer > 0f) engine *= 0.3f;
             float onGain = Mathf.Lerp(0.2f, 1f, _load), offGain = Mathf.Lerp(0.8f, 0f, _load);
 
@@ -226,7 +229,14 @@ namespace RubberbandRacing.Vehicle
 
             // ── turbo: boost builds with load at high rpm; lifting from boost blows off.
             float boostTarget = live ? _load * Mathf.InverseLerp(0.25f, 0.9f, rpmN) : 0f;
-            if (_boost > 0.6f && boostTarget < 0.2f && live) Shot(Sfx.BlowOff, 0.25f * _boost * (_own ? 1f : 0.5f), Bus.Engines);
+            // Arm on boost and vent only once per lift, independent of the frame rate.
+            if (!live) _boostCharged = false;
+            else if (_boost > 0.6f && boostTarget > 0.6f) _boostCharged = true;
+            else if (_boostCharged && boostTarget < 0.2f)
+            {
+                _boostCharged = false;
+                Shot(Sfx.BlowOff, 0.22f * _boost, Bus.Engines);
+            }
             _boost = Mathf.MoveTowards(_boost, boostTarget, (boostTarget > _boost ? 1.2f : 6f) * dt);
             Set(_turbo, _full ? volume * turboVolume * _boost * _boost * (_own ? 1f : 0.5f) * Mix.Volume(Bus.Engines) : 0f,
                 0.85f + 0.25f * _boost);
@@ -271,7 +281,7 @@ namespace RubberbandRacing.Vehicle
 
         void Shot(AudioClip clip, float vol, Bus bus)
         {
-            float v = vol * volume * Mix.Volume(bus);
+            float v = vol * volume * Mix.Volume(bus) * (_own ? 0.8f : 0.45f);
             if (v > 0.002f) _shots.PlayOneShot(clip, v);
         }
 

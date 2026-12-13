@@ -254,10 +254,10 @@ namespace RubberbandRacing.Vehicle
                 go.transform.localPosition = tips[i];
                 var t = go.AddComponent<TrailRenderer>();
                 t.sharedMaterial = trailMaterial;
-                // Short (~4 m at speed): the chase cam is 7.5 m back, and longer trails ran past it like road lines.
-                t.time = 0.05f;
+                // The wing ends 3.4 m ahead of the chase camera. Keep the wake clear of it.
+                t.time = 0.026f;
                 t.minVertexDistance = 0.4f;
-                t.widthMultiplier = 0.03f;
+                t.widthMultiplier = 0.021f;
                 t.widthCurve = AnimationCurve.Linear(0f, 1f, 1f, 0.2f);
                 t.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 t.receiveShadows = false;
@@ -276,7 +276,7 @@ namespace RubberbandRacing.Vehicle
             bool jumped = (p - _lastPos).sqrMagnitude > 30f * 30f;
             _lastPos = p;
             float k = _feel.Visible ? Mathf.InverseLerp(trailSpeed.x, trailSpeed.y, _feel.ForwardSpeed) : 0f;
-            var c = new Color(1f, 1f, 1f, 0.3f * k);
+            var c = new Color(1f, 1f, 1f, 0.18f * k);
             foreach (var t in _trails)
             {
                 if (jumped) t.Clear();

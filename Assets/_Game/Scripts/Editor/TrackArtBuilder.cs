@@ -37,6 +37,7 @@ namespace RubberbandRacing.EditorTools
             // Road: existing material (the dive ribbon reads its colour), textured. M6m: a light grey stadium surface
             // (the reference look) instead of dark asphalt; the texture averages ~0.85.
             var road = Lit(Materials + "/Road.mat", lit, new Color(0.64f, 0.64f, 0.66f), 0.38f, asphaltA, asphaltN, 0.6f, new Vector2(3f, 3f));
+            ApplySurface(road);
             var skirt = Lit(Materials + "/RoadSkirt.mat", lit, new Color(0.78f, 0.78f, 0.76f), 0.15f, concreteA, null, 0f, new Vector2(0.25f, 0.25f));
             var kerbRed = Lit(Materials + "/KerbRed.mat", lit, new Color(0.86f, 0.07f, 0.05f), 0.72f, null, null, 0f, Vector2.one);
             var kerbWhite = Lit(Materials + "/KerbWhite.mat", lit, new Color(0.93f, 0.93f, 0.93f), 0.72f, null, null, 0f, Vector2.one);
@@ -176,6 +177,23 @@ namespace RubberbandRacing.EditorTools
             return m;
         }
 
+        static void ApplySurface(Material road)
+        {
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(Folder + "/CircuitSurface.shader");
+            if (!shader || ShaderUtil.ShaderHasError(shader)) throw new System.InvalidOperationException("Circuit surface shader is unavailable.");
+            road.shader = shader;
+            EditorUtility.SetDirty(road);
+        }
+
+        [MenuItem("Rubberband Racing/Art/Refresh circuit finishes")]
+        public static void RefreshCircuitFinishes()
+        {
+            var road = AssetDatabase.LoadAssetAtPath<Material>(Materials + "/Road.mat");
+            ApplySurface(road);
+            AssetDatabase.SaveAssetIfDirty(road);
+            SaveAtlas();
+        }
+
         static Texture2D SaveAtlas()
         {
             int size = StadiumAtlas.Size;
@@ -211,10 +229,7 @@ namespace RubberbandRacing.EditorTools
                 if (d < 0.40f) return Color.Lerp(Color.white, new Color(0.8f, 0.8f, 0.8f), d / 0.4f);
                 return d < 0.46f ? new Color(0.35f, 0.35f, 0.36f) : new Color(0.06f, 0.06f, 0.07f);
             });
-            for (int k = 1; k <= 2; k++)
-                Banner(px, size, StadiumAtlas.SectorPx(k), $"SECTOR {k}", new Color(0.1f, 0.1f, 0.12f), new Color(0.97f, 0.97f, 0.95f), false);
-            for (int b = 0; b < StadiumAtlas.BrandCount; b++)
-                Banner(px, size, StadiumAtlas.BrandPx(b), StadiumAtlas.Brands[b], StadiumAtlas.BrandBack[b], StadiumAtlas.BrandText[b], true);
+            DrawBanners(px, size);
 
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
             tex.SetPixels(px);
@@ -253,44 +268,80 @@ namespace RubberbandRacing.EditorTools
             return Color.white;
         }
 
-        /// <summary>A banner row: background, optional ring logo (a rubber band), text centred in the rest.</summary>
-        static void Banner(Color[] px, int size, RectInt r, string text, Color back, Color fore, bool logo)
+        // Bake the game's existing display face into the shared atlas. This also handles
+        // rotated glyphs in Unity's dynamic font texture. No font dependency in the race.
+        static void DrawBanners(Color[] px, int size)
         {
-            float h = r.height;
-            float logoW = logo ? h * 1.05f : 0f;
-            int glyphs = 0;
-            foreach (char ch in text) glyphs += ch == ' ' ? 4 : 6;
-            glyphs -= 1;
-            float scale = Mathf.Min(h * 0.6f / 7f, (r.width - logoW - h * 0.6f) / glyphs);
-            float textW = glyphs * scale, textH = 7f * scale;
-            float x0 = r.x + logoW + (r.width - logoW - textW) * 0.5f, y0 = r.y + (h - textH) * 0.5f;
-            float lx = r.x + h * 0.6f, ly = r.y + h * 0.5f;
-            for (int y = 0; y < r.height; y++)
-                for (int x = 0; x < r.width; x++)
+            const int em = 118;
+            var font = AssetDatabase.LoadAssetAtPath<Font>("Assets/_Game/Art/UI/Fonts/TitilliumWeb-Black.ttf");
+            font.RequestCharactersInTexture(" ABCDEFGHIJKLMNOPQRSTUVWXYZ12", em);
+            var source = font.material.mainTexture;
+            var rt = RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32);
+            var atlas = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
+            var previous = RenderTexture.active;
+            try
+            {
+                Graphics.Blit(source, rt);
+                RenderTexture.active = rt;
+                atlas.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                for (int k = 1; k <= 2; k++)
+                    Banner(StadiumAtlas.SectorPx(k), $"SECTOR {k}", new Color(0.045f, 0.059f, 0.088f), Color.white);
+                for (int k = 0; k < StadiumAtlas.BrandCount; k++)
+                    Banner(StadiumAtlas.BrandPx(k), StadiumAtlas.Brands[k], StadiumAtlas.BrandBack[k], StadiumAtlas.BrandText[k]);
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(rt);
+                Object.DestroyImmediate(atlas);
+            }
+
+            void Banner(RectInt r, string text, Color back, Color fore)
+            {
+                var glyphs = new CharacterInfo[text.Length];
+                int width = 0, lo = em, hi = -em;
+                for (int i = 0; i < text.Length; i++)
                 {
-                    float cover = 0f;
-                    for (int sy = 0; sy < 4; sy++)
-                        for (int sx = 0; sx < 4; sx++)
-                        {
-                            float fx = r.x + x + (sx + 0.5f) / 4f, fy = r.y + y + (sy + 0.5f) / 4f;
-                            bool on = false;
-                            if (logo)
-                            {
-                                float d = Mathf.Sqrt((fx - lx) * (fx - lx) + (fy - ly) * (fy - ly));
-                                on = d > h * 0.22f && d < h * 0.33f;
-                            }
-                            if (!on && fx >= x0 && fy >= y0 && fx < x0 + textW && fy < y0 + textH)
-                                on = PixelFont.TextAt(text, (fx - x0) / scale, 7f - (fy - y0) / scale);
-                            if (on) cover += 1f / 16f;
-                        }
-                    // A thin darker frame keeps banners readable against each other.
-                    bool frame = x < 3 || y < 3 || x >= r.width - 3 || y >= r.height - 3;
-                    var bg = frame ? back * 0.7f : back;
-                    bg.a = 1f;
-                    var c = Color.Lerp(bg, fore, cover);
-                    c.a = 1f;
-                    px[(r.y + y) * size + r.x + x] = c;
+                    if (!font.GetCharacterInfo(text[i], out var ch, em)) throw new System.InvalidOperationException("Missing glyph " + text[i]);
+                    glyphs[i] = ch;
+                    width += ch.advance;
+                    if (text[i] == ' ') continue;
+                    lo = Mathf.Min(ch.minY, lo);
+                    hi = Mathf.Max(ch.maxY, hi);
                 }
+                // The paired stripes repeat the sweep of the livery at both ends.
+                float scale = Mathf.Min(r.height * 0.66f / (hi - lo), r.width * 0.72f / width);
+                float start = (r.width - width * scale) * 0.5f;
+                for (int y = 0; y < r.height; y++)
+                    for (int x = 0; x < r.width; x++)
+                    {
+                        float edge = Mathf.Abs(x - r.width * 0.5f - (y - r.height * 0.5f) * 0.32f);
+                        float d = r.width * 0.5f - edge;
+                        float mark = d > 42f && d < 58f || d > 68f && d < 76f ? 0.94f : d < 27f ? 0.2f : 0f;
+                        px[(r.y + y) * size + r.x + x] = Color.Lerp(back, fore, mark);
+                    }
+                foreach (var ch in glyphs)
+                {
+                    for (int y = 0; y < r.height; y++)
+                    {
+                        float dy = y + 0.5f - r.height * 0.5f;
+                        float py = dy / scale + (hi + lo) * 0.5f;
+                        if (py < ch.minY || py >= ch.maxY) continue;
+                        float v = (py - ch.minY) / (ch.maxY - ch.minY);
+                        Vector2 a = Vector2.Lerp(ch.uvBottomLeft, ch.uvTopLeft, v);
+                        Vector2 b = Vector2.Lerp(ch.uvBottomRight, ch.uvTopRight, v);
+                        float left = start + dy * 0.19f + ch.minX * scale;
+                        float w = (ch.maxX - ch.minX) * scale;
+                        for (int x = Mathf.CeilToInt(left - 0.5f); x + 0.5f < left + w; x++)
+                        {
+                            Vector2 uv = Vector2.Lerp(a, b, (x + 0.5f - left) / w);
+                            int idx = (r.y + y) * size + r.x + x;
+                            px[idx] = Color.Lerp(px[idx], fore, atlas.GetPixelBilinear(uv.x, uv.y).a);
+                        }
+                    }
+                    start += ch.advance * scale;
+                }
+            }
         }
 
         static Material LoadOrCreate(string path, Shader shader)

@@ -4,20 +4,19 @@ using UnityEngine;
 namespace RubberbandRacing.Band
 {
     /// <summary>
-    /// Purely physical feedback for a band, all procedurally synthesised (no audio assets yet):
-    /// a rubber creak whose pitch rises with tension, a "thwip" on slip-out, and a soft tap on landing.
+    /// Synthesised elastic release, tension creak, slip-out snap and soft landing tap.
     /// </summary>
     [RequireComponent(typeof(BandController))]
     public class BandAudio : MonoBehaviour
     {
         [Range(0f, 1f)] public float volume = 0.8f;
-        [Tooltip("Only the band the local player controls makes creak sounds.")]
+        [Tooltip("Only the band the local player controls makes creak and throw sounds.")]
         public bool creakEnabled = true;
 
         BandController _band;
         AudioSource _creak;
         AudioSource _oneShots;
-        static AudioClip s_creak, s_thwip, s_tap;
+        static AudioClip s_creak, s_thwip, s_tap, s_throw;
         Vector3 _lastPinchTarget;
         float _creakLevel;
 
@@ -27,6 +26,7 @@ namespace RubberbandRacing.Band
             if (s_creak == null) s_creak = MakeCreak();
             if (s_thwip == null) s_thwip = MakeThwip();
             if (s_tap == null) s_tap = MakeTap();
+            if (s_throw == null) s_throw = MakeThrow();
 
             _creak = gameObject.AddComponent<AudioSource>();
             _creak.clip = s_creak;
@@ -39,6 +39,11 @@ namespace RubberbandRacing.Band
             _oneShots.playOnAwake = false;
             _oneShots.spatialBlend = 0f;
 
+            _band.StateChanged += b =>
+            {
+                if (creakEnabled && b.State == BandState.InAir)
+                    _oneShots.PlayOneShot(s_throw, volume * Mix.Volume(Bus.Band));
+            };
             _band.Slipped += _ => _oneShots.PlayOneShot(s_thwip, volume * Mix.Volume(Bus.Band));
             _band.Landed += (_, speed) => _oneShots.PlayOneShot(s_tap, volume * Mix.Volume(Bus.Band) * Mathf.Clamp01(speed / 3f) * 0.6f);
         }
@@ -117,6 +122,25 @@ namespace RubberbandRacing.Band
             var clip = AudioClip.Create("BandThwip", len, 1, Rate, false);
             clip.SetData(data, 0);
             return clip;
+        }
+
+        // Two stretched modes drop in pitch as the loop recoils. A soft rush trails the pluck.
+        static AudioClip MakeThrow()
+        {
+            var data = new float[Synth.Rate / 4];
+            var air = Synth.Biquad.BandPass(1280f, 0.8f);
+            var rng = new System.Random(23);
+            float phase = 0f;
+            for (int i = 0; i < data.Length; i++)
+            {
+                float t = (float)i / Synth.Rate;
+                phase += 2f * Mathf.PI * (148f + 294f * Mathf.Exp(-t * 45f)) / Synth.Rate;
+                float pluck = Mathf.Sin(phase) + 0.32f * Mathf.Sin(phase * 2.09f);
+                float rush = air.Process(Synth.Noise(rng)) * (48f * t) * Mathf.Exp(-t * 32f);
+                data[i] = Mathf.Clamp01(t * 500f) * (pluck * Mathf.Exp(-t * 29f) + rush);
+            }
+            Synth.Normalize(data, 0.65f);
+            return Synth.ToClip("BandThrow", data);
         }
 
         static AudioClip MakeTap()

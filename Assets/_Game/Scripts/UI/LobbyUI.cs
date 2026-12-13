@@ -8,7 +8,7 @@ namespace RubberbandRacing.UI
 {
     /// <summary>
     /// Session and round screens (UI Toolkit, built in code): host/join menu while offline, the lobby (join code,
-    /// players, host controls), a phase banner with the timer, and the vote cards. Placeholder look until M6.
+    /// players, host controls), a phase banner with the timer, and the vote cards.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
     public class LobbyUI : MonoBehaviour
@@ -58,15 +58,15 @@ namespace RubberbandRacing.UI
 
             // ── Menu ──
             _menu = Panel("menu");
-            _menu.Add(Title("Rubberband Racing"));
-            _name = new TextField("Name") { maxLength = 16 };
+            _menu.Add(new RacingTitle());
+            _name = new TextField("Driver name") { maxLength = 16 };
             _name.RegisterValueChangedCallback(e => Session?.SaveName(e.newValue));
             _menu.Add(_name);
-            _menu.Add(Row(Btn("Host online", () => _ = Session?.HostRelay(), "primary")));
+            _menu.Add(Btn("Host online", () => _ = Session?.HostRelay(), "primary"));
             _code = new TextField("Join code") { maxLength = 12 };
             _code.AddToClassList("grow");
             _menu.Add(Row(_code, Btn("Join", () => _ = Session?.JoinRelay(_code.value))));
-            var lan = new Label("LAN / same PC");
+            var lan = new Label("LOCAL NETWORK  /  SAME PC");
             lan.AddToClassList("small-heading");
             _menu.Add(lan);
             _ip = new TextField { value = "127.0.0.1" };
@@ -75,7 +75,7 @@ namespace RubberbandRacing.UI
             _menuStatus = new Label();
             _menuStatus.AddToClassList("menu-status");
             _menu.Add(_menuStatus);
-            var practice = new Label("Not connected: the floor works as an offline practice toy.");
+            var practice = new Label("Practise on the rug while you're offline.");
             practice.AddToClassList("menu-note");
             _menu.Add(practice);
             _root.Add(_menu);
@@ -156,13 +156,6 @@ namespace RubberbandRacing.UI
             return p;
         }
 
-        static Label Title(string text)
-        {
-            var l = new Label(text);
-            l.AddToClassList("panel-title");
-            return l;
-        }
-
         static Button Btn(string text, System.Action onClick, string cls = null)
         {
             var b = new Button(onClick) { text = text };
@@ -198,6 +191,7 @@ namespace RubberbandRacing.UI
             {
                 if (_name.focusController?.focusedElement != _name && _name.value != Session.PlayerName) _name.SetValueWithoutNotify(Session.PlayerName);
                 _menuStatus.text = Session.Status;
+                Show(_menuStatus, !string.IsNullOrEmpty(Session.Status));
                 _menu.SetEnabled(!Session.Busy);
                 Show(_lobby, false);
                 Show(_banner, false);
@@ -227,9 +221,9 @@ namespace RubberbandRacing.UI
             _players.Clear();
             foreach (var b in NetworkBand.All)
             {
-                var l = new Label((b.IsLocalPlayerBand ? "● " : "  ") + b.DisplayName + (b.IsOwnedByServer && !b.IsBot.Value ? "  (host)" : ""));
+                var l = new Label(b.DisplayName + (b.IsOwnedByServer && !b.IsBot.Value ? "  (host)" : "") + (b.IsLocalPlayerBand ? "  (you)" : ""));
                 l.AddToClassList("player");
-                l.style.color = b.Color;
+                l.style.borderLeftColor = b.Color;
                 _players.Add(l);
             }
         }
@@ -254,7 +248,7 @@ namespace RubberbandRacing.UI
                     break;
                 case GamePhase.Vote:
                     _bannerTitle.text = "Vote for a track";
-                    _bannerSub.text = "Click a band (or Reroll). You can change your vote until time runs out.";
+                    _bannerSub.text = "Pick a band or reroll. Change your vote until time runs out.";
                     break;
                 case GamePhase.StartPick:
                     bool mine = winner && winner.IsLocalPlayerBand;
@@ -300,7 +294,6 @@ namespace RubberbandRacing.UI
                 card.Add(g);
                 var name = new Label(band.DisplayName + (band.IsLocalPlayerBand ? " (you)" : ""));
                 name.AddToClassList("card-name");
-                name.style.color = band.Color;
                 card.Add(name);
                 var count = new Label();
                 count.AddToClassList("card-count");

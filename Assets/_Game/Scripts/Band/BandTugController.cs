@@ -6,7 +6,7 @@ namespace RubberbandRacing.Band
 {
     /// <summary>
     /// Pinch-and-pull tugs on the local band: press on the band to pinch the nearest point, drag to pull it,
-    /// release to let it spring back. A pair of fingertips follows the cursor (open on hover, closed while pinching).
+    /// release to let it spring back. The hand closes on the held node and opens on release.
     /// </summary>
     public class BandTugController : MonoBehaviour
     {
@@ -83,20 +83,20 @@ namespace RubberbandRacing.Band
             if (band.State != BandState.Pinching) _ownsPinch = false;
             bool pinching = band.State == BandState.Pinching && band.Sim.IsPinched;
 
-            // Fingertips
             _closed = Mathf.MoveTowards(_closed, pinching ? 1f : 0f, Time.deltaTime * 10f);
+            var hand = Floor.HandCursor.Instance;
+            if (hand)
+            {
+                ShowFingers(false);
+                hand.Pinch(point, Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up), 1f - _closed,
+                    pinching ? band.Sim : null);
+                return;
+            }
+            // Legacy fallback for scenes without the bedroom cursor.
             Vector3 at = pinching ? band.Sim.Positions[band.Sim.PinchedNode] : point;
             float gap = Mathf.Lerp(0.016f, 0.004f, _closed);
             float lift = pinching ? 0.004f : (hover ? 0.012f : 0.02f);
             Vector3 side = Vector3.Cross(Vector3.up, (at - cam.transform.position).normalized).normalized;
-            var hand = Floor.HandCursor.Instance;
-            if (hand)
-            {
-                // The bedroom's hand cursor closes on the band instead of the placeholder fingertips (M6k).
-                ShowFingers(false);
-                hand.Pinch(at, Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up), 1f - _closed);
-                return;
-            }
             _fingerA.position = at + Vector3.up * lift + side * gap;
             _fingerB.position = at + Vector3.up * lift - side * gap;
             _fingerA.rotation = _fingerB.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up), Vector3.up);

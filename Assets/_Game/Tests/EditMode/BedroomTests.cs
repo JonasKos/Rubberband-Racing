@@ -125,25 +125,42 @@ namespace RubberbandRacing.Tests
         {
             int n = HandCursorArt.Size;
             var anchor = HandCursorArt.Anchor;
-            foreach (float open in new[] { 0f, 0.5f, 1f })
+            int lastGap = -1;
+            foreach (float open in new[] { 0f, 0.25f, 0.5f, 0.75f, 1f })
             {
                 var px = HandCursorArt.Pixels(open);
                 byte A(float u, float v) => px[Mathf.Clamp((int)(v * n), 0, n - 1) * n + Mathf.Clamp((int)(u * n), 0, n - 1)].a;
-                // Transparent corner, and the art stays inside the texture on the sides and bottom (the cuff may run off the top).
+                // Keep the whole hand and cuff inside the texture during the pinch.
                 Assert.AreEqual(0, A(0.01f, 0.01f), $"open {open}: corner");
                 for (int i = 0; i < n; i++)
                 {
                     Assert.Less(px[i].a, 140, $"open {open}: bottom row cut");
-                    Assert.Less(px[i * n].a, 140, $"open {open}: left column cut");
+                    Assert.Less(px[(n-1)*n+i].a, 140, $"open {open}: top row cut");
+                    Assert.Less(px[i*n].a, 140, $"open {open}: left column cut");
+                    Assert.Less(px[i*n+n-1].a, 140, $"open {open}: right column cut");
                 }
-                // A cursor reads as white with a dark outline.
-                int white = 0, ink = 0;
+
+                // Measure the gap at the band itself. Both pads must stay on this row,
+                // with a progressively wider opening either side of the same grip point.
+                int row = Mathf.RoundToInt(anchor.y * n) * n;
+                int left = Mathf.RoundToInt(anchor.x * n), right = left;
+                while (left >= 0 && px[row+left].a < 140) left--;
+                while (right < n && px[row+right].a < 140) right++;
+                Assert.GreaterOrEqual(left, 0, $"open {open}: index finger");
+                Assert.Less(right, n, $"open {open}: thumb");
+                int gap = right - left;
+                if (open == 0f) Assert.AreEqual(0, gap, "closed grip must cover the band");
+                Assert.Greater(gap, lastGap, $"open {open}: separation");
+                lastGap = gap;
+
+                // Light skin and dark ink remain legible over the rug.
+                int light = 0, ink = 0;
                 foreach (var c in px)
                 {
                     if (c.a < 250) continue;
-                    if (c.r > 200) white++; else if (c.r < 60) ink++;
+                    if (c.r > 200) light++; else if (c.r < 60) ink++;
                 }
-                Assert.Greater(white, ink, $"open {open}");
+                Assert.Greater(light, ink, $"open {open}");
                 Assert.Greater(ink, n * n / 60, $"open {open}: outline");
             }
             // Shut, the fingertips meet just above the anchor; open, there is a gap there.

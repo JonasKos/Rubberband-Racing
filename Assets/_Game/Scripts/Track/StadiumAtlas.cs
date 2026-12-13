@@ -14,13 +14,13 @@ namespace RubberbandRacing.Track
         public const int BrandCount = 5;
 
         /// <summary>Made-up sponsors (no real brands, plan 13), all about stretching, snapping and flinging.</summary>
-        public static readonly string[] Brands = { "SNAPFIZZ", "LOOPWAY TYRES", "TWANGO", "RUBBO OIL", "FLINGO" };
+        public static readonly string[] Brands = { "SNAPFIZZ", "LOOPWAY TYRES", "RUBBERBAND", "RUBBO OIL", "FLINGO" };
 
         /// <summary>Banner background and text colours of each brand (gamma).</summary>
         public static readonly Color[] BrandBack =
         {
-            new Color(0.93f, 0.16f, 0.20f), new Color(0.08f, 0.09f, 0.12f), new Color(0.99f, 0.80f, 0.10f),
-            new Color(0.10f, 0.36f, 0.85f), new Color(0.98f, 0.97f, 0.94f),
+            new Color(0.035f, 0.165f, 0.204f), new Color(0.08f, 0.09f, 0.12f), new Color(0.99f, 0.80f, 0.10f),
+            new Color(0.048f, 0.074f, 0.12f), new Color(0.98f, 0.97f, 0.94f),
         };
         public static readonly Color[] BrandText =
         {

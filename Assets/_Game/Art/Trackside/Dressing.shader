@@ -2,7 +2,9 @@
 // generated meshes sharing this one material.
 //   vertex colour rgb = albedo (linear), a = smoothness
 //   uv0 = the dressing atlas (StadiumAtlas; untextured parts sample its white tile)
-//   uv1 = x: animation phase (0..1), y: hop height (m, the crowd), z: flag wave weight (0 at the pole), w: emission
+//   uv1 = x: animation phase, y: hop height, z: flag wave (+) or cheering arms (-),
+//         w: emission (+), face (-1 or -2) or jersey design (-3 through -8).
+//         Faces and shirts use uv0 for local coordinates.
 //   (emission = _GlowColor × atlas texel × w, so a lamp texture glows only where it is bright)
 // Globals: _RbrDressFade (0 = looks like the plain lawn / road under it, for the dive's swap; 1 = its own colours),
 // _RbrDressFadeLawn / _RbrDressFadeRoad (those colours), _RbrCrowdExcite (0 calm .. 1 cheering).
@@ -36,9 +38,23 @@ Shader "RubberbandRacing/Dressing"
         {
             float t = _Time.y;
             float ph = anim.x * 6.2831853;
-            // The crowd hops (each person at their own rate), more when excited.
-            float hop = abs(sin(t * (4.0 + anim.x * 3.0) + ph));
-            positionOS.y += anim.y * hop * (0.12 + 0.88 * saturate(_RbrCrowdExcite));
+            if (anim.x < 0)
+            {
+                // All vertices on a balloon move together, slowly drifting in the prevailing wind.
+                return positionOS + float3(16.0 * sin(t * 0.057 + ph), 5.0 * sin(t * 0.16 + ph), 8.0 * cos(t * 0.07 + ph));
+            }
+            // Spectators lean with the action. Negative weights wave hands and scarves
+            // together, positive weights belong to the flags flying above the stand.
+            float cheer = saturate(_RbrCrowdExcite);
+            float hop = abs(sin(t * (2.1 + anim.x * 1.75) + ph));
+            positionOS.y += anim.y * hop * (0.19 + 0.81 * cheer);
+            positionOS.xz += anim.y * float2(0.3, 0.21) * sin(t * 1.61 + ph);
+            if (anim.z < 0)
+            {
+                float wave = sin(t * (3.5 + 2.1 * anim.x) + ph);
+                positionOS.xyz -= anim.z * float3(wave * 0.11, wave * (0.038 + 0.055 * cheer), cos(t * 3 + ph) * 0.064);
+                return positionOS;
+            }
             // Flags ripple along their length.
             positionOS += normalOS * (sin(t * 5.5 + ph - anim.z * 4.5) * anim.z * 0.28);
             return positionOS;
@@ -121,6 +137,38 @@ Shader "RubberbandRacing/Dressing"
                 input.shadowMask = half4(1, 1, 1, 1);
 
                 half3 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb;
+                if (i.glow < -2.5)
+                {
+                    float style = round(-i.glow - 3);
+                    float x = i.uv.x, y = i.uv.y;
+                    float u = abs(x);
+                    // Rounded ribbed neckline, narrow shoulder inserts and three team shirt designs.
+                    float collar = 1 - smoothstep(.029, .046, abs(y - .914 - x*x*.29));
+                    float shoulder = smoothstep(.67, .75, u) * smoothstep(.57, .81, y);
+                    float bands = 1 - smoothstep(.052, .073, abs(y - .61));
+                    float stripe = 1 - smoothstep(.047, .072, abs(abs(x + .314) - .116));
+                    float ink = style == 1 ? stripe : style == 2 ? bands :
+                                style == 3 ? smoothstep(.41, .49, abs(frac(y * 6) - .5)) * .55 :
+                                style == 4 ? max(bands, shoulder) : style == 5 ? shoulder : 0;
+                    ink = max(ink * smoothstep(.16, .22, y), collar);
+                    half3 trim = dot(i.color.rgb, half3(.21,.72,.07)) > .41 ? half3(.04,.062,.107) : half3(.91,.88,.77);
+                    // The shirt colours already carry a baked shadow at the waist.
+                    i.color.rgb = lerp(i.color.rgb, trim, ink * .85);
+                    tex = 1 - .16 * smoothstep(.68, .99, u);
+                }
+                else if (i.glow < 0)
+                {
+                    float x = abs(i.uv.x), y = i.uv.y;
+                    float2 eye = float2(x - .314, (y - .562) * 2.7);
+                    float2 mouth = float2(x, (y - .385 - .43 * x * x) * 5.5);
+                    half socket = 1 - smoothstep(.005, .058, dot(eye, eye));
+                    half smile = 1 - smoothstep(.004, .046, dot(mouth, mouth));
+                    half shades = 1 - smoothstep(.042, .12, dot(eye, eye));
+                    half front = smoothstep(.17, .83, -i.glow);
+                    half3 skin = 1 - socket * .81 - smile * half3(.37, .58, .63);
+                    skin = lerp(skin, half3(.044, .067, .106), shades * smoothstep(1.55, 1.9, -i.glow));
+                    tex = lerp(1.0, skin, front);
+                }
                 half3 albedo = i.color.rgb * tex * _BaseColor.rgb;
                 half3 under = lerp(_RbrDressFadeLawn.rgb, _RbrDressFadeRoad.rgb, _FadeToRoad);
                 SurfaceData surf = (SurfaceData)0;
@@ -129,7 +177,7 @@ Shader "RubberbandRacing/Dressing"
                 surf.occlusion = 1;
                 surf.alpha = 1;
                 surf.normalTS = half3(0, 0, 1);
-                surf.emission = _GlowColor.rgb * tex * (i.glow * fade);
+                surf.emission = _GlowColor.rgb * tex * (max(0, i.glow) * fade);
 
                 half4 c = UniversalFragmentPBR(input, surf);
                 c.rgb = MixFog(c.rgb, i.fog);

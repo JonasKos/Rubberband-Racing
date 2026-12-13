@@ -132,16 +132,16 @@ namespace RubberbandRacing.Track
 
         // ── barriers ────────────────────────────────────────────────────────────────────────
         /// <summary>Cross-sections (lateral from the road-side face, height above the ground) and per-edge colour slot.</summary>
-        // M6m: a white stadium wall with a rounded top (the reference look): an accent band at the foot, a white face,
-        // then a bull-nose curving over to the back. Per edge: 0 = white, 1 = accent, 2 = back concrete.
+        // A recessed dark crash rail with an accent toe and an LED seam under the silver cap.
         static readonly Vector2[] WallProfile =
         {
-            new Vector2(0f, -0.3f), new Vector2(0f, 0.16f), new Vector2(0f, 0.8f),
-            new Vector2(0.025f, 0.88f), new Vector2(0.08f, 0.95f), new Vector2(0.16f, 0.99f), new Vector2(0.25f, StadiumPlan.WallHeight),
-            new Vector2(0.34f, 0.99f), new Vector2(0.42f, 0.95f), new Vector2(0.475f, 0.88f), new Vector2(StadiumPlan.WallThickness, 0.8f),
+            new Vector2(0f, -0.3f), new Vector2(0f, 0.115f), new Vector2(0f, 0.69f),
+            new Vector2(0.065f, 0.745f), new Vector2(0.065f, 0.79f), new Vector2(0f, 0.81f),
+            new Vector2(0f, 0.89f), new Vector2(0.065f, 0.98f), new Vector2(0.16f, StadiumPlan.WallHeight),
+            new Vector2(0.42f, StadiumPlan.WallHeight), new Vector2(StadiumPlan.WallThickness, 0.91f),
             new Vector2(StadiumPlan.WallThickness, -0.3f),
         };
-        static readonly int[] WallPaint = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2 };
+        static readonly int[] WallPaint = { 1, 3, 2, 3, 4, 4, 0, 0, 0, 0, 3 };
         static readonly Color WallWhite = new Color(0.93f, 0.93f, 0.92f, 0.5f);
         static readonly Vector2[] FoamProfile =
         {
@@ -193,11 +193,13 @@ namespace RubberbandRacing.Track
                         Vector2 d = qb - qa;
                         Vector2 n2 = new Vector2(d.y, -d.x).normalized;
                         if (Vector2.Dot(n2, (qa + qb) * 0.5f - centroid) < 0f) n2 = -n2;
-                        Color c = foam ? FoamCol() : WallPaint[e] == 1 ? capColor : WallPaint[e] == 0 ? WallWhite : Concrete;
+                        int finish = foam ? -1 : WallPaint[e];
+                        Color c = foam ? FoamCol() : finish == 1 ? capColor : finish == 3 ? LedBlack : finish == 2 ? Steel : WallWhite;
+                        Vector4 glow = finish == 4 ? new Vector4(0, 0, 0, 1.8f) : default;
                         Vector3 ni = Out(i) * n2.x + Vector3.up * n2.y, nj = Out(j) * n2.x + Vector3.up * n2.y;
                         var w = StadiumAtlas.WhiteUv;
-                        int a0 = b.Add(At(i, qa), ni, c, w), a1 = b.Add(At(j, qa), nj, c, w);
-                        int b0 = b.Add(At(i, qb), ni, c, w), b1 = b.Add(At(j, qb), nj, c, w);
+                        int a0 = b.Add(At(i, qa), ni, c, w, glow), a1 = b.Add(At(j, qa), nj, c, w, glow);
+                        int b0 = b.Add(At(i, qb), ni, c, w, glow), b1 = b.Add(At(j, qb), nj, c, w, glow);
                         Vector3 face = (ni + nj) * 0.5f;
                         b.Tri(a0, a1, b0, face);
                         b.Tri(b0, a1, b1, face);
@@ -288,7 +290,7 @@ namespace RubberbandRacing.Track
                 for (int k = 0; k < bn.panels; k++)
                 {
                     int a = bn.first + k * per, e = a + per;
-                    float y0 = 0.12f, y1 = y0 + StadiumPlan.BannerHeight;
+                    float y0 = 0.14f, y1 = y0 + StadiumPlan.BannerHeight;
                     Vector3 A0 = At(a, y0), E0 = At(e, y0), A1 = At(a, y1), E1 = At(e, y1);
                     var r = t.rights[a % n] * s; r.y = 0f;
                     Vector3 face = -r.normalized;
@@ -342,7 +344,7 @@ namespace RubberbandRacing.Track
             float vB = 0.6f + R * rd, back = vB + 0.3f, top = P + R * rise, rail = top + 1.1f;
             Vector3 A = s.along, O = s.outward;
             Vector3 Pt(float u, float v, float y) => s.Point(u, v, y);
-            var seat = new Color(accent.r, accent.g, accent.b, 0.55f);
+            var seat = Color.Lerp(new Color(0.02f, 0.36f, 0.56f, 0.55f), accent, 0.12f);
             var accentDark = new Color(accent.r * 0.7f, accent.g * 0.7f, accent.b * 0.7f, 0.5f);
 
             // Front wall (towards the track), its top and the walkway behind it.
@@ -403,13 +405,41 @@ namespace RubberbandRacing.Track
                 Slice(0.25f, 0.6f, P);
                 for (int r = 0; r < R; r++) Slice(0.6f + r * rd, 0.6f + (r + 1) * rd, P + (r + 1) * rise);
                 Slice(vB, back, rail);
-                // A low parapet along the side, above the rows.
-                b.Quad(Pt(u, 0f, P + 0.9f), Pt(u, back, rail), Pt(u, 0f, P + 1.0f), Pt(u, back, rail + 0.1f), nrm, Concrete);
+                // Ribbed cladding follows the rake of the seating. A recessed board and painted
+                // cap finish each end, which is the first part of the stand seen on approach.
+                Vector3 Face(float v, float h, float d) => Pt(u, v, h) + nrm * d;
+                float Rake(float v) => Mathf.Lerp(P + .14f, top + .04f, v / back);
+                for (int panel = 0; panel < 15; panel++)
+                {
+                    float v0 = back * panel / 15f, v1 = back * (panel + 1) / 15f;
+                    b.Quad(Face(v0, foot, .024f), Face(v1, foot, .024f),
+                        Face(v0, Rake(v0), .024f), Face(v1, Rake(v1), .024f), nrm, panel % 2 == 0 ? SteelUnder : Steel);
+                    b.Quad(Face(v0, foot, .036f), Face(v0 + .046f, foot, .036f),
+                        Face(v0, Rake(v0), .036f), Face(v0 + .046f, Rake(v0), .036f), nrm, LedBlack);
+                }
+                void Trim(float h, float height, Color colour, float d) =>
+                    b.Quad(Face(0, Rake(0) + h, d), Face(back, Rake(back) + h, d),
+                        Face(0, Rake(0) + h + height, d), Face(back, Rake(back) + h + height, d), nrm, colour);
+                Trim(-.47f, .76f, accentDark, .057f);
+                Trim(-.19f, .38f, accent, .067f);
+                Trim(.19f, .063f, SteelLight, .072f);
+                Trim(.84f, .087f, SteelLight, .072f);
+                for (int p = 0; p <= 7; p++)
+                {
+                    float v = back * p / 7f;
+                    b.Box(Face(v, 0, 0), A * .038f, O * .038f,
+                        s.origin.y + Rake(v) - .03f, s.origin.y + Rake(v) + .92f, SteelLight);
+                }
+                bool forward = Vector3.Dot(O, Vector3.Cross(Vector3.up, -nrm)) > 0;
+                float left = forward ? 1.1f : back - 1.1f, right = back - left;
+                b.Quad(Face(left, .59f, .064f), Face(right, .59f, .064f),
+                    Face(left, 1.91f, .064f), Face(right, 1.91f, .064f), nrm,
+                    new Color(.96f, .96f, .96f, .42f), StadiumAtlas.Brand(s.brand));
             }
 
             // Roof: columns at the back, a slab rising towards the track, an accent fascia.
             // M6m: a cantilevered roof that reaches out over the front wall, with a dark underside and girders.
-            float roofBack = rail + 4.2f, roofFront = roofBack + 2.2f, thick = 0.35f, vF = -2.5f, vR = back + 0.6f;
+            float roofBack = rail + 4.2f, roofFront = roofBack + 3.0f, thick = 0.35f, vF = -4.6f, vR = back + 0.6f;
             int cols = Mathf.Max(2, Mathf.RoundToInt(L / 15f) + 1);
             for (int k = 0; k < cols; k++)
             {
@@ -451,8 +481,29 @@ namespace RubberbandRacing.Track
                     b.Quad(RoofP(u + hw, vb, 0), RoofP(u + hw, va, 0), RoofP(u + hw, vb, hr), RoofP(u + hw, va, hr), A, RoofRibSide);
                 }
             }
-            b.Quad(RoofP(0, vF, -thick), RoofP(L, vF, -thick), RoofP(0, vR, -thick), RoofP(L, vR, -thick), -up, SteelUnder);
-            b.Quad(RoofP(0, vF, -thick - 0.7f), RoofP(L, vF, -thick - 0.7f), RoofP(0, vF, 0.1f), RoofP(L, vF, 0.1f), -O, seat);
+            // The underside carries recessed pale panels between the purlins. Leave the
+            // upper skin opaque so the seating remains in shade on the sunny side.
+            for (int j = 0; j < 7; j++)
+            {
+                float va = Mathf.Lerp(vF, vR, j / 7f), vb = Mathf.Lerp(vF, vR, (j + 1) / 7f);
+                Color panel = j == 0 || j == 6 ? SteelUnder : j == 2 ? RoofGlass : RoofRibSide;
+                b.Quad(RoofP(0, va, -thick), RoofP(L, va, -thick), RoofP(0, vb, -thick), RoofP(L, vb, -thick),
+                    -up, panel, new Vector4(0, 0, 0, j == 2 ? .21f : .012f));
+            }
+            for (float u = 1.1f; u < L; u += 2.2f)
+            {
+                b.Quad(RoofP(u, vF, -thick - .014f), RoofP(u + .09f, vF, -thick - .014f),
+                    RoofP(u, vR, -thick - .014f), RoofP(u + .09f, vR, -thick - .014f), -up, SteelUnder);
+            }
+            b.Quad(RoofP(0, vF, -thick - 0.7f), RoofP(L, vF, -thick - 0.7f), RoofP(0, vF, 0.1f), RoofP(L, vF, 0.1f), -O, LedBlack);
+            b.Quad(RoofP(0, vF - 0.02f, -0.26f), RoofP(L, vF - 0.02f, -0.26f),
+                RoofP(0, vF - 0.02f, -0.07f), RoofP(L, vF - 0.02f, -0.07f), -O, Lamp, new Vector4(0, 0, 0, 3f));
+            // Skylight frames and the recessed light rows are visible from the starting grid.
+            for (int k = 1; k < 7; k++)
+            {
+                float v = Mathf.Lerp(vF, vR, k / 7f);
+                b.Block(RoofP(L * 0.5f, v, -thick - 0.06f), A * (L * 0.5f), Vector3.up * 0.085f, O * 0.07f, RoofRibSide);
+            }
             b.Quad(RoofP(0, vR, -thick), RoofP(L, vR, -thick), RoofP(0, vR, 0), RoofP(L, vR, 0), O, Steel);
             foreach (float u in new[] { 0f, L })
             {
@@ -481,7 +532,7 @@ namespace RubberbandRacing.Track
             {
                 var l0 = RoofP(u, vF + 0.6f, -thick - 0.02f); var l1 = RoofP(u + 2.2f, vF + 0.6f, -thick - 0.02f);
                 var l2 = RoofP(u, vF + 1.1f, -thick - 0.02f); var l3 = RoofP(u + 2.2f, vF + 1.1f, -thick - 0.02f);
-                b.Quad(l0, l1, l2, l3, -up, Lamp);
+                b.Quad(l0, l1, l2, l3, -up, Lamp, StadiumAtlas.Lamps, new Vector4(0, 0, 0, 4f));
             }
             // M6m: a big LED board standing on the roof's front edge, facing the track, on two legs.
             {
@@ -531,7 +582,25 @@ namespace RubberbandRacing.Track
                 }
             }
 
-            // The crowd: a box body and a box head per spectator, in random shirts, hopping at their own rate.
+            // A continuous rail runs up the centre of each aisle.
+            for (float u = 20.65f; u < L - .7f; u += 20f)
+            {
+                Vector3 lo = Pt(u, .6f, P + 1.13f), hi = Pt(u, vB, top + 1.13f);
+                b.Quad(lo - A * .046f, lo + A * .046f, hi - A * .046f, hi + A * .046f, Vector3.up, SteelLight);
+                for (int j = -1; j <= 1; j += 2)
+                {
+                    var d = A * (j * .046f);
+                    b.Quad(lo + d, hi + d, lo + d - Vector3.up * .082f, hi + d - Vector3.up * .082f, A * j, Steel);
+                }
+                for (int r = 0; r <= R; r += 2)
+                {
+                    float y = P + rise * r + s.origin.y;
+                    b.Box(Pt(u, .6f + rd * r, 0), A * .037f, O * .037f, y, y + 1.13f, Steel);
+                }
+            }
+
+            // Fans arrive in groups. Keep sight gaps in the stands and a straight run up each aisle.
+            System.Func<float> random = Rand;
             for (int r = 0; r < R; r++)
             {
                 float v = 0.6f + r * rd + rd * 0.55f, y = P + (r + 1) * rise;
@@ -539,19 +608,18 @@ namespace RubberbandRacing.Track
                 {
                     // Aisles every 20 m, and empty seats.
                     if (Mathf.Repeat(u, 20f) < 1.3f) continue;
-                    if (Rand() > 0.8f) continue;
+                    float section = .5f + .5f * Mathf.Sin(Mathf.Floor(u / 6f) * 3.71f + seed + r * .12f);
+                    if (Rand() > .70f + .22f * section) continue;
                     Color shirt = Shirts[Mathf.FloorToInt(Rand() * Shirts.Length) % Shirts.Length];
-                    if (Rand() < 0.3f) shirt = new Color(accent.r, accent.g, accent.b);
+                    // Fan blocks take their colours from the stand and the circuit.
+                    float group = Rand();
+                    if (group < .3f + section * .22f) shirt = (Mathf.FloorToInt(u / 20f) + r / 4) % 3 == 0 ? accent : seat;
                     shirt.a = 0.15f;
                     Color skin = Skins[Mathf.FloorToInt(Rand() * Skins.Length) % Skins.Length];
                     skin.a = 0.2f;
-                    float hopper = Rand();
-                    var anim = new Vector4(Rand(), hopper < 0.3f ? 0.35f : 0.12f, 0f, 0f);
-                    float bodyH = 0.55f + 0.15f * Rand(), jitter = (Rand() - 0.5f) * 0.12f;
-                    Vector3 c = Pt(u + jitter, v, y);
-                    float baseY = c.y;
-                    b.Box(c, A * 0.21f, O * 0.14f, baseY, baseY + bodyH, shirt, anim);
-                    b.Box(c, A * 0.11f, O * 0.11f, baseY + bodyH, baseY + bodyH + 0.24f, skin, anim);
+                    float jitter = (Rand() - .5f) * .085f;
+                    var place = Pt(u + jitter, v + Rand() * .09f, y);
+                    StandSpectators.Add(b, place, -O, shirt, skin, accent, section, random);
                 }
             }
             return b;
@@ -608,7 +676,7 @@ namespace RubberbandRacing.Track
             Vector3 c0 = (lp + rp) * 0.5f;
             float half = (a.left + a.rightLeg) * 0.5f;
             float hw = start ? 0.9f : 0.55f, hd = start ? 1.05f : 0.65f, rc = start ? 0.42f : 0.26f;
-            float H = start ? Mathf.Clamp(half * 0.55f + 4.5f, 9.5f, 12f) : Mathf.Clamp(half * 0.45f + 4f, 8f, 10f);
+            float H = start ? Mathf.Clamp(half * 0.31f + 3.8f, 7.8f, 8.5f) : Mathf.Clamp(half * 0.45f + 4f, 8f, 10f);
 
             // The centreline: x across the road (along r from c0), y up from the road.
             Vector3 Centre(float th) => new Vector3(c0.x, roadY, c0.z) + r * (half * Mathf.Cos(th)) + Vector3.up * (H * Mathf.Sin(th));
@@ -680,6 +748,42 @@ namespace RubberbandRacing.Track
                     pv = i0;
                 }
             }
+            // A second bow with an open reveal above the main span. The two arcs share
+            // supports at the bases, behind the sign and at the quarter points.
+            if (start)
+            {
+                float inner = hw + 0.34f, outer = inner + 1.02f;
+                var solid = new Rect(StadiumAtlas.WhiteUv, Vector2.zero);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Band(b, side, inner, inner + 0.18f, Mathf.PI, 0, Segs, Lamp, solid, true, new Vector4(0, 0, 0, 3f));
+                    Band(b, side, inner + 0.18f, outer, Mathf.PI, 0, Segs, LedBlack, solid, true);
+                }
+                for (int j = 0; j < Segs; j++)
+                {
+                    float t0 = Mathf.PI * j / Segs, t1 = Mathf.PI * (j + 1) / Segs;
+                    var n0 = Outward(t0); var n1 = Outward(t1);
+                    var c = Centre(t0); var d = Centre(t1);
+                    var z = f * (hd + 0.012f);
+                    void Edge(float h, Vector3 normal, Color col)
+                    {
+                        var p0 = c + n0 * h; var p1 = d + n1 * h;
+                        b.Quad(p0 - z, p1 - z, p0 + z, p1 + z, normal, col);
+                    }
+                    Edge(outer, n0, SteelLight);
+                    Edge(inner, -n0, SteelUnder);
+                    if (j % 4 == 0)
+                        b.Block(c + n0 * hw, Vector3.Cross(n0, f) * 0.12f, n0 * 0.46f, z * 0.84f, Steel);
+                    if (j == 0 || j == Segs - 1)
+                    {
+                        var basePoint = j == 0 ? c : d;
+                        var axis = j == 0 ? n0 : n1;
+                        if (j != 0) b.Block(basePoint + axis * hw, Vector3.up * 0.12f, axis * 0.46f, z * 0.84f, Steel);
+                        b.Quad(basePoint + axis * inner - z, basePoint + axis * outer - z,
+                            basePoint + axis * inner + z, basePoint + axis * outer + z, Vector3.down, SteelUnder);
+                    }
+                }
+            }
             // Arc length per radian near θ, to size the lettering.
             float ArcRate(float th) => new Vector2(half * Mathf.Sin(th), H * Mathf.Cos(th)).magnitude;
 
@@ -689,11 +793,11 @@ namespace RubberbandRacing.Track
                 bool fwd = side < 0;
                 if (start)
                 {
-                    float bh = (hw - 0.1f) * 2f * 0.62f, len = bh * 8f;
+                    float bh = (hw - 0.1f) * 2f * 0.59f, len = bh * 8f;
                     foreach (float thc in new[] { Mathf.PI * 0.76f, Mathf.PI * 0.24f })
                     {
                         float dth = len * 0.5f / ArcRate(thc);
-                        Band(b, side, -bh * 0.5f, bh * 0.5f, thc + dth, thc - dth, 16, new Color(1, 1, 1, 0.45f), StadiumAtlas.Brand(brand), fwd);
+                        Band(b, side, -bh * 0.5f, bh * 0.5f, thc + dth, thc - dth, 16, new Color(1, 1, 1, 0.45f), StadiumAtlas.Brand(1 + 2 * (brand % 2)), fwd, new Vector4(0, 0, 0, 0.32f));
                     }
                 }
                 // Glow strip along the inner edge of the face.
@@ -702,18 +806,18 @@ namespace RubberbandRacing.Track
             }
 
             // The sign box at the apex.
-            float signH = start ? 2.6f : 1.4f, signW = start ? Mathf.Min(12f, half * 1.1f) : Mathf.Min(6.5f, half * 0.8f), signD = hd + 0.18f;
-            Vector3 bc = new Vector3(c0.x, roadY + H, c0.z);
-            b.Block(bc, r * (signW * 0.5f), Vector3.up * (signH * 0.5f), f * signD, start ? acc : White);
+            float signH = start ? 2.2f : 1.4f, signW = start ? Mathf.Min(12f, half * 1.22f) : Mathf.Min(6.5f, half * 0.8f), signD = hd + 0.18f;
+            Vector3 bc = new Vector3(c0.x, roadY + H + (start ? 0.65f : 0f), c0.z);
+            b.Block(bc, r * (signW * 0.5f), Vector3.up * (signH * 0.5f), f * signD, LedBlack);
             for (int side = -1; side <= 1; side += 2)
             {
                 Vector3 n = f * side;
                 Vector3 viewRight = Vector3.Cross(Vector3.up, -n).normalized;
                 Vector3 o = bc + n * (signD + 0.01f);
-                float ph = signH * 0.78f, pw = Mathf.Min(ph * 8f, signW - (start ? signH * 1.9f : 0.4f));
-                var uv = start ? StadiumAtlas.Brand(brand) : StadiumAtlas.Sector(sector);
+                float ph = signH * 0.73f, pw = Mathf.Min(ph * 8f, signW - (start ? signH * 1.8f : 0.4f));
+                var uv = start ? StadiumAtlas.Brand(2) : StadiumAtlas.Sector(sector);
                 b.Quad(o - viewRight * (pw * 0.5f) - Vector3.up * (ph * 0.5f), o + viewRight * (pw * 0.5f) - Vector3.up * (ph * 0.5f),
-                    o - viewRight * (pw * 0.5f) + Vector3.up * (ph * 0.5f), o + viewRight * (pw * 0.5f) + Vector3.up * (ph * 0.5f), n, new Color(1, 1, 1, 0.45f), uv);
+                    o - viewRight * (pw * 0.5f) + Vector3.up * (ph * 0.5f), o + viewRight * (pw * 0.5f) + Vector3.up * (ph * 0.5f), n, new Color(1, 1, 1, 0.34f), uv, new Vector4(0, 0, 0, 0.72f));
                 if (start)
                     foreach (float e in new[] { -1f, 1f })
                     {

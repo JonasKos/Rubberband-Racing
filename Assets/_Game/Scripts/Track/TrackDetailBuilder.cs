@@ -15,7 +15,7 @@ namespace RubberbandRacing.Track
         public const float PaintLift = 0.012f, LineLift = 0.006f, MarkLift = 0.016f;
         public const float KerbHeight = 0.07f, KerbStripe = 3f;
         /// <summary>Accent strip at the road edge, then a white line inside it.</summary>
-        public const float EdgeStrip = 0.5f, EdgeGap = 0.08f, EdgeLine = 0.25f;
+        public const float EdgeStrip = 1.08f, EdgeGap = 0.05f, EdgeLine = 0.14f;
         /// <summary>A section of road this far above the ground under it is a bridge deck.</summary>
         public const float DeckHeight = 2.5f, DeckDepth = 1.2f, ParapetHeight = 0.9f, ParapetWidth = 0.45f;
 
@@ -143,14 +143,16 @@ namespace RubberbandRacing.Track
                 float s = side;
                 // a = left rail, b = right rail (face up).
                 float stripIn = h - EdgeStrip, lineOut = stripIn - EdgeGap, lineIn = lineOut - EdgeLine;
+                float outer = s * (h - 0.05f);
+                b.Ribbon(Rail(t, outer - 0.05f, lift), Rail(t, outer + 0.05f, lift), _ => 0);
                 if (side < 0)
                 {
-                    b.Ribbon(Rail(t, -h, lift), Rail(t, -stripIn, lift), _ => 1);
+                    b.Ribbon(Rail(t, -h + 0.1f, lift), Rail(t, -stripIn, lift), _ => 1);
                     b.Ribbon(Rail(t, -lineOut, lift), Rail(t, -lineIn, lift), _ => 0);
                 }
                 else
                 {
-                    b.Ribbon(Rail(t, stripIn, lift), Rail(t, h, lift), _ => 1);
+                    b.Ribbon(Rail(t, stripIn, lift), Rail(t, h - 0.1f, lift), _ => 1);
                     b.Ribbon(Rail(t, lineIn, lift), Rail(t, lineOut, lift), _ => 0);
                 }
             }
@@ -353,15 +355,34 @@ namespace RubberbandRacing.Track
                     for (int c = 0; c < cols; c++)
                         Rect((row + c) % 2, o, fwd, r, -h + c * cw, -h + (c + 1) * cw, -rh + row * rh, row * rh);
             }
+            // A pair of broken, forward-swept chevrons just beyond the line.
+            for (int k = 0; k < 2; k++)
+            {
+                Frame(startDistance + dir * (4f + k * 1.62f), out var o, out var f, out var r);
+                Vector3 At(float x) => o + r * x + f * (0.83f - Mathf.Abs(x) * 0.52f);
+                var step = f * (k == 0 ? 0.48f : 0.95f);
+                float span = k == 0 ? 2.65f : 3.65f;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var l = At(side < 0 ? -span : 0.14f); var right = At(side < 0 ? -0.14f : span);
+                    b.Quad(k == 0 ? 1 : 2, l, l + step, right, right + step, Color.white);
+                }
+            }
             // Grid boxes: a front bar and two short side bars around each slot.
             foreach (var slot in grid.Slots(startDistance, reversed, slots))
             {
                 Vector3 fwd = slot.rotation * Vector3.forward, r = slot.rotation * Vector3.right;
                 Vector3 o = slot.position + Vector3.up * lift;
-                float front = 2.9f, bw = 1.4f, bar = 0.22f, sideLen = 1.6f;
+                float front = 2.9f, bw = 1.4f, bar = 0.14f, sideLen = 1.6f;
                 Rect(0, o, fwd, r, -bw, bw, front - bar, front);
                 Rect(0, o, fwd, r, -bw, -bw + bar, front - sideLen, front - bar);
                 Rect(0, o, fwd, r, bw - bar, bw, front - sideLen, front - bar);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float x = side * (bw - bar * 0.5f);
+                    Rect(0, o, fwd, r, x - bar * 0.5f, x + bar * 0.5f, -2.2f, 0.98f);
+                    Rect(2, o, fwd, r, x - bar, x + bar, -2.78f, -2.32f);
+                }
             }
             // Sector lines at a third and two thirds of the lap (race distance, as LapTracker splits it).
             for (int k = 1; k < 3; k++)
@@ -375,7 +396,7 @@ namespace RubberbandRacing.Track
         // ── bridges ─────────────────────────────────────────────────────────────────────────
         public struct BridgeMeshes
         {
-            /// <summary>Submesh 0 concrete (deck sides, underside, pillars), 1 accent (parapet caps).</summary>
+            /// <summary>Submesh 0 concrete, 1 accent trim, 2 dark rail and fascia.</summary>
             public Mesh visual;
             /// <summary>Parapet walls for collisions (inner faces and tops).</summary>
             public Mesh collider;
@@ -385,11 +406,12 @@ namespace RubberbandRacing.Track
         public static BridgeMeshes BuildBridges(TrackSamples t, float width, GroundSurface ground, bool[] deck)
         {
             int n = t.Count;
-            var b = new Buf(2);
+            var b = new Buf(3);
             var c = new Buf(1);
             float h = width * 0.5f, lift = TrackMeshBuilder.RoadLift;
             int Sub0(int i) => deck[i] && deck[(i + 1) % n] ? 0 : -1;
             int Sub1(int i) => deck[i] && deck[(i + 1) % n] ? 1 : -1;
+            int Sub2(int i) => deck[i] && deck[(i + 1) % n] ? 2 : -1;
             for (int side = 0; side < 2; side++)
             {
                 float s = side == 0 ? -1f : 1f;
@@ -397,19 +419,29 @@ namespace RubberbandRacing.Track
                 var innerTop = Rail(t, s * h, lift + ParapetHeight);
                 var outerTop = Rail(t, s * (h + ParapetWidth), lift + ParapetHeight);
                 var outerBottom = Rail(t, s * (h + ParapetWidth), lift - DeckDepth);
+                var toe = Rail(t, s * h, lift + 0.11f);
+                var cap = Rail(t, s * h, lift + ParapetHeight - 0.15f);
+                var belt = Rail(t, s * (h + ParapetWidth), lift - 0.12f);
+                var sill = Rail(t, s * (h + ParapetWidth), lift - 0.3f);
+                void Face(Vector3[] a, Vector3[] b0, System.Func<int, int> sub)
+                {
+                    if (side == 1) b.Ribbon(a, b0, sub);
+                    else b.Ribbon(b0, a, sub);
+                }
+                Face(roadEdge, toe, Sub1);
+                Face(toe, cap, Sub2);
+                Face(cap, innerTop, Sub0);
+                Face(innerTop, outerTop, Sub0);
+                Face(outerTop, belt, Sub2);
+                Face(belt, sill, Sub1);
+                Face(sill, outerBottom, Sub0);
                 if (side == 1)
                 {
-                    b.Ribbon(roadEdge, innerTop, Sub0);      // inner face, facing the road (−right)
-                    b.Ribbon(innerTop, outerTop, Sub1);      // cap
-                    b.Ribbon(outerTop, outerBottom, Sub0);   // outer face + deck fascia
                     c.Ribbon(roadEdge, innerTop, Sub0Collider(deck));
                     c.Ribbon(innerTop, outerTop, Sub0Collider(deck));
                 }
                 else
                 {
-                    b.Ribbon(innerTop, roadEdge, Sub0);
-                    b.Ribbon(outerTop, innerTop, Sub1);
-                    b.Ribbon(outerBottom, outerTop, Sub0);
                     c.Ribbon(innerTop, roadEdge, Sub0Collider(deck));
                     c.Ribbon(outerTop, innerTop, Sub0Collider(deck));
                 }
@@ -431,7 +463,10 @@ namespace RubberbandRacing.Track
                 lastPillar = along;
                 float top = p.y + lift - DeckDepth, bottom = foot - 1f;
                 Vector3 fwd = new Vector3(t.tangents[i].x, 0f, t.tangents[i].z).normalized, r = t.rights[i];
-                Box(b, 0, new Vector3(p.x, 0f, p.z), r * (h * 0.55f), fwd * 0.8f, bottom, top);
+                var centre = new Vector3(p.x, 0f, p.z);
+                Box(b, 0, centre, r * (h * 0.55f), fwd * 0.8f, bottom, top - 0.65f);
+                Box(b, 2, centre, r * (h * 0.59f), fwd * 0.84f, top - 0.65f, top - 0.48f);
+                Box(b, 0, centre, r * (h * 0.79f), fwd * 0.9f, top - 0.48f, top);
             }
             return new BridgeMeshes { visual = b.ToMesh("TrackBridges"), collider = c.ToMesh("TrackParapetCollider") };
         }
@@ -450,11 +485,12 @@ namespace RubberbandRacing.Track
             return false;
         }
 
-        /// <summary>A vertical box: centre (XZ), half extents along two horizontal axes, from y0 to y1. Four sides, no caps.</summary>
+        /// <summary>A vertical box: centre (XZ), half extents along two horizontal axes, from y0 to y1. Four sides and the underside of the overhang.</summary>
         static void Box(Buf b, int sub, Vector3 c, Vector3 ex, Vector3 ez, float y0, float y1)
         {
             Vector3 Y(Vector3 v, float y) => new Vector3(v.x, y, v.z);
             Vector3[] corners = { c - ex - ez, c + ex - ez, c + ex + ez, c - ex + ez };
+            b.Quad(sub, Y(corners[0], y0), Y(corners[1], y0), Y(corners[3], y0), Y(corners[2], y0), Color.white);
             for (int k = 0; k < 4; k++)
             {
                 Vector3 a = corners[k], d = corners[(k + 1) % 4];

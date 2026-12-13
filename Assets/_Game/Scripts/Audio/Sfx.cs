@@ -165,9 +165,16 @@ namespace RubberbandRacing.Audio
             int pops = 2 + rng.Next(3);
             for (int p = 0; p < pops; p++)
             {
-                int at = rng.Next(d.Length - 2000);
-                float a = 0.5f + 0.5f * (float)rng.NextDouble();
-                for (int i = 0; i < 1800; i++) d[at + i] += a * Synth.Noise(rng) * Mathf.Exp(-i / 150f);
+                // A strong first pulse under the flame, followed by quieter, uneven afterfires.
+                int at = 230 + p * R / 21 + rng.Next(370);
+                float a = Mathf.Pow(0.62f, p);
+                float f = 115f + 40f * (float)rng.NextDouble();
+                for (int i = 0; i < 3000; i++)
+                {
+                    float t = i / (float)R;
+                    float body = Mathf.Sin(2f * Mathf.PI * (f * t + 0.45f * (1f - Mathf.Exp(-t * 120f))));
+                    d[at + i] += a * (0.5f * body * Mathf.Exp(-t * 95f) + Synth.Noise(rng) * Mathf.Exp(-t * 165f));
+                }
             }
             Synth.Filter(d, Synth.Biquad.LowPass(2500f));
             Synth.Fade(d);
@@ -180,7 +187,7 @@ namespace RubberbandRacing.Audio
         {
             int len = (int)(R * 0.45f);
             var d = Synth.WhiteNoise(len, 81);
-            var f = Synth.Biquad.BandPass(4000f, 1.2f);
+            var f = Synth.Biquad.BandPass(1750f, 0.85f);
             for (int i = 0; i < len; i++) d[i] = f.Process(d[i]) * Mathf.Exp(-i / (R * 0.12f)) * Mathf.Min(1f, i / 200f);
             Synth.Fade(d);
             Synth.Normalize(d, 0.6f);

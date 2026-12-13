@@ -9,7 +9,7 @@ namespace RubberbandRacing.Vehicle
     /// access), so it is EditMode-tested. Car space matches <see cref="CarController"/>: the root at ground level halfway
     /// along the wheelbase, +z forward, wheels at x = ±trackWidth / 2 and z = ±wheelbase / 2.
     /// Vertex data follows <c>RubberbandRacing/CarPaint</c>: colour = albedo + smoothness, uv0 = decal texture,
-    /// uv1 = primary weight, accent weight, metallic, kind (0 plain, 1 brake disc, 2 rear light, 3 decal).
+    /// uv1 = primary weight, accent weight, metallic and surface kind. The kind IDs match CarPaint.shader.
     /// Two detail levels: 0 (close) and 1 (far: fewer segments, no spokes or suspension).
     /// </summary>
     public static class CarModelMeshes
@@ -51,9 +51,10 @@ namespace RubberbandRacing.Vehicle
 
         public static readonly Finish Paint = new Finish(Color.white, 0.9f, primary: 1f);
         public static readonly Finish Accent = new Finish(Color.white, 0.9f, accent: 1f);
-        public static readonly Finish Carbon = new Finish(new Color(0.13f, 0.13f, 0.145f), 0.66f);
+        public static readonly Finish Carbon = new Finish(new Color(0.13f, 0.13f, 0.145f), 0.66f, kind: 8f);
         public static readonly Finish Black = new Finish(new Color(0.02f, 0.02f, 0.025f), 0.3f);
-        public static readonly Finish Rubber = new Finish(new Color(0.16f, 0.16f, 0.165f), 0.3f);
+        public static readonly Finish Rubber = new Finish(new Color(0.16f, 0.16f, 0.165f), 0.37f, kind: 7f);
+        static readonly Finish TailDisplay = new Finish(new Color(0.02f, 0.03f, 0.04f), 0.18f, kind: 6f);
         public static readonly Finish RimMetal = new Finish(new Color(0.72f, 0.72f, 0.74f), 0.78f, metallic: 1f);
         public static readonly Finish Chrome = new Finish(new Color(0.75f, 0.72f, 0.68f), 0.85f, metallic: 1f);
         public static readonly Finish Disc = new Finish(new Color(0.28f, 0.27f, 0.27f), 0.45f, metallic: 0.6f, kind: 1f);
@@ -111,9 +112,9 @@ namespace RubberbandRacing.Vehicle
                 new Section(0.15f, 0f, 0.37f, 0.09f, 0.56f, 3.5f),
                 new Section(0.02f, 0f, 0.33f, 0.09f, 0.86f, 3f),
                 new Section(-0.20f, 0f, 0.30f, 0.09f, 0.95f, 3f),
-                new Section(-0.55f, 0f, 0.29f, 0.09f, 0.92f, 3f),
-                new Section(-1.00f, 0f, 0.26f, 0.10f, 0.80f, 3f),
-                new Section(-1.50f, 0f, 0.22f, 0.11f, 0.66f, 3f),
+                new Section(-0.55f, 0f, 0.325f, 0.09f, 0.92f, 3f),
+                new Section(-1.00f, 0f, 0.31f, 0.10f, 0.80f, 3f),
+                new Section(-1.50f, 0f, 0.263f, 0.11f, 0.66f, 3f),
                 // M6m round 9: the cover ends ahead of the gearbox, so the rear suspension on it is exposed.
                 new Section(-1.85f, 0f, 0.18f, 0.13f, 0.56f, 3f),
                 new Section(-2.02f, 0f, 0.15f, 0.15f, 0.50f, 3f),
@@ -135,6 +136,17 @@ namespace RubberbandRacing.Vehicle
                     new Section(-1.35f, 0.28f * s, 0.07f, 0.11f, 0.24f, 4f),
                 };
                 b.Loft(pod, seg, (p, n) => BodyLivery, Black, Carbon);
+                if (lod == 0)
+                {
+                    // Turning vanes on the floor ahead of each sidepod.
+                    for (int j = 0; j < 2; j++)
+                    {
+                        float x = s * (0.555f + j * 0.14f);
+                        float z = 1.32f - j * 0.09f;
+                        b.ExtrudeX(new[] { new Vector2(z, 0.08f), new Vector2(z - 0.035f, 0.28f),
+                            new Vector2(z - 0.22f, 0.35f), new Vector2(z - 0.32f, 0.08f) }, x - 0.01f, x + 0.01f, Carbon, false);
+                    }
+                }
                 // Mirror on a stalk.
                 b.Tube(new[] { new Vector3(0.34f * s, 0.58f, 0.80f), new Vector3(0.42f * s, 0.64f, 0.80f) }, 0.012f, lod == 0 ? 6 : 4, Carbon);
                 b.Box(new Vector3(0.46f * s, 0.655f, 0.80f), new Vector3(0.10f, 0.05f, 0.04f), Paint);
@@ -144,9 +156,15 @@ namespace RubberbandRacing.Vehicle
             b.Box(new Vector3(0f, 0.07f, -0.075f), new Vector3(1.30f, 0.035f, 2.75f), Carbon);
             b.ExtrudeX(new[] { new Vector2(-1.40f, 0.055f), new Vector2(-1.40f, 0.09f), new Vector2(-2.52f, 0.30f), new Vector2(-2.52f, 0.265f) },
                 -0.55f, 0.55f, Carbon, false);
-            for (int k = -1; k <= 1; k++)
-                b.ExtrudeX(new[] { new Vector2(-1.6f, 0.09f), new Vector2(-2.52f, 0.30f), new Vector2(-2.52f, 0.20f), new Vector2(-1.9f, 0.08f) },
-                    k * 0.27f - 0.008f, k * 0.27f + 0.008f, Carbon, false);
+            // Raked vanes and a narrow tail lip break the diffuser into channels in chase view.
+            for (int k = -3; k <= 3; k++)
+            {
+                float x = k * 0.176f;
+                b.ExtrudeX(new[] { new Vector2(-1.65f, 0.12f), new Vector2(-2.43f, 0.365f),
+                    new Vector2(-2.59f, 0.343f), new Vector2(-2.53f, 0.162f), new Vector2(-1.9f, 0.08f) },
+                    x - 0.011f, x + 0.011f, Carbon, false);
+            }
+            b.Box(new Vector3(0f, 0.347f, -2.514f), new Vector3(1.08f, 0.022f, 0.072f), Paint);
 
             // ---- front wing: main plane, two flaps per side, endplates
             int foil = lod == 0 ? 9 : 5;
@@ -157,6 +175,18 @@ namespace RubberbandRacing.Vehicle
                 b.ExtrudeX(Airfoil(2.72f, 2.44f, 0.19f, 0.025f, 18f, foil), Mathf.Min(x0, x1), Mathf.Max(x0, x1), Paint, true);
                 b.ExtrudeX(Airfoil(2.52f, 2.32f, 0.265f, 0.02f, 28f, foil), Mathf.Min(x0, x1), Mathf.Max(x0, x1), Accent, true);
                 float ex = 0.955f * side;
+                if (lod == 0)
+                {
+                    // Vertical fences and a contrasting leading edge across the front splitter.
+                    foreach (float offset in new[] { 0.26f, 0.74f })
+                    {
+                        float x = offset * side;
+                        b.ExtrudeX(new[] { new Vector2(2.99f, 0.1f), new Vector2(2.8f, 0.19f),
+                            new Vector2(2.41f, 0.30f), new Vector2(2.59f, 0.11f) }, x - 0.008f, x + 0.008f, Carbon, false);
+                    }
+                    b.ExtrudeX(Airfoil(3.115f, 3.02f, 0.102f, 0.016f, 11f, foil),
+                        Mathf.Min(x0, x1), Mathf.Max(x0, x1), Paint, true);
+                }
                 b.ExtrudeX(new[] { new Vector2(3.12f, 0.05f), new Vector2(3.12f, 0.17f), new Vector2(2.85f, 0.25f), new Vector2(2.45f, 0.29f), new Vector2(2.45f, 0.05f) },
                     ex - 0.012f, ex + 0.012f, Paint, false);
             }
@@ -165,17 +195,31 @@ namespace RubberbandRacing.Vehicle
             for (int side = -1; side <= 1; side += 2)
             {
                 float ex = 0.535f * side;
-                b.ExtrudeX(new[] { new Vector2(-2.12f, 0.60f), new Vector2(-2.12f, 0.98f), new Vector2(-2.72f, 1.01f), new Vector2(-2.72f, 0.52f) },
+                b.ExtrudeX(new[] { new Vector2(-2.12f, 0.73f), new Vector2(-2.12f, 0.98f), new Vector2(-2.72f, 1.01f),
+                    new Vector2(-2.72f, 0.64f), new Vector2(-2.62f, 0.52f), new Vector2(-2.33f, 0.54f) },
                     ex - 0.012f, ex + 0.012f, Carbon, false);
                 // M6m: carbon endplates with a painted top edge, so the rear reads as a wing, not two coloured slabs.
                 b.ExtrudeX(new[] { new Vector2(-2.115f, 0.925f), new Vector2(-2.115f, 0.985f), new Vector2(-2.725f, 1.015f), new Vector2(-2.725f, 0.955f) },
                     ex - 0.0145f, ex + 0.0145f, Paint, false);
+                b.Decal(new Vector3(0.55f * side, 0.76f, -2.43f), Vector3.right * side, Vector3.up, 0.32f, 0.32f, NumberUv);
             }
             b.ExtrudeX(Airfoil(RearMain.lead, RearMain.trail, RearMain.y, RearMain.t, RearMain.angle, foil), -0.525f, 0.525f, Carbon, true);
             b.ExtrudeX(Airfoil(-2.47f, -2.70f, 0.94f, 0.025f, 26f, foil), -0.525f, 0.525f, Paint, true);
             b.ExtrudeX(new[] { new Vector2(-2.18f, 0.38f), new Vector2(-2.22f, 0.82f), new Vector2(-2.42f, 0.82f), new Vector2(-2.46f, 0.38f) },
                 -0.015f, 0.015f, Carbon, false);
             b.ExtrudeX(Airfoil(-2.24f, -2.50f, 0.47f, 0.03f, 8f, foil), -0.5f, 0.5f, Carbon, true);
+
+            // A recessed speed board and paired brake lights sit inside the wing endplates.
+            b.Box(new Vector3(0f, 0.728f, -2.63f), new Vector3(1.05f, 0.224f, 0.12f), Carbon);
+            b.Box(new Vector3(0f, 0.728f, -2.696f), new Vector3(0.54f, 0.206f, 0.016f), TailDisplay);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                b.Box(new Vector3(0.4f * side, 0.718f, -2.695f), new Vector3(0.235f, 0.071f, 0.021f), RearLight);
+                if (lod != 0) continue;
+                for (int j = 0; j < 3; j++)
+                    b.Box(new Vector3((0.34f + j * 0.06f) * side, 0.718f, -2.709f), new Vector3(0.012f, 0.08f, 0.01f), Carbon);
+                b.Box(new Vector3(0.397f * side, 0.629f, -2.694f), new Vector3(0.24f, 0.023f, 0.019f), Paint);
+            }
 
             // ---- gearbox crash structure with the rain light on its tail, exhaust
             b.Box(new Vector3(0f, 0.32f, -2.30f), new Vector3(0.17f, 0.15f, 0.52f), Carbon);
@@ -235,7 +279,7 @@ namespace RubberbandRacing.Vehicle
                 var n = new Vector3(side, 0f, 0f);
                 b.Decal(new Vector3(0.74f * side + lift * side, 0.29f, 0.48f), n, Vector3.up, 0.22f, 0.22f, NumberUv);
             }
-            b.ConformingDecal(tub, -1.2f, 0.36f, 0.36f, 0.008f, RoundelUv);
+            b.ConformingDecal(tub, -1.08f, 0.49f, 0.74f, 0.009f, RoundelUv);
             RearWingNameFrame(out var wc, out var wn, out var wup);
             b.Decal(wc, wn, wup, 0.96f, 0.12f, NameUv);
 
@@ -320,12 +364,7 @@ namespace RubberbandRacing.Vehicle
                 new Vector2(-h + 0.012f, R - 0.012f), new Vector2(-h + 0.035f, R), new Vector2(h - 0.035f, R),
                 new Vector2(h - 0.012f, R - 0.012f), new Vector2(h, R - 0.035f), new Vector2(h + 0.004f, R - 0.07f), new Vector2(h, rr + 0.03f), new Vector2(h - 0.012f, rr),
             };
-            b.Lathe(tyre, seg, (p, n) =>
-            {
-                float r = new Vector2(p.y, p.z).magnitude;
-                // A stripe in the car's colour on the outer sidewall.
-                return n.x > 0.6f && r > R - 0.088f && r < R - 0.066f ? Paint : Rubber;
-            }, true);
+            b.Lathe(tyre, seg, (p, n) => Rubber, true);
             // Rim barrel (seen through the spokes), normals in.
             b.Lathe(new List<Vector2> { new Vector2(h - 0.012f, rr), new Vector2(-h + 0.012f, rr) }, seg, (p, n) => RimMetal, false);
             // Brake disc inside the rim.

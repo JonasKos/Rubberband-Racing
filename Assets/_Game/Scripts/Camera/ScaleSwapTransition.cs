@@ -32,12 +32,10 @@ namespace RubberbandRacing.CameraControl
         [Tooltip("Visual width of the band strip being morphed (m, band scale).")]
         public float bandWidth = 0.0045f;
         /// <summary>
-        /// The morphing ribbon is lit by the bedroom until the swap, the road after it by the circuit's sun: the ribbon ends
-        /// this much brighter than the road material so the light concrete road doesn't jump on the swap frame (M6m). The
-        /// bedroom's light under the band varies with where it lands (the dive check measured 1.5× and 2.3× on two throws),
-        /// so this is a compromise.
+        /// The ribbon and the road share the same flat colour at the swap. The circuit
+        /// surface shader fades its full lighting in as the road gains relief.
         /// </summary>
-        public float ribbonEndGain = 1.8f;
+        public float ribbonEndGain = 1f;
         public float bandHeight = 0.0006f;
         [Tooltip("Heights above the floor (band scale) of the grass disc and the track ribbon, so they win the depth test.")]
         public float grassLift = 0.0003f;

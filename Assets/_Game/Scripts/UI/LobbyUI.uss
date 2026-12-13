@@ -2,6 +2,11 @@
    chunky toy buttons, sticker-like titles (Titan One), slightly crooked like things on a kid's floor. */
 
 .lobby-root {
+    --ink: #292344;
+    --paper: #fff8ea;
+    --gold: #ffca46;
+    --orange: #ff6234;
+    --blue: #336ed8;
     flex-grow: 1;
     position: absolute;
     left: 0; top: 0; right: 0; bottom: 0;
@@ -11,19 +16,54 @@
 /* ── Paper panels ───────────────────────────────────────────────────── */
 .panel {
     position: absolute;
-    left: 24px;
-    top: 84px;
-    width: 420px;
-    padding: 16px 18px 18px 18px;
-    border-radius: 20px;
-    background-color: rgb(255, 248, 234);
-    border-width: 3px;
-    border-bottom-width: 7px;
-    border-color: rgb(52, 40, 70);
-    color: rgb(52, 40, 70);
+    left: 36px;
+    top: 36px;
+    width: 488px;
+    padding: 18px 22px 16px 22px;
+    border-radius: 26px;
+    background-color: var(--paper);
+    border-width: 4px;
+    border-bottom-width: 9px;
+    border-color: var(--ink);
+    color: var(--ink);
 }
 
-.panel-title {
+.racing-title {
+    height: 150px;
+    margin: -19px -23px 16px -23px;
+    background-color: var(--ink);
+    border-top-left-radius: 21px;
+    border-top-right-radius: 21px;
+    border-bottom-width: 6px;
+    border-bottom-color: var(--gold);
+}
+
+.racing-title Label {
+    position: absolute;
+    margin: 0;
+    padding: 0;
+    left: 0;
+    right: 0;
+    -unity-text-align: middle-center;
+    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
+    rotate: -3deg;
+}
+
+.racing-title .brand {
+    font-size: 56px;
+    top: 4px;
+    color: var(--paper);
+    text-shadow: 1px 5px 0 #745585;
+}
+
+.racing-title .racing {
+    top: 57px;
+    font-size: 62px;
+    color: var(--gold);
+    text-shadow: 1px 5px 0 #df492e;
+}
+
+.panel .panel-title {
     font-size: 36px;
     -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
     margin: -4px 0 10px 0;
@@ -34,7 +74,7 @@
 }
 
 .panel Label {
-    color: rgb(52, 40, 70);
+    color: var(--ink);
 }
 
 .row {
@@ -50,25 +90,25 @@
 
 /* ── Toy buttons ────────────────────────────────────────────────────── */
 .lobby-root Button {
-    height: 36px;
+    height: 44px;
     padding: 0 14px;
     margin: 2px 4px;
-    font-size: 15px;
+    font-size: 17px;
     -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
     color: white;
     text-shadow: 2px 2px 0px rgb(52, 40, 70);
-    background-color: rgb(84, 156, 255);
+    background-color: var(--blue);
     border-width: 3px;
     border-bottom-width: 6px;
-    border-color: rgb(52, 40, 70);
+    border-color: var(--ink);
     border-radius: 14px;
     transition-property: scale, translate, background-color;
     transition-duration: 0.08s;
 }
 
 .lobby-root Button:hover {
-    scale: 1.05 1.05;
-    background-color: rgb(110, 175, 255);
+    scale: 1.025 1.025;
+    background-color: rgb(69, 133, 236);
 }
 
 .lobby-root Button:active {
@@ -81,7 +121,13 @@
 }
 
 .lobby-root Button.primary {
-    background-color: rgb(255, 122, 60);
+    background-color: var(--orange);
+}
+
+.menu Button.primary {
+    margin: 12px 3px 6px 3px;
+    height: 54px;
+    font-size: 22px;
 }
 
 .lobby-root Button.primary:hover {
@@ -99,15 +145,19 @@
     border-color: rgb(52, 40, 70);
     border-radius: 10px;
     color: rgb(52, 40, 70);
-    font-size: 15px;
+    font-size: 19px;
     padding: 2px 8px;
-    min-height: 30px;
+    min-height: 41px;
+}
+
+.panel .unity-base-text-field__input:focus {
+    border-color: var(--blue);
 }
 
 .panel .unity-base-field__label {
-    min-width: 90px;
+    min-width: 108px;
     color: rgb(52, 40, 70);
-    font-size: 15px;
+    font-size: 18px;
 }
 
 .panel .unity-toggle__checkmark {
@@ -123,24 +173,30 @@
     font-size: 14px;
 }
 
-.small-heading {
+.panel .small-heading {
     margin-top: 12px;
-    font-size: 13px;
-    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
-    color: rgb(150, 120, 170);
+    padding-top: 8px;
+    border-top-width: 2px;
+    border-top-color: #e7dac9;
+    font-size: 16px;
+    letter-spacing: 1.5px;
+    color: #6c5879;
 }
 
-.menu-status {
+.panel .menu-status {
     margin-top: 8px;
-    color: rgb(220, 80, 50);
+    color: #a43e29;
+    font-size: 16px;
     white-space: normal;
+    max-height: 104px;
+    overflow: hidden;
 }
 
 .panel .menu-note {
     margin-top: 8px;
-    font-size: 13px;
-    -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-Regular.ttf");
-    color: rgb(120, 100, 135);
+    font-size: 17px;
+    -unity-text-align: middle-center;
+    color: #6c5879;
     white-space: normal;
 }
 
@@ -148,8 +204,7 @@
     font-size: 24px;
     -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
     flex-grow: 1;
-    color: rgb(255, 122, 60);
-    text-shadow: 2px 2px 0px rgb(52, 40, 70);
+    color: var(--ink);
 }
 
 .players {
@@ -163,7 +218,11 @@
     font-size: 18px;
     -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
     margin: 2px 0;
-    text-shadow: 2px 2px 0px rgb(52, 40, 70);
+    color: var(--ink);
+    border-left-width: 12px;
+    padding-left: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* ── Banner: a sticker on the top edge ──────────────────────────────── */
@@ -216,12 +275,12 @@
 }
 
 .banner-sub {
-    margin-top: 8px;
-    font-size: 16px;
-    color: white;
-    -unity-text-outline-width: 1px;
-    -unity-text-outline-color: rgba(52, 40, 70, 0.95);
-    text-shadow: 1px 2px 0px rgba(52, 40, 70, 0.7);
+    margin-top: 6px;
+    font-size: 18px;
+    color: var(--paper);
+    background-color: rgba(32, 27, 57, 0.94);
+    padding: 4px 18px;
+    border-radius: 18px;
 }
 
 .leave {
@@ -232,7 +291,7 @@
 
 .settings-button {
     position: absolute;
-    left: 130px;
+    left: 148px;
     bottom: 20px;
 }
 
@@ -285,7 +344,7 @@
 .card-graphic {
     width: 176px;
     height: 150px;
-    background-color: rgb(120, 182, 150);
+    background-color: #24304e;
     border-radius: 6px;
     border-width: 2px;
     border-color: rgba(52, 40, 70, 0.4);
@@ -296,13 +355,15 @@
     -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
     margin-top: 6px;
     color: rgb(52, 40, 70);
-    text-shadow: 2px 2px 0px rgb(52, 40, 70);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .card-count {
     font-size: 15px;
     -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitanOne-Regular.ttf");
-    color: rgb(255, 122, 60);
+    color: #924120;
     height: 20px;
 }
 
@@ -323,7 +384,7 @@
 .settings {
     left: auto;
     right: 24px;
-    top: 84px;
+    top: 24px;
     width: 460px;
 }
 
@@ -365,7 +426,7 @@
 
 .settings .controls {
     margin-top: 6px;
-    font-size: 13px;
+    font-size: 16px;
     -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-Regular.ttf");
     white-space: normal;
 }

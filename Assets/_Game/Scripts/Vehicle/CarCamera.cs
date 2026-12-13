@@ -5,16 +5,16 @@ namespace RubberbandRacing.Vehicle
 {
     /// <summary>
     /// Chase camera: trails the car's heading with a little lag, tilts with the road's slope (smoothed, so it
-    /// looks up a hill and over a crest instead of into the tarmac or the sky) and widens the FOV with speed. Placeholder until the Cinemachine rig of M5/M6.
+    /// looks up a hill and over a crest instead of into the tarmac or the sky) and widens the FOV with speed.
     /// </summary>
     [RequireComponent(typeof(Camera))]
     public class CarCamera : MonoBehaviour
     {
         public CarController target;
-        public float distance = 7.5f;
-        public float height = 2.4f;
-        public float lookAhead = 6f;
-        public float lookHeight = 1.0f;
+        public float distance = 6.15f;
+        public float height = 2.22f;
+        public float lookAhead = 5.5f;
+        public float lookHeight = 0.58f;
         [Tooltip("Seconds for the camera's yaw to catch up with the car.")]
         public float yawLag = 0.15f;
         public float heightLag = 0.06f;
@@ -22,8 +22,8 @@ namespace RubberbandRacing.Vehicle
         public float pitchLag = 0.25f;
         [Tooltip("Share of the car's pitch the camera takes on.")]
         public float pitchFollow = 0.8f;
-        public float baseFov = 62f;
-        public float fastFov = 76f;
+        public float baseFov = 58f;
+        public float fastFov = 66f;
         public float fastSpeed = 90f;
         public Color skyColor = new Color(0.56f, 0.71f, 0.88f);
 

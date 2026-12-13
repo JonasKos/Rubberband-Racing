@@ -28,11 +28,15 @@ namespace RubberbandRacing.Audio
         [Range(0f, 1f)] public float birdVolume = 0.25f;
         [Tooltip("The kid's-room music loop on the floor (M6k); it fades out with the room in the dive.")]
         [Range(0f, 1f)] public float musicVolume = 0.32f;
+        [Range(0f, 1f)] public float raceMusicVolume = 0.36f;
+        [Range(0f, 1f)] public float podiumVolume = 0.36f;
         [Range(0f, 1f)] public float whooshVolume = 0.55f;
         [Range(0f, 1f)] public float uiVolume = 0.5f;
         [Range(0f, 1f)] public float signalVolume = 0.7f;
 
-        AudioSource _room, _outdoor, _birds, _music;
+        AudioSource _room, _outdoor, _birds, _music, _raceMusic, _podium;
+        float _raceFade, _podiumFade;
+        bool _inResults;
         AudioLowPassFilter _birdLpf;
         float _nextBird;
 
@@ -51,6 +55,9 @@ namespace RubberbandRacing.Audio
             _room = Bed(Sfx.RoomTone);
             _outdoor = Bed(Sfx.Breeze);
             _music = Bed(Sfx.LobbyMusic);
+            _raceMusic = Bed(Resources.Load<AudioClip>("Score/Slipstream"));
+            _podium = Bed(Resources.Load<AudioClip>("Score/Podium"));
+            _podium.loop = false;
             var birdGo = new GameObject("Birds");
             birdGo.transform.SetParent(transform, false);
             _birds = birdGo.AddComponent<AudioSource>();
@@ -92,6 +99,7 @@ namespace RubberbandRacing.Audio
                 UpdateVote(gm);
                 UpdateRace(gm);
             }
+            UpdateMusic(net);
         }
 
         static Snapshot PickSnapshot(GamePhaseManager gm, bool net)
@@ -119,27 +127,53 @@ namespace RubberbandRacing.Audio
             float room = Mix.Volume(Bus.Room), outdoor = Mix.Volume(Bus.Outdoor);
             Level(_room, room * roomToneVolume);
             Level(_outdoor, outdoor * outdoorWindVolume);
-            // Music lives in the bedroom: it follows the room's level (fades out over the dive), not the race.
-            float music = PlayArea.Instance ? Mix.Volume(Bus.Music) * Mix.SnapshotLevel(Bus.Room) * musicVolume : 0f;
-            if (music > 0.001f && !_music.isPlaying) _music.time = 0f;
-            Level(_music, music);
             // Birds: muffled through the window in the bedroom, open air at the circuit.
             float roomness = Mix.SnapshotLevel(Bus.Room);
             _birdLpf.cutoffFrequency = Mathf.Lerp(22000f, 2200f, roomness);
-            float birdLevel = Mathf.Max(room * 0.6f, outdoor) * birdVolume;
+            // Keep the park audible on the grid. Pull birds back behind the music at launch,
+            // including calls that were already playing when the lights went out.
+            _birds.volume = Mathf.Max(room * 0.6f, outdoor) * birdVolume * Mathf.Lerp(1f, 0.08f, _raceFade);
             if (Time.time >= _nextBird)
             {
                 _nextBird = Time.time + Random.Range(1.5f, 6f);
-                if (birdLevel > 0.002f)
+                if (_birds.volume > 0.002f)
                 {
                     _birds.panStereo = Random.Range(-0.7f, 0.7f);
-                    _birds.PlayOneShot(Sfx.Bird(Random.Range(0, 6)), birdLevel * Random.Range(0.4f, 1f));
+                    _birds.PlayOneShot(Sfx.Bird(Random.Range(0, 6)), Random.Range(0.4f, 1f));
                 }
             }
         }
 
+        void UpdateMusic(bool net)
+        {
+            float music = Mix.Volume(Bus.Music);
+            Level(_music, PlayArea.Instance ? music * Mix.SnapshotLevel(Bus.Room) * musicVolume : 0f);
+
+            // Keep the countdown clear. A time trial skips the grid lights entirely.
+            bool racing = Mix.Current == Snapshot.Race &&
+                (net ? _outPlayed : Look.CircuitLook.Instance && Look.CircuitLook.Instance.Active);
+            bool results = Mix.Current == Snapshot.Results;
+            float dt = Time.unscaledDeltaTime;
+            float target = racing ? (net && _finishPlayed ? 0.38f : 1f) : 0f;
+            _raceFade = Mathf.MoveTowards(_raceFade, target, dt * (racing ? 3f : 5f));
+            Level(_raceMusic, music * raceMusicVolume * _raceFade);
+
+            // Start once per results screen, even if the player moves the Music slider during the sting.
+            if (results && !_inResults)
+            {
+                _podiumFade = 1f;
+                _podium.volume = music * podiumVolume;
+                if (_podium.clip && music > 0f) _podium.Play();
+            }
+            _inResults = results;
+            if (!results) _podiumFade = Mathf.MoveTowards(_podiumFade, 0f, dt * 3f);
+            _podium.volume = music * podiumVolume * _podiumFade;
+            if (_podiumFade == 0f && _podium.isPlaying) _podium.Stop();
+        }
+
         static void Level(AudioSource s, float v)
         {
+            if (!s.clip) return;
             s.volume = v;
             if (v > 0.001f) { if (!s.isPlaying) s.Play(); }
             else if (s.isPlaying) s.Stop();

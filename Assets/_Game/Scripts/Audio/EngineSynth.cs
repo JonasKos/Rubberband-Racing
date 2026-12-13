@@ -29,7 +29,7 @@ namespace RubberbandRacing.Audio
             exhaustGains = new[] { 1.3f, 1f, 0.25f },
             exhaustQs = new[] { 1.1f, 1.8f, 2.5f },
             lowPass = 1500f,
-            noise = 0.2f,
+            noise = 0.27f,
         };
 
         /// <summary>Firing frequency (Hz) at an rpm.</summary>
@@ -51,14 +51,14 @@ namespace RubberbandRacing.Audio
 
             var cylAmp = new float[Cylinders];
             for (int c = 0; c < Cylinders; c++)
-                cylAmp[c] = (c % 2 == 0 ? 1.12f : 0.88f) * (0.88f + 0.24f * (float)rng.NextDouble());
+                cylAmp[c] = (c % 2 == 0 ? 1.26f : 0.74f) * (0.84f + 0.32f * (float)rng.NextDouble());
 
             var exc = new float[len];
             int pulses = cycles * Cylinders;
             int burst = Mathf.Max(8, Mathf.RoundToInt(step * 0.35f));
             for (int k = 0; k < pulses; k++)
             {
-                float amp = cylAmp[k % Cylinders] * (0.85f + 0.3f * (float)rng.NextDouble());
+                float amp = cylAmp[k % Cylinders] * (0.76f + 0.48f * (float)rng.NextDouble());
                 if (!onLoad) amp *= 0.4f;
                 float at = k * step + (float)(rng.NextDouble() - 0.5) * step * 0.04f;
                 int i0 = Mathf.FloorToInt(at);

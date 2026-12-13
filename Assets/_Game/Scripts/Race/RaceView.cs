@@ -162,8 +162,8 @@ namespace RubberbandRacing.Race
             }
             Vector3 flat = Vector3.ProjectOnPlane(rot * Vector3.forward, Vector3.up);
             var yaw = Quaternion.LookRotation(flat.sqrMagnitude > 1e-4f ? flat : Vector3.forward, Vector3.up);
-            float dist = carCamera ? carCamera.distance : 7.5f, height = carCamera ? carCamera.height : 2.4f;
-            float ahead = carCamera ? carCamera.lookAhead : 6f, lookH = carCamera ? carCamera.lookHeight : 1f;
+            float dist = carCamera ? carCamera.distance : 6.15f, height = carCamera ? carCamera.height : 2.22f;
+            float ahead = carCamera ? carCamera.lookAhead : 5.5f, lookH = carCamera ? carCamera.lookHeight : 0.58f;
             return new ScaleSwapTransition.Pose
             {
                 position = pos + yaw * new Vector3(0f, height, -dist),

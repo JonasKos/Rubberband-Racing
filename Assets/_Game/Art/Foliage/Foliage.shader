@@ -20,6 +20,7 @@ Shader "RubberbandRacing/Foliage"
 
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        #include "../Sky/RidgeLight.hlsl"
 
         CBUFFER_START(UnityPerMaterial)
             half4 _Tint;
@@ -54,21 +55,25 @@ Shader "RubberbandRacing/Foliage"
         // M6m: ragged leafy silhouettes. Near the crown's outline (where the surface turns away from the viewer)
         // the leaf-cluster noise cuts holes, so the edge reads as bunches of leaves instead of a smooth blob. The
         // same cut runs in every pass that writes depth (towards the camera; the shadow pass towards the sun).
-        half LeafyOf(half4 color) { return saturate((color.g - color.r) * 8.0); }
+        half LeafyOf(half4 color) { return saturate((color.g - color.r) * 17.0); }
 
-        float LeafCluster(float3 local)
+        float LeafCluster(float3 local, float dist)
         {
-            float3 q = local * 1.15;
-            return Noise3(q) * 0.65 + Noise3(q * 2.3 + 5.1) * 0.35;
+            // Crossfade fixed frequencies so the leaves stay anchored as the car approaches.
+            float coarse = Noise3(local * 1.12);
+            if (dist >= 525) return coarse;
+            float3 q = local * 3.0;
+            float fine = Noise3(q) * .65 + Noise3(q * 2.3 + 5.1) * .35;
+            return lerp(fine, coarse, smoothstep(170, 525, dist));
         }
 
         void LeafCut(float3 local, float3 normalWS, float3 toViewer, half leafy, float dist)
         {
-            half detail = leafy * (1.0 - smoothstep(120.0, 380.0, dist));
+            half detail = leafy * (1.0 - smoothstep(435.0, 1430.0, dist));
             if (detail <= 0.01) return;
             float facing = abs(dot(normalize(normalWS), toViewer));
             float rim = 1.0 - smoothstep(0.1, 0.75, facing);
-            clip(LeafCluster(local) + 0.5 - rim * 0.95 * detail - 0.5);
+            clip(LeafCluster(local, dist) - (0.285 + rim * 0.48) * detail);
         }
 
         // M6m round 8: leaf cards (uv.z = 1) are cut to the leaf-cluster texture; returns the leaf's shade. Other
@@ -80,7 +85,7 @@ Shader "RubberbandRacing/Foliage"
             {
                 half4 t = SAMPLE_TEXTURE2D(_RbrLeafCards, sampler_RbrLeafCards, uv.xy);
                 clip(t.a - 0.5);
-                return t.r * 1.4;
+                return t.r * 1.32;
             }
             LeafCut(local, normalWS, toViewer, leafy, dist);
             return 1;
@@ -90,6 +95,11 @@ Shader "RubberbandRacing/Foliage"
         float3 FoliageWorld(float3 positionOS, half sway, out float3 origin)
         {
             origin = GetObjectToWorldMatrix()._m03_m13_m23;
+            // Bend whole crowns differently per instance. The same warp in every pass
+            // keeps wind, depth and shadows attached to the tree.
+            float2 habit = float2(Hash21(origin.xz + 17.1), Hash21(origin.zx + 2.4)) - 0.5;
+            float crown = smoothstep(2.5, 10.0, positionOS.y);
+            positionOS.xz += crown * habit * (1.5 + positionOS.xz * 0.38);
             float3 ws = TransformObjectToWorld(positionOS);
             float t = _Time.y * _WindSpeed;
             float2 phase = origin.xz / _WindScale;
@@ -158,9 +168,15 @@ Shader "RubberbandRacing/Foliage"
                 c *= half3(1.0 + (h2 - 0.5) * _Variation, 1.0, 1.0 - h2 * _Variation);
                 // M6m: some trees turn yellow-ochre and some deep green (the reference parks mix both).
                 float h3 = Hash21(origin.xz * 0.0071 + 7.7);
-                half green = LeafyOf(i.color); // foliage, not bark
-                c = lerp(c, c * half3(1.9, 1.35, 0.55), green * smoothstep(0.86, 0.90, h3));
-                c = lerp(c, c * half3(0.75, 0.9, 0.85), green * (1.0 - smoothstep(0.12, 0.18, h3)));
+                half green = LeafyOf(i.color);
+                // An avenue can change colour as a group, with individual trees in between.
+                float grove = 0.5 + 0.25 * (sin(origin.x * 0.023) + sin(origin.z * 0.041));
+                half deciduous = 1 - smoothstep(.389, .448, i.color.b / max(.001, i.color.g));
+                half amber = smoothstep(.665, .775, h3 * .7 + .3 * grove) * deciduous;
+                half3 gold = c.g * lerp(half3(1.94, 1.43, .47), half3(2.58, .96, .27), h1);
+                half3 spring = c * lerp(half3(.69, .83, 1.12), half3(1.18, 1.04, .78), h2);
+                c = lerp(c, lerp(spring, gold, amber), green);
+                c *= lerp(1.0, .69 + .51 * i.color.a, green);
                 // M6m round 10: beyond the trees' shadow distance nothing shades the woods, so they read flat and bright:
                 // darken each crown towards its foot (the sway weight rises with height in the crown) the way neighbouring
                 // crowns shade each other, fading in with distance.
@@ -185,14 +201,29 @@ Shader "RubberbandRacing/Foliage"
                 // bunches. Fades out with distance (no shimmer far away).
                 half3 albedo = i.color * cardShade;
                 float dist = distance(i.positionWS, _WorldSpaceCameraPos);
-                half detail = i.leafy * (1.0 - smoothstep(90.0, 320.0, dist));
+                half detail = i.leafy * (1.0 - smoothstep(390.0, 1570.0, dist));
                 if (detail > 0.01)
                 {
-                    float3 q = i.local * 1.15;
-                    float leaf = LeafCluster(i.local);
-                    albedo *= lerp(1.0, lerp(0.55, 1.22, leaf), detail);
-                    float3 tilt = float3(Noise3(q + 11.3), Noise3(q + 23.9), Noise3(q + 37.1)) - 0.5;
-                    n = normalize(n + tilt * 1.3 * detail);
+                    float3 q = i.local * 4.75;
+                    float leaf = LeafCluster(i.local, dist);
+                    // Mip-filtered leaf clusters carry texture past the solid-crown LOD.
+                    float2 branchUV = float2(i.local.x + i.local.z * 0.81, i.local.y - i.local.x * 0.27) * 0.43;
+                    half4 leaves = SAMPLE_TEXTURE2D_GRAD(_RbrLeafCards, sampler_RbrLeafCards, frac(branchUV), ddx(branchUV), ddy(branchUV));
+                    leaf += (leaves.r * leaves.a - 0.39) * 0.44;
+                    albedo *= lerp(1.0, lerp(.62, 1.35, smoothstep(.23, .73, leaf)), detail);
+                    float3 tilt = float3(.6, .9, -.45) * (leaf - .5);
+                    if (dist < 525)
+                    {
+                        float3 fine = float3(Noise3(q + 11.3), Noise3(q + 23.9), Noise3(q + 37.1)) - .5;
+                        tilt = lerp(fine, tilt, smoothstep(170, 525, dist));
+                    }
+                    n = normalize(n + tilt * 1.18 * detail);
+                }
+                else if (i.leafy < .01 && dist < 145)
+                {
+                    float3 bark = i.local * float3(16, 1.4, 16);
+                    half streak = Noise3(bark + Noise3(i.local * 1.7));
+                    albedo *= lerp(.56, 1.25, streak);
                 }
                 InputData input = (InputData)0;
                 input.positionWS = i.positionWS;
@@ -216,8 +247,11 @@ Shader "RubberbandRacing/Foliage"
                 // Soft back-light: leaves glow a little when the sun is behind them.
                 Light sun = GetMainLight(input.shadowCoord);
                 half back = saturate(dot(-input.viewDirectionWS, sun.direction));
-                c.rgb += albedo * sun.color * (back * back * _Translucency * sun.shadowAttenuation);
-                c.rgb = MixFog(c.rgb, i.fog);
+                half through = saturate(dot(-n, sun.direction));
+                half wrap = (back * back * .87 + through * .47) * i.leafy * _Translucency;
+                c.rgb += albedo * sun.color * half3(1.14, 1.08, .66) * wrap * lerp(.33, 1, sun.shadowAttenuation);
+                c.rgb = lerp(c.rgb, unity_FogColor.rgb * .48, smoothstep(125, 1390, dist) * .26);
+                c.rgb = DistantHill(MixFog(c.rgb, i.fog), dist, 1);
                 c.a = 1;
                 return c;
             }

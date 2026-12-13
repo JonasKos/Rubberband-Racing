@@ -77,6 +77,7 @@ namespace RubberbandRacing.Net
         readonly List<Snapshot> _buffer = new List<Snapshot>();
         CarPlayerInput _playerInput;
         CarAutopilot _autopilot;
+        bool _heldForDive;
         float _sendTimer, _flipTimer, _stuckTimer;
         byte _resetSeq, _recvResetSeq;
 
@@ -149,6 +150,14 @@ namespace RubberbandRacing.Net
             {
                 var slot = track.grid.Slots(start, rev, Slot.Value + 1)[Slot.Value];
                 Car.Teleport(slot.position + Vector3.up * 0.1f, slot.rotation);
+                // The dive compresses the whole road, including any overpass above the grid.
+                // Hold the owner in its slot until that geometry has risen clear of the car.
+                if (!world.GridReady)
+                {
+                    _heldForDive = true;
+                    Car.enabled = false;
+                    Car.Body.isKinematic = true;
+                }
                 Tracker = new LapTracker(track.Samples, start, rev, slot.position, LocalNow);
                 Tracker.SectorCrossed += OnOwnerSector;
                 if (IsServer) ServerTracker = Tracker;
@@ -171,6 +180,12 @@ namespace RubberbandRacing.Net
             if (!IsOwner) { UpdateProxy(); return; }
 
             bool started = RaceStarted;
+            if (_heldForDive && (started || (TrackWorld.Current && TrackWorld.Current.GridReady)))
+            {
+                _heldForDive = false;
+                Car.Body.isKinematic = false;
+                Car.enabled = true;
+            }
             bool wantAutopilot = started && (IsBot.Value || BandToyManager.Autoplay || Finished);
             if (wantAutopilot && _autopilot == null) _autopilot = new CarAutopilot(RaceTrack.Current.Samples, Game.StartReversed.Value);
             if (!wantAutopilot) _autopilot = null;

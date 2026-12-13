@@ -4,10 +4,9 @@ using UnityEngine;
 namespace RubberbandRacing.Track
 {
     /// <summary>
-    /// Procedural stylised-clean tree and bush meshes (plan M6h), two LODs each, built once and shared. Simple
-    /// rounded forms: broadleaf = a trunk with a clump of soft canopy blobs, pine = stacked drooping cones, poplar =
-    /// a tall slim crown, bush = a few low blobs. Canopy normals are bent outwards from the crown's centre so the
-    /// clump shades as one soft shape. Vertex colours carry the albedo (with baked ambient occlusion) in rgb and the
+    /// Two shared LODs per species. Branches and leaf cards fill the near crowns, with overlapping
+    /// clusters and layered boughs keeping the distant silhouettes irregular. Canopy normals bend
+    /// outwards from each crown's centre. Vertex colours carry albedo and ambient occlusion in rgb and the
     /// wind-sway weight in alpha, for the <c>RubberbandRacing/Foliage</c> shader. The pivot is at the base; the
     /// trunk reaches <see cref="Sink"/> below it so it never floats on a slope.
     /// </summary>
@@ -47,56 +46,87 @@ namespace RubberbandRacing.Track
             {
                 case FoliageKind.Broadleaf:
                 {
-                    // M6m: an irregular crown of many lumpy leaf clumps on a trunk with a few limbs, closer to a real
-                    // park tree than one round blob (the shader adds leaf-cluster detail on top).
-                    b.Trunk(Vector3.zero, 6.6f, 0.46f, 0.22f, near ? 8 : 5, Bark);
-                    var crown = new Vector3(0f, 9.4f, 0f);
-                    var radii = new Vector3(3.9f, 3.2f, 3.9f);
-                    b.Blob(crown + new Vector3(0.2f, -0.2f, -0.1f), radii * 0.78f, 1, crown, near ? Core(Leaf) : Far(Leaf), rng, 0.16f);
-                    int clumps = near ? 10 : 5;
-                    for (int i = 0; i < clumps; i++)
+                    // A crooked bole divides into four leaders. Each carries an upper and
+                    // two outer sprays, so light can get between the crown's main branches.
+                    var crown = new Vector3(.15f, 9.4f, 0f);
+                    if (near)
                     {
-                        // Spread over the crown's shell (golden-angle spiral, jittered), lower ones wider and lower.
-                        float f = (i + 0.5f) / clumps;
-                        float y = Mathf.Lerp(0.85f, -0.55f, f) + ((float)rng.NextDouble() - 0.5f) * 0.25f;
-                        float ring = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y));
-                        float a = i * 2.39996f + (float)rng.NextDouble() * 0.6f;
-                        var dir = new Vector3(Mathf.Cos(a) * ring, y, Mathf.Sin(a) * ring);
-                        var pos = crown + Vector3.Scale(dir, radii) * (0.72f + 0.2f * (float)rng.NextDouble());
-                        float size = Mathf.Lerp(1.5f, 2.3f, (float)rng.NextDouble()) * (near ? 1f : 1.35f);
-                        // M6m round 8: near, the clump is a slightly shrunk solid core inside a shell of leaf cards.
-                        var clump = new Vector3(size, size * 0.85f, size);
-                        b.Blob(pos, near ? clump * 0.82f : clump, near ? 1 : 0, crown, near ? Core(Leaf) : Far(Leaf), rng, 0.22f);
-                        if (near) b.Cards(pos, clump, 8, 1.7f, crown, Leaf, rng);
-                        // Limbs reaching out to the lower clumps.
-                        if (near && y < 0.1f && i % 2 == 0)
-                            b.Limb(new Vector3(0f, 5.2f + y, 0f), pos - dir * size * 0.4f, 0.17f, 0.07f, 5, Bark);
+                        b.Trunk(Vector3.zero, 3.9f, .285f, .186f, 8, Bark);
+                        b.Limb(new Vector3(0, 3.74f, 0), new Vector3(.37f, 6.25f, -.12f), .196f, .105f, 7, Bark);
+                    }
+                    else b.Trunk(Vector3.zero, 7.9f, .28f, .10f, 5, Bark);
+                    for (int j = 0; j < 4; j++)
+                    {
+                        float angle = j * 1.57f + .28f * Mathf.Sin(j * 4.1f);
+                        var radial = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+                        var axis = Vector3.Cross(Vector3.up, radial);
+                        var root = new Vector3(.10f * j, 3.98f + .59f * j, -.035f * j);
+                        var fork = root + radial * (1.48f + .36f * Mathf.Cos(angle)) + Vector3.up * 1.75f;
+                        if (near) b.Limb(root, fork, .14f, .082f, 5, Bark);
+                        for (int m = 0; m < 3; m++)
+                        {
+                            var centre = crown + radial * (m == 0 ? 1.52f : 3.12f) + axis * (m == 0 ? -.22f : m == 1 ? 1.18f : -1.31f);
+                            centre.y += (m == 0 ? 1.04f : m == 1 ? -.42f : -1.42f) + .62f * Mathf.Sin(1.71f * (j * 3 + m));
+                            var radii = new Vector3(1.97f, m == 0 ? 2.14f : 1.73f, 2.09f);
+                            if (near)
+                            {
+                                b.Limb(fork, centre, .083f, .024f, 4, Bark);
+                                b.Blob(centre, radii * .65f, 0, crown, Core(Leaf), rng, .23f);
+                                b.Cards(centre, radii, 18, 2.54f, crown, Leaf, rng);
+                            }
+                            else if (m != 2)
+                                b.Blob(centre, radii * 1.28f, 0, crown, Far(Leaf), rng, .24f);
+                        }
                     }
                     break;
                 }
                 case FoliageKind.Pine:
                 {
-                    b.Trunk(Vector3.zero, 6f, 0.4f, 0.2f, near ? 7 : 5, BarkPine);
-                    int tiers = near ? 4 : 2;
-                    var centre = new Vector3(0f, 10f, 0f);
+                    b.Trunk(Vector3.zero, 15.6f, .275f, .063f, near ? 7 : 5, BarkPine);
+                    var crown = new Vector3(0f, 10f, 0f);
+                    int tiers = near ? 11 : 5;
                     for (int k = 0; k < tiers; k++)
                     {
                         float f = k / (float)tiers;
-                        float y0 = Mathf.Lerp(3f, 11.5f, f);
-                        float y1 = near ? y0 + 6.5f + 2.8f * f : (k == 0 ? 12f : 18f);
-                        float r = near ? Mathf.Lerp(4.2f, 1.9f, f) : (k == 0 ? 4.3f : 2.8f);
-                        if (!near && k == 1) y0 = 9f;
-                        b.Cone(new Vector3(0f, y0, 0f), y1 - y0, r, near ? 11 : 7, centre, Needle, f);
+                        float y = Mathf.Lerp(3.25f, 16.1f, f);
+                        float r = Mathf.Lerp(4.04f, .67f, f) * (1f + .085f * Mathf.Cos(16f * f));
+                        var centre = Vector3.up * y;
+                        b.Cone(centre, Mathf.Min(18.2f - y, near ? 4.5f : 6.3f), r * (near ? .52f : .94f),
+                            near ? 8 : 7, crown, near ? Core(Needle) : Far(Needle), f);
+                        if (!near) continue;
+                        for (int j = 0; j < 8; j++)
+                        {
+                            float angle = j * .7854f + k * 2.409f;
+                            var outwards = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+                            float extension = r * Mathf.Lerp(.84f, 1.16f, (float)rng.NextDouble());
+                            var tip = centre + outwards * extension - Vector3.up * (.14f * r);
+                            b.Bough(centre + Vector3.up * 1.28f, tip, extension * .85f, outwards, Needle, f);
+                        }
                     }
                     break;
                 }
                 case FoliageKind.Poplar:
                 {
-                    b.Trunk(Vector3.zero, 5f, 0.34f, 0.2f, near ? 7 : 5, Bark);
+                    b.Trunk(Vector3.zero, 13f, .228f, .071f, near ? 7 : 5, Bark);
                     var crown = new Vector3(0f, 11f, 0f);
-                    var poplar = new Vector3(2.4f, 8.5f, 2.4f);
-                    b.Blob(new Vector3(0f, 11.5f, 0f), near ? Vector3.Scale(poplar, new Vector3(0.85f, 0.95f, 0.85f)) : poplar, near ? 2 : 1, crown, near ? Core(PoplarLeaf) : Far(PoplarLeaf), rng, 0.06f);
-                    if (near) b.Cards(new Vector3(0f, 11.5f, 0f), poplar, 24, 1.9f, crown, PoplarLeaf, rng);
+                    if (near)
+                    {
+                        b.Blob(new Vector3(0, 11.5f, 0), new Vector3(1.51f, 7.22f, 1.51f),
+                            1, crown, Core(PoplarLeaf), rng, .17f);
+                        for (int j = 0; j < 8; j++)
+                        {
+                            float y = 5.85f + j * 1.72f;
+                            float r = 1.88f - Mathf.Abs(j - 3f) * .21f;
+                            b.Cards(Vector3.up * y, new Vector3(r, 1.87f, r), 17, 2.76f, crown, PoplarLeaf, rng);
+                        }
+                    }
+                    else
+                        for (int j = 0; j < 6; j++)
+                        {
+                            var offset = new Vector3(.45f * Mathf.Cos(2.4f * j), 6f + 2.3f * j, .42f * Mathf.Sin(2.4f * j));
+                            float r = 2.34f - .25f * Mathf.Abs(j - 2) - (j == 5 ? .53f : 0);
+                            b.Blob(offset, new Vector3(r, 3.37f, r), 0, crown, Far(PoplarLeaf), rng, .21f);
+                        }
                     break;
                 }
                 default: // bush
@@ -120,10 +150,9 @@ namespace RubberbandRacing.Track
         static Texture2D _leafTex;
 
         /// <summary>
-        /// M6m round 8: the leaf cards' texture, drawn once: a cluster of ~300 small pointed leaves filling a disc,
-        /// pointing roughly outwards. rgb = shade (each leaf lighter or darker, a darker midrib, darker
-        /// towards the cluster's core), a = coverage, cut at 0.5 by the shader. Each mip is rescaled so the same
-        /// fraction of it passes the cut, so cards keep their fill in the distance instead of thinning to nothing.
+        /// A spray of paired leaves along an upright stem and its lateral twigs. RGB is the
+        /// per-leaf shade, with a darker midrib and a brighter tip. Each mip keeps the same
+        /// area above the shader's alpha threshold so distant leaves hold their silhouette.
         /// </summary>
         public static Texture2D LeafTexture()
         {
@@ -133,17 +162,35 @@ namespace RubberbandRacing.Track
             var alpha = new float[N * N];
             var rng = new System.Random(4242);
             float R() => (float)rng.NextDouble();
-            for (int k = 0; k < 300; k++)
+            // The plane runs from the stem at v=0 to the top at v=1. Leave air between
+            // lateral sprays, with the longest branches just below the middle.
+            Paint(new Vector2(.5f, .01f), Vector2.up, .95f, .014f, .32f);
+            for (int k = 0; k < 26; k++)
             {
-                // Leaves centred on a disc (uniform, so the middle fills too), pointing roughly outwards.
-                float r = Mathf.Sqrt(R()) * 0.36f, a = R() * Mathf.PI * 2f;
-                float dir = a + (R() - 0.5f) * 2.2f;
-                var d = new Vector2(Mathf.Cos(dir), Mathf.Sin(dir));
+                float t = k / 26f;
+                float start = .062f + .754f * t;
+                float spread = .12f + .25f * Mathf.Sin(Mathf.PI * (.08f + t * .89f));
+                var origin = new Vector2(.5f, start);
+                var axis = new Vector2((k % 2 == 0 ? 1f : -1f) * spread * (.8f + R() * .2f),
+                    Mathf.Min(.9f - start, .085f + R() * .20f));
+                float length = axis.magnitude;
+                axis /= length;
+                Paint(origin, axis, length, .007f, .44f);
+                int count = Mathf.RoundToInt(64f * length);
+                for (int j = 0; j < count; j++)
+                {
+                    float q = (j + .5f) / count;
+                    var basePoint = origin + axis * (length * q);
+                    float angle = (.37f + R() * 1.04f) * (j % 2 == 0 ? 1 : -1);
+                    var dir = axis * Mathf.Cos(angle) + new Vector2(-axis.y, axis.x) * Mathf.Sin(angle);
+                    float len = .043f + .046f * R();
+                    Paint(basePoint, dir, len, len * (.33f + .22f * R()), (.59f + .63f * R()) * (.83f + q * .24f));
+                }
+            }
+
+            void Paint(Vector2 b, Vector2 d, float len, float wid, float tone)
+            {
                 var side = new Vector2(-d.y, d.x);
-                float len = Mathf.Lerp(0.06f, 0.1f, R());
-                float wid = len * Mathf.Lerp(0.42f, 0.55f, R());
-                var b = new Vector2(0.5f + Mathf.Cos(a) * r, 0.5f + Mathf.Sin(a) * r) - d * len * 0.5f;
-                float tone = Mathf.Lerp(0.72f, 1.18f, R()) * Mathf.Lerp(0.85f, 1.05f, r / 0.36f);
                 int x0 = Mathf.Max(0, (int)((Mathf.Min(b.x, b.x + d.x * len) - wid) * N) - 1), x1 = Mathf.Min(N - 1, (int)((Mathf.Max(b.x, b.x + d.x * len) + wid) * N) + 1);
                 int y0 = Mathf.Max(0, (int)((Mathf.Min(b.y, b.y + d.y * len) - wid) * N) - 1), y1 = Mathf.Min(N - 1, (int)((Mathf.Max(b.y, b.y + d.y * len) + wid) * N) + 1);
                 for (int y = y0; y <= y1; y++)
@@ -249,13 +296,14 @@ namespace RubberbandRacing.Track
                     float ring = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y));
                     float a = k * 2.39996f + R() * 0.8f;
                     var u = new Vector3(Mathf.Cos(a) * ring, y, Mathf.Sin(a) * ring);
-                    var mid = centre + Vector3.Scale(u, radii) * Mathf.Lerp(0.92f, 1.12f, R());
+                    var mid = centre + Vector3.Scale(u, radii) * Mathf.Lerp(0.58f, .91f, R());
                     var facing = (u + new Vector3(R() - 0.5f, R() - 0.5f, R() - 0.5f) * 1.8f).normalized;
                     var t1 = Vector3.Cross(facing, Mathf.Abs(facing.y) > 0.95f ? Vector3.right : Vector3.up).normalized;
                     var t2 = Vector3.Cross(facing, t1);
-                    float roll = R() * Mathf.PI * 2f, s = size * Mathf.Lerp(0.8f, 1.2f, R()) * 0.5f;
+                    float roll = (R() - .5f) * 2.3f, s = size * Mathf.Lerp(0.8f, 1.2f, R()) * 0.5f;
                     var ax = (t1 * Mathf.Cos(roll) + t2 * Mathf.Sin(roll)) * s;
                     var ay = (t2 * Mathf.Cos(roll) - t1 * Mathf.Sin(roll)) * s;
+                    if (Vector3.Dot(ay, u) < 0f) ay = -ay;
                     int start = _v.Count;
                     for (int c = 0; c < 4; c++)
                     {
@@ -270,8 +318,7 @@ namespace RubberbandRacing.Track
                         _c.Add(new Color(color.r * ao, color.g * ao, color.b * ao, Mathf.Clamp01(0.35f + 0.65f * h)));
                         _uv.Add(new Vector3(cx * 0.5f + 0.5f, cy * 0.5f + 0.5f, 1f));
                     }
-                    _t.Add(start); _t.Add(start + 2); _t.Add(start + 1); _t.Add(start); _t.Add(start + 3); _t.Add(start + 2);
-                    _t.Add(start); _t.Add(start + 1); _t.Add(start + 2); _t.Add(start); _t.Add(start + 2); _t.Add(start + 3);
+                    BothSides(start);
                 }
             }
             readonly List<int> _t = new List<int>();
@@ -328,9 +375,7 @@ namespace RubberbandRacing.Track
                 for (int i = 0; i < sides; i++)
                 {
                     int a = start + i, b = a + 1, c = a + sides + 1, d = c + 1;
-                    // Both windings: the limb's orientation varies, and the far side stays hidden behind the near one.
                     _t.Add(a); _t.Add(b); _t.Add(c); _t.Add(b); _t.Add(d); _t.Add(c);
-                    _t.Add(a); _t.Add(c); _t.Add(b); _t.Add(b); _t.Add(c); _t.Add(d);
                 }
             }
 
@@ -362,6 +407,35 @@ namespace RubberbandRacing.Track
                 foreach (var i in tris) _t.Add(start + i);
             }
 
+            /// <summary>Two intersecting sprays form one drooping bough, with a gap between tiers.</summary>
+            public void Bough(Vector3 root, Vector3 tip, float width, Vector3 radial, Color colour, float tier)
+            {
+                PadUv();
+                var sideways = Vector3.Cross(Vector3.up, radial);
+                var n = (radial + Vector3.up * .61f).normalized;
+                for (int face = -1; face <= 1; face += 2)
+                {
+                    var across = (sideways + Vector3.up * (.52f * face)).normalized * width * .55f;
+                    int first = _v.Count;
+                    for (int j = 0; j < 4; j++)
+                    {
+                        bool end = j >= 2, right = j == 1 || j == 2;
+                        _v.Add((end ? tip : root) + across * (right ? 1 : -1));
+                        _n.Add((n + sideways * (right ? .25f : -.25f)).normalized);
+                        float ao = (end ? .98f : .48f) * (.78f + .32f * tier);
+                        _c.Add(new Color(colour.r * ao, colour.g * ao, colour.b * ao, .34f + .6f * tier));
+                        _uv.Add(new Vector3(right ? 1 : 0, end ? 1 : 0, 1));
+                    }
+                    BothSides(first);
+                }
+            }
+
+            void BothSides(int start)
+            {
+                _t.Add(start); _t.Add(start + 2); _t.Add(start + 1); _t.Add(start); _t.Add(start + 3); _t.Add(start + 2);
+                _t.Add(start); _t.Add(start + 1); _t.Add(start + 2); _t.Add(start); _t.Add(start + 2); _t.Add(start + 3);
+            }
+
             /// <summary>An open cone (a pine tier) with a drooping, slightly wavy rim and a flat underside.</summary>
             public void Cone(Vector3 basePos, float height, float radius, int sides, Vector3 crown, Color color, float tier)
             {
@@ -372,8 +446,8 @@ namespace RubberbandRacing.Track
                 {
                     float a = i * Mathf.PI * 2f / sides + tier * 1.3f;
                     var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                    float wave = 1f + 0.08f * Mathf.Sin(i * 2.5f);
-                    var rim = basePos + dir * radius * wave + Vector3.down * 0.45f;
+                    float wave = 1f + 0.21f * Mathf.Sin((i % sides) * 2.5f + tier * 7f);
+                    var rim = basePos + dir * radius * wave + Vector3.down * (0.48f + 0.43f * Mathf.Sin(5f * a));
                     var slant = (rim - apex).normalized;
                     var normal = Vector3.Cross(Vector3.Cross(Vector3.up, dir), slant).normalized;
                     if (normal.y < 0f) normal = -normal;
@@ -452,8 +526,7 @@ namespace RubberbandRacing.Track
                 }
                 t = nt;
             }
-            // Unity is clockwise-front: the list above is counter-clockwise seen from outside, so flip.
-            for (int i = 0; i < t.Count; i += 3) { int x = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = x; }
+            // The source triangles already face outwards (cross product agrees with the normals).
             verts = v.ToArray();
             tris = t.ToArray();
             _ico[subdiv] = (verts, tris);

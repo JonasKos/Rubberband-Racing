@@ -25,7 +25,8 @@ namespace RubberbandRacing.UI
         };
 
         const string Controls =
-            "BAND  hold LMB, swing and let go to throw · press on your band and pull to tug\n" +
+            "BAND  Hold left click, swing and release. Curve for spin. Drag the band to tug.\n" +
+            "VIEW  Scroll to zoom, drag with the middle mouse button to pan.\n" +
             "CAR  WASD / arrows or a gamepad · R reset to track · Tab spectate · Esc back to your car";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]

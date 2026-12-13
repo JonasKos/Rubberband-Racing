@@ -96,6 +96,7 @@ namespace RubberbandRacing.Dev
                 {
                     var st = world.Stadium.Stands[0];
                     Shoot(name + "_stand", Pose(st.Point(-25f, -28f, 3f), st.Point(st.length * 0.55f, StadiumPlan.StandDepth * 0.4f, 5f)));
+                    Shoot(name + "_crowd", Pose(st.Point(9f, -6f, 4.35f), st.Point(14f, 4f, 5.55f)), 38f);
                 }
                 Vector3 wide = start.position - fwd * 70f + Vector3.up * 38f;
                 Shoot(name + "_wide", Pose(wide, start.position + fwd * 220f));
@@ -113,6 +114,21 @@ namespace RubberbandRacing.Dev
                 Vector3 edge = s.positions[far] + Vector3.right * 30f;
                 edge.y = world.Ground.HeightAt(edge.x, edge.z) + 18f;
                 Shoot(name + "_horizon", Pose(edge, edge + new Vector3(1000f, 30f, 250f)));
+                // The high summits are part of the sky. Inspect from above the circuit so
+                // the woods and balloon paths can be judged against the same mountain face.
+                foreach (ParkToys.Toy toy in Enum.GetValues(typeof(ParkToys.Toy)))
+                {
+                    yield return null;
+                    var along = ParkToys.Direction(toy);
+                    var eye = start.position + Vector3.up * 84f;
+                    var target = eye + along * 1000f + Vector3.up * 107f;
+                    if (toy == ParkToys.Toy.Bear)
+                    {
+                        Shoot(name + "_ridge", Pose(eye, target), 27f);
+                        yield return null;
+                    }
+                    Shoot(name + "_landmark_" + toy, Pose(eye, target), 12.5f);
+                }
 
                 yield return new WaitForSeconds(17f);
                 Shoot(name + "_chase_mid", null);
@@ -124,19 +140,20 @@ namespace RubberbandRacing.Dev
         static Pose Pose(Vector3 from, Vector3 to) => new Pose(from, Quaternion.LookRotation(to - from));
 
         /// <summary>Renders the main camera's view, or a pose, through a temporary copy of the main camera.</summary>
-        void Shoot(string name, Pose? pose)
+        void Shoot(string name, Pose? pose, float fov = 55f)
         {
             var main = Camera.main;
             if (!main) return;
             var go = new GameObject("ShotCam");
             var cam = go.AddComponent<Camera>();
             cam.CopyFrom(main);
+            cam.enabled = false; // This camera is rendered explicitly once.
             var data = go.AddComponent<UniversalAdditionalCameraData>();
             var mainData = main.GetUniversalAdditionalCameraData();
             data.renderPostProcessing = true;
             data.antialiasing = mainData ? mainData.antialiasing : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             data.renderShadows = true;
-            if (pose.HasValue) { go.transform.SetPositionAndRotation(pose.Value.position, pose.Value.rotation); cam.fieldOfView = 55f; }
+            if (pose.HasValue) { go.transform.SetPositionAndRotation(pose.Value.position, pose.Value.rotation); cam.fieldOfView = fov; }
             else go.transform.SetPositionAndRotation(main.transform.position, main.transform.rotation);
             var rt = new RenderTexture(_o.width, _o.height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             cam.targetTexture = rt;

@@ -53,6 +53,31 @@ namespace RubberbandRacing.Tests
         }
 
         [Test]
+        public void TailDisplay_FacesTheChaseCameraAndFitsAllThreeDigits()
+        {
+            for (int lod = 0; lod < 2; lod++)
+            {
+                var mesh = CarModelMeshes.Body(lod);
+                var paint = new System.Collections.Generic.List<Vector4>();
+                mesh.GetUVs(1, paint);
+                var positions = mesh.vertices;
+                var normals = mesh.normals;
+                int corners = 0;
+                for (int i = 0; i < paint.Count; i++)
+                {
+                    if (Mathf.Abs(paint[i].w - 6f) > 0.01f || normals[i].z > -0.8f) continue;
+                    Vector3 p = positions[i];
+                    // These are the shader's three digit cells in local car coordinates.
+                    Assert.GreaterOrEqual(Mathf.Abs(p.x), 1.5f * 0.151f);
+                    Assert.GreaterOrEqual(Mathf.Abs(p.y - 0.728f), 0.083f);
+                    Assert.Less(p.z, -2.69f, "display behind its bezel");
+                    corners++;
+                }
+                Assert.AreEqual(4, corners, $"rear display at LOD {lod}");
+            }
+        }
+
+        [Test]
         public void Body_FitsTheCarAndClearsTheWheels()
         {
             var spec = CarSpec.CreateDefault();
@@ -117,7 +142,7 @@ namespace RubberbandRacing.Tests
                 }
                 else Assert.AreEqual(CarModelMeshes.NoDecalUv, uv[i]);
             }
-            Assert.AreEqual(4 * 4 + 7 * 5, decals, "nose roundel, 2 sidepod numbers, rear wing name, engine cover number (7×5 grid)");
+            Assert.AreEqual(6 * 4 + 7 * 5, decals, "nose roundel, 2 sidepod and 2 endplate numbers, rear wing name, engine cover number (7×5 grid)");
         }
 
         static bool Contains(Rect r, Vector2 p) => p.x >= r.xMin - 1e-4f && p.x <= r.xMax + 1e-4f && p.y >= r.yMin - 1e-4f && p.y <= r.yMax + 1e-4f;

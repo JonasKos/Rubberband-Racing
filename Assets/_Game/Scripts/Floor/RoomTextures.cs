@@ -23,7 +23,7 @@ namespace RubberbandRacing.Floor
         static readonly Color RugRoad = new Color(0.56f, 0.55f, 0.55f);
         static readonly Color RugRoadEdge = new Color(0.50f, 0.49f, 0.49f);
         static readonly Color RugDash = new Color(0.96f, 0.95f, 0.90f);
-        static readonly Color RugWater = new Color(0.62f, 0.77f, 0.85f);
+        static readonly Color RugWater = new Color(0.47f, 0.76f, 0.86f);
         static readonly Color RugBorderCol = new Color(0.42f, 0.62f, 0.66f);
         static readonly Color[] RugHouses =
         {
@@ -95,7 +95,11 @@ namespace RubberbandRacing.Floor
                 {
                     float a = (float)rng.NextDouble() * Mathf.PI * 2f, d = (float)rng.NextDouble() * parkR[p] * 0.75f;
                     var c = parks[p] + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * d;
-                    Disc(px, w, h, ppm, c, 0.035f + 0.02f * (float)rng.NextDouble(), RugTree, 0.006f);
+                    float radius = 0.035f + 0.02f * (float)rng.NextDouble();
+                    var light = new Vector2(-0.24f, 0.27f) * radius;
+                    Disc(px, w, h, ppm, c - light, radius, RugTree * 0.84f, 0.012f);
+                    Disc(px, w, h, ppm, c, radius, RugTree, 0.006f);
+                    Disc(px, w, h, ppm, c + light, radius * 0.63f, Color.Lerp(RugTree, RugPark, 0.62f), 0.006f);
                 }
             }
 
@@ -106,7 +110,15 @@ namespace RubberbandRacing.Floor
                 float t = i / 30f;
                 river.Add(new Vector2(Mathf.Lerp(size.x * 0.55f, size.x, t), Mathf.Lerp(0f, size.y * 0.42f, t) + Mathf.Sin(t * 7f) * 0.06f));
             }
-            Stroke(px, w, h, ppm, river.ToArray(), false, 0.11f, RugWater, 0.012f, null);
+            var water = river.ToArray();
+            Stroke(px, w, h, ppm, water, false, 0.14f, RugDash, 0.012f, null);
+            Stroke(px, w, h, ppm, water, false, 0.11f, RugWater, 0.008f, null);
+            for (int i = 1; i < water.Length; i++)
+            {
+                var c = water[i] + Vector2.up * (i % 2 == 0 ? 0.023f : -0.024f);
+                var half = Vector2.right * (i % 3 == 0 ? 0.021f : 0.012f);
+                Stroke(px, w, h, ppm, new[] { c - half, c + half }, false, 0.006f, Color.Lerp(RugWater, RugDash, 0.62f), 0.003f, null);
+            }
 
             // Roads: an edge, the asphalt, then a dashed centre line.
             var roads = RugRoads(size);
@@ -135,7 +147,10 @@ namespace RubberbandRacing.Floor
                 if (e < bpx)
                 {
                     float n = 0.94f + 0.06f * Mathf.PerlinNoise(x * 0.3f, y * 0.3f);
-                    px[y * w + x] = (e >= bpx - gap - line && e < bpx - gap ? RugDash : RugBorderCol) * n;
+                    bool stripe = e >= bpx - gap - line && e < bpx - gap;
+                    bool check = e < gap * 2 && ((x / gap + y / gap) % 2 == 0);
+                    Color edge = check ? Color.Lerp(RugBorderCol, RugDash, 0.43f) : RugBorderCol;
+                    px[y * w + x] = (stripe ? RugDash : edge) * n;
                 }
             }
             px[0] = Color.white;

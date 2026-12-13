@@ -28,16 +28,16 @@ namespace RubberbandRacing.Look
         [Header("Sun")]
         public Light sun;
         [Tooltip("Sun elevation above the horizon (°).")]
-        public float sunElevation = 52f;
+        public float sunElevation = 23f;
         [Tooltip("Sun compass direction (°).")]
-        public float sunYaw = 135f;
-        public Color sunColor = new Color(1f, 0.95f, 0.86f);
-        public float sunIntensity = 2.1f;
+        public float sunYaw = 22f;
+        public Color sunColor = new Color(1f, 0.9f, 0.775f);
+        public float sunIntensity = 3.05f;
 
         [Header("Ambient (trilight)")]
-        public Color ambientSky = new Color(0.52f, 0.66f, 0.86f);
-        public Color ambientEquator = new Color(0.62f, 0.68f, 0.72f);
-        public Color ambientGround = new Color(0.30f, 0.34f, 0.26f);
+        public Color ambientSky = new Color(0.52f, 0.66f, 0.91f);
+        public Color ambientEquator = new Color(0.58f, 0.66f, 0.78f);
+        public Color ambientGround = new Color(0.27f, 0.29f, 0.25f);
         public float ambientIntensity = 1f;
 
         [Header("Post-processing")]
@@ -96,7 +96,11 @@ namespace RubberbandRacing.Look
                 foreach (var l in FindObjectsByType<Light>())
                     if (l.type == LightType.Directional) { sun = l; break; }
 
-            if (skyMaterial) _sky = new Material(skyMaterial) { name = skyMaterial.name + " (runtime)" };
+            if (skyMaterial)
+            {
+                _sky = new Material(skyMaterial) { name = skyMaterial.name + " (runtime)" };
+                Track.ParkToys.ConfigureSky(_sky);
+            }
             if (profile)
             {
                 // A copy, so the speed effects can change it without touching the asset.
@@ -171,8 +175,11 @@ namespace RubberbandRacing.Look
         public void SetHaze(float amount)
         {
             _haze = Mathf.Clamp01(amount);
-            if (Active) RenderSettings.fogDensity = fogDensity * _haze;
+            if (Active) RenderSettings.fogDensity = HazeDensity;
         }
+
+        // Leave a little more contrast in the wooded slopes, especially during the aerial reveal.
+        float HazeDensity => fogDensity * _haze * 0.94f;
 
         /// <summary>Switch to the circuit look for <paramref name="cam"/> (idempotent).</summary>
         public void Enter(Camera cam)
@@ -190,7 +197,7 @@ namespace RubberbandRacing.Look
             }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = fogDensity * _haze;
+            RenderSettings.fogDensity = HazeDensity;
             RenderSettings.fogColor = hazeColor;
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = ambientSky * ambientIntensity;
@@ -203,7 +210,7 @@ namespace RubberbandRacing.Look
                 sun.color = sunColor;
                 sun.intensity = sunIntensity;
                 sun.shadows = LightShadows.Soft;
-                sun.shadowStrength = 0.85f;
+                sun.shadowStrength = 0.78f;
             }
             ApplyShadows();
             if (_cam)
@@ -391,14 +398,14 @@ namespace RubberbandRacing.Look
                 main.startLifetime = 0.4f;
                 main.startSpeed = 0f;
                 main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.05f);
-                main.startColor = new Color(1f, 1f, 1f, 0.22f);
+                main.startColor = new Color(1f, 1f, 1f, 0.15f);
                 main.maxParticles = 200;
                 main.playOnAwake = false;
                 var shape = _lines.shape;
                 // A ring ahead of the camera; the particles fly past it, spreading outward on screen.
                 shape.shapeType = ParticleSystemShapeType.Circle;
-                shape.radius = 9f;
-                shape.radiusThickness = 0.35f;
+                shape.radius = 14.5f;
+                shape.radiusThickness = 0.17f;
                 shape.position = new Vector3(0f, 0f, 42f);
                 shape.rotation = Vector3.zero;
                 var vel = _lines.velocityOverLifetime;

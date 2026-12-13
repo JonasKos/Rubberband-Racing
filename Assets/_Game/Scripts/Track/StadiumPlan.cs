@@ -27,7 +27,7 @@ namespace RubberbandRacing.Track
         public const float MinGap = 5f, PastGravel = 3f;
         /// <summary>A barrier never comes closer than this (m) to another part of the road's edge.</summary>
         public const float OtherRoadClearance = 3.5f;
-        public const float BannerLength = 6f, BannerHeight = BannerLength / 8f;
+        public const float BannerLength = 6f, BannerHeight = 0.525f;
 
         public struct Banner { public int side, first, panels, brand; }
 

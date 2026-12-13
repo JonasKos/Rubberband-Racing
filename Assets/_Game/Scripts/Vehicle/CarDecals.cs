@@ -4,8 +4,8 @@ namespace RubberbandRacing.Vehicle
 {
     /// <summary>
     /// Paints a car's decal texture (plan M6j livery): the race number in a white roundel, the plain number with a dark
-    /// outline, and the driver's name with an outline, laid out as <see cref="CarModelMeshes"/> maps them. Text uses the
-    /// <see cref="PixelFont"/>, rasterised with exact box coverage (anti-aliased). Pure; the texture wrapper is separate.
+    /// outline, and the driver's name with an outline. Slanted racing numerals follow the engine cover,
+    /// and the compact name strip uses <see cref="PixelFont"/>. The texture wrapper is separate.
     /// </summary>
     public static class CarDecals
     {
@@ -63,7 +63,7 @@ namespace RubberbandRacing.Vehicle
         static void Roundel(Color32[] px, RectInt r, string text)
         {
             float cx = r.x + r.width * 0.5f, cy = r.y + r.height * 0.5f, rad = r.width * 0.5f - 6f;
-            var ink = TextCoverage(text, r.width, r.height, 0.46f, 0.6f);
+            var ink = RaceDigits(text, r.width, r.height, 0.59f, 0.70f);
             for (int y = 0; y < r.height; y++)
                 for (int x = 0; x < r.width; x++)
                 {
@@ -80,7 +80,8 @@ namespace RubberbandRacing.Vehicle
         /// <summary>White text with a dark outline on a transparent background, centred, filling `fill` of the height.</summary>
         static void Outlined(Color32[] px, RectInt r, string text, float fill, float outline)
         {
-            var cov = TextCoverage(text, r.width, r.height, fill, 0.92f);
+            var cov = r == Px(CarModelMeshes.NumberUv) ? RaceDigits(text, r.width, r.height, fill, 0.88f)
+                : TextCoverage(text, r.width, r.height, fill, 0.92f);
             var edge = Dilate(cov, r.width, r.height, outline);
             for (int y = 0; y < r.height; y++)
                 for (int x = 0; x < r.width; x++)
@@ -92,6 +93,45 @@ namespace RubberbandRacing.Vehicle
                     c.a = a;
                     px[(r.y + y) * Size + r.x + x] = c;
                 }
+        }
+
+        // A compact varsity face with cut corners. Each digit occupies 0.66 × 1 units.
+        static float[] RaceDigits(string text, int w, int h, float fill, float maxWidth)
+        {
+            float width = 0.76f * text.Length - 0.1f;
+            float scale = Mathf.Min(h * fill, w * maxWidth / (width + 0.15f));
+            var cov = new float[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                float v = (y + 0.5f - h * 0.5f) / scale + 0.5f;
+                if (v < 0 || v > 1) continue;
+                for (int x = 0; x < w; x++)
+                {
+                    float u = (x + 0.5f - w * 0.5f) / scale + width * 0.5f - (v - 0.5f) * 0.14f;
+                    if (u < 0 || u >= width) continue;
+                    int k = (int)(u / 0.76f);
+                    u -= k * 0.76f;
+                    if (u > 0.66f) continue;
+                    bool left = u < 0.20f, right = u > 0.46f;
+                    bool top = v > 0.813f, mid = Mathf.Abs(0.5f - v) < 0.09f, bottom = v < 0.187f;
+                    bool edge = Mathf.Abs(u - 0.33f) + Mathf.Abs(v - 0.5f) < 0.736f;
+                    bool ink = text[k] switch
+                    {
+                        '1' => u > 0.23f && u < 0.46f || u < 0.24f && v > 0.73f && v < 0.88f + 0.7f * u,
+                        '2' => top || bottom || mid || (v > 0.5f ? right : left),
+                        '3' => top || bottom || mid && u > 0.1f || right,
+                        '4' => right || v > 0.27f && v < 0.46f || left && v > 0.28f,
+                        '5' => top || bottom || mid || (v > 0.5f ? left : right),
+                        '6' => top || bottom || mid || left || right && v < 0.5f,
+                        '7' => top || Mathf.Abs(u - (0.129f + v * 0.5f)) < 0.119f,
+                        '8' => top || bottom || mid || left || right,
+                        '9' => top || bottom || mid || right || left && v > 0.5f,
+                        _ => top || bottom || left || right,
+                    };
+                    if (ink && (edge || text[k] == '7' || text[k] == '4')) cov[y * w + x] = 1f;
+                }
+            }
+            return cov;
         }
 
         /// <summary>Coverage (0..1) of the text in a w × h box: height `fill` of the box, width at most `maxWidth` of it.</summary>

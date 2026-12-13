@@ -29,6 +29,7 @@ Shader "RubberbandRacing/Ground"
 
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        #include "../Sky/RidgeLight.hlsl"
 
         CBUFFER_START(UnityPerMaterial)
             half4 _LawnColor, _OuterColor, _DryTint;
@@ -143,7 +144,8 @@ Shader "RubberbandRacing/Ground"
                 surf.normalTS = half3(0, 0, 1);
 
                 half4 c = UniversalFragmentPBR(input, surf);
-                c.rgb = MixFog(c.rgb, i.fog);
+                float dist = distance(_WorldSpaceCameraPos, i.positionWS);
+                c.rgb = DistantHill(MixFog(c.rgb, i.fog), dist, detail * outer);
                 c.a = 1;
                 return c;
             }

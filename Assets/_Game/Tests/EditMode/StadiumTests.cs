@@ -59,6 +59,60 @@ namespace RubberbandRacing.Tests
         }
 
         [Test]
+        public void MountainReliefs_ReachTheSnowLineAndStaySeparateOnTheSky()
+        {
+            const int size = 128;
+            var axes = new List<Vector3>();
+            foreach (ParkToys.Toy toy in System.Enum.GetValues(typeof(ParkToys.Toy)))
+            {
+                var dir = ParkToys.Direction(toy);
+                Assert.AreEqual(1f, dir.magnitude, .001f);
+                foreach (var axis in axes) Assert.Greater(Vector3.Distance(axis, dir), ParkToys.Span);
+                axes.Add(dir);
+                var relief = ParkToys.Bake(toy, size);
+                float high = 0;
+                int visible = 0;
+                for (int j = 0; j < relief.Length; j++)
+                {
+                    if (relief[j].a == 0) continue;
+                    float up = ParkToys.Centre + ((j / size + .5f) / size - .5f) * ParkToys.Span;
+                    high = Mathf.Max(high, up);
+                    if (up > .09f) visible++;
+                }
+                Assert.That(high, Is.InRange(.129f, .18f), toy.ToString());
+                Assert.Greater(visible, 200, toy.ToString());
+            }
+            Assert.AreEqual(ParkToys.Count, axes.Count);
+        }
+
+        [Test]
+        public void Balloons_AreRepeatableAboveTheTerrainAndOneSmallMesh()
+        {
+            foreach (var b in Tracks())
+            {
+                var mesh = StadiumBalloons.Build(b.g, Color.red, 41).ToMesh("Balloons");
+                var second = StadiumBalloons.Build(b.g, Color.red, 41).ToMesh("Repeat");
+                try
+                {
+                    Assert.AreEqual(1, mesh.subMeshCount);
+                    Assert.That(mesh.triangles.Length / 3, Is.InRange(100, 10000));
+                    var positions = mesh.vertices;
+                    CollectionAssert.AreEqual(positions, second.vertices);
+                    for (int i = 0; i < positions.Length; i += 17)
+                    {
+                        Vector3 p = positions[i];
+                        Assert.Greater(p.y - b.g.HeightAt(p.x, p.z), 35f);
+                    }
+                }
+                finally
+                {
+                    Object.DestroyImmediate(mesh);
+                    Object.DestroyImmediate(second);
+                }
+            }
+        }
+
+        [Test]
         public void Barriers_StayOffTheRoad_AndLineMostOfTheLap()
         {
             float half = S.trackWidth * 0.5f;

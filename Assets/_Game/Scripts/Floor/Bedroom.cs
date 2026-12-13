@@ -56,6 +56,7 @@ namespace RubberbandRacing.Floor
         Volume _volume, _dofVolume;
         VolumeProfile _profile, _dofProfile;
         DepthOfField _dof;
+        float _aimFocus = 1f;
         Light _fill, _sun;
         [Tooltip("Shadow strength of the sun in the room; it fades to none over the dive (sunlight floods in as the room melts away).")]
         public float shadowStrength = 0.9f;
@@ -252,7 +253,10 @@ namespace RubberbandRacing.Floor
             }
             focus = Mathf.Max(0.1f, focus);
             float f = Mathf.Lerp(1f, focalLength, strength * strength) / 1000f;
-            float n = f * f / (Mathf.Max(maxBlur, 1e-4f) * 0.024f * Mathf.Max(focus - f, 1e-3f));
+            // Keep the toy cars and the rug's roads legible behind the band while lining up a throw.
+            _aimFocus = Mathf.MoveTowards(_aimFocus, band && band.State == BandState.InHand ? 1f : 0f, Time.deltaTime * 4f);
+            float blur = maxBlur * Mathf.Lerp(1f, 0.55f, _aimFocus);
+            float n = f * f / (Mathf.Max(blur, 1e-4f) * 0.024f * Mathf.Max(focus - f, 1e-3f));
             _dof.focusDistance.value = focus;
             _dof.focalLength.value = f * 1000f;
             _dof.aperture.value = Mathf.Clamp(n, 1f, 32f);

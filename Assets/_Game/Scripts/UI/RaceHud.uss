@@ -21,6 +21,12 @@
 .pos-block {
     flex-direction: row;
     align-items: flex-start;
+    align-self: flex-start;
+    padding: 0 20px 0 10px;
+    background-color: rgba(10, 14, 26, 0.82);
+    border-top-right-radius: 24px;
+    border-left-width: 5px;
+    border-left-color: rgb(255, 204, 0);
     transition-property: scale, color;
     transition-duration: 0.25s;
     transform-origin: left top;
@@ -210,6 +216,8 @@
     bottom: 16px;
     width: 250px;
     height: 250px;
+    background-color: rgba(10, 14, 26, 0.80);
+    border-radius: 125px;
 }
 
 .rpm {
@@ -234,8 +242,8 @@
 }
 
 .speed-unit {
-    font-size: 15px;
-    color: rgba(255, 255, 255, 0.65);
+    font-size: 17px;
+    color: rgba(255, 255, 255, 0.90);
     padding: 0;
     letter-spacing: 2px;
 }
@@ -264,7 +272,7 @@
     bottom: 24px;
     width: 270px;
     height: 270px;
-    background-color: rgba(10, 14, 26, 0.55);
+    background-color: rgba(10, 14, 26, 0.72);
     border-radius: 12px;
 }
 
@@ -360,20 +368,28 @@
 
 .hint {
     position: absolute;
-    left: 0; right: 0;
-    bottom: 8px;
-    font-size: 14px;
+    left: 50%;
+    translate: -50% 0;
+    bottom: 14px;
+    font-size: 17px;
+    padding: 0 14px;
+    background-color: rgba(10, 14, 26, 0.78);
+    border-radius: 12px;
     -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-Regular.ttf");
     -unity-text-align: middle-center;
-    color: rgba(255, 255, 255, 0.6);
+    color: rgba(255, 255, 255, 0.94);
     text-shadow: 1px 1px 0px rgba(0, 0, 0, 0.6);
 }
 
 .status {
     position: absolute;
-    left: 0; right: 0;
-    bottom: 30px;
+    left: 50%;
+    translate: -50% 0;
+    bottom: 46px;
     font-size: 18px;
+    padding: 0 14px;
+    background-color: rgba(10, 14, 26, 0.82);
+    border-radius: 12px;
     -unity-text-align: middle-center;
     color: rgb(140, 210, 255);
     text-shadow: 1px 1px 0px rgba(0, 0, 0, 0.7);

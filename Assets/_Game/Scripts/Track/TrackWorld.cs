@@ -21,6 +21,7 @@ namespace RubberbandRacing.Track
         public KerbMap Kerbs { get; private set; }
         public GroundSurface Ground { get; private set; }
         public TrackDressing Dressing { get; private set; }
+        public Material RoadMultiply => _art ? _art.racingLine : null;
         public TrackSamples Samples { get; private set; }
         public Color Accent { get; private set; }
         /// <summary>The park's trees and bushes (M6h); null without a foliage material.</summary>
@@ -51,6 +52,8 @@ namespace RubberbandRacing.Track
 
         /// <summary>True once the build has finished (a world from <see cref="BuildRoutine"/> is inactive until then).</summary>
         public bool Ready { get; private set; }
+        /// <summary>Bridge colliders can cross the grid while the circuit rises out of the floor.</summary>
+        public bool GridReady => Ready && Visible && transform.localScale.y >= 1f;
 
         /// <summary>Builds the whole world at once (the track lab, tests). The race builds it over frames with <see cref="BuildRoutine"/>.</summary>
         public static TrackWorld Build(TrackSamples samples, float width, HeightField field, TrackArt art, Transform parent = null, float groundSize = 120000f)
@@ -76,7 +79,7 @@ namespace RubberbandRacing.Track
             public GroundBuilder.Plan groundPlan;
             public TrackMeshBuilder.RoadBuffers road;
             public TrackDetailBuilder.Buf runoff;
-            public StadiumBuilder.Buf barriers, barrierCollider;
+            public StadiumBuilder.Buf barriers, barrierCollider, balloons;
             public StadiumBuilder.Buf[] stands;
             public Color accent;
             public StageTimer timer = new StageTimer();
@@ -100,6 +103,7 @@ namespace RubberbandRacing.Track
                 if (stadium)
                 {
                     (p.barriers, p.barrierCollider) = StadiumBuilder.BarrierBufs(p.stadium, p.accent);
+                    p.balloons = StadiumBalloons.Build(p.ground, p.accent, d.AccentIndex);
                     p.stands = new StadiumBuilder.Buf[p.stadium.Stands.Count];
                     for (int k = 0; k < p.stands.Length; k++) p.stands[k] = StadiumBuilder.StandBuf(p.stadium.Stands[k], p.accent, d.AccentIndex * 13 + k);
                 }
@@ -174,6 +178,7 @@ namespace RubberbandRacing.Track
             var line = Part(o, "RacingLine", TrackDetailBuilder.BuildRacingLine(d), art ? art.racingLine : null);
             var arrows = Part(o, "Arrows", TrackDetailBuilder.BuildArrows(d), art ? art.paintWhite : null);
             var kerbs = Part(o, "Kerbs", TrackDetailBuilder.BuildKerbs(d, deck), art ? art.kerbRed : null, art ? art.kerbWhite : null);
+            world.Tint(kerbs, 0);
             world.AddFades(paint);
             world.AddFades(arrows);
             world.AddFades(kerbs);
@@ -183,7 +188,7 @@ namespace RubberbandRacing.Track
             if (Due()) { sw.Pause(); yield return null; sw.Resume(); if (!world) yield break; }
 
             var bridges = TrackDetailBuilder.BuildBridges(samples, width, world.Ground, deck);
-            var bridgeGo = Part(root.transform, "Bridges", bridges.visual, art ? art.concrete : null, art ? art.paintAccent : null);
+            var bridgeGo = Part(root.transform, "Bridges", bridges.visual, art ? art.concrete : null, art ? art.paintAccent : null, art ? art.paintBlack : null);
             bridgeGo.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
             world.Tint(bridgeGo, 1);
             world.AddFades(bridgeGo);
@@ -290,6 +295,11 @@ namespace RubberbandRacing.Track
             yield return null;
             Part(root, "Signs", StadiumBuilder.BuildSigns(plan), mat).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
             Part(root, "Towers", StadiumBuilder.BuildTowers(plan), mat).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+            Mesh balloons = plans.balloons.ToMesh("TrackBalloons");
+            var bounds = balloons.bounds;
+            bounds.Expand(40f); // shader drift
+            balloons.bounds = bounds;
+            Part(root, "Balloons", balloons, mat);
             yield return null;
             for (int k = 0; k < plan.Stands.Count; k++)
             {
@@ -335,7 +345,7 @@ namespace RubberbandRacing.Track
             for (int s = 0; s < mats.Length; s++)
             {
                 if (!mats[s] || !mats[s].HasProperty(BaseColorId)) continue;
-                bool accent = _art && mats[s] == _art.paintAccent;
+                bool accent = _art && (mats[s] == _art.paintAccent || mats[s] == _art.kerbRed);
                 _fades.Add(new Fade { r = r, slot = s, prop = BaseColorId, from = from, to = accent ? Accent : mats[s].GetColor(BaseColorId) });
             }
         }

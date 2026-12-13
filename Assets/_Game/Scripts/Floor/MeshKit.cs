@@ -80,7 +80,14 @@ namespace RubberbandRacing.Floor
                     Vector3 nn = d.sqrMagnitude > 1e-14f ? d.normalized : n;
                     Vector3 surf = radius > 0f ? c + nn * radius : p;
                     if (radius <= 0f) nn = n;
-                    Vector2 uv = fuv is Rect fr ? new Vector2(fr.xMin + (a + 1f) * 0.5f * fr.width, fr.yMin + (b + 1f) * 0.5f * fr.height) : WhiteUv;
+                    // Keep the print upright when the surface normal changes axis or sign.
+                    Vector2 uv = WhiteUv;
+                    if (fuv is Rect fr)
+                    {
+                        Vector3 up = axis == 1 ? Vector3.forward : Vector3.up;
+                        var across = Vector3.Cross(up, -n);
+                        uv = fr.center + new Vector2(Vector3.Dot(q, across) * fr.width, Vector3.Dot(q, up) * fr.height) * .5f;
+                    }
                     Vert(center + surf, nn, color, uv);
                 }
                 for (int j = 0; j < seg; j++)

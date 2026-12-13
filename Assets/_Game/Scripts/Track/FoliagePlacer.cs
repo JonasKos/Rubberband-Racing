@@ -34,7 +34,7 @@ namespace RubberbandRacing.Track
         /// <summary>Nothing grows closer than this to the centreline (the clean stadium zone).</summary>
         public const float MinRoadDistance = 40f; // M6m round 7: was 55 (the references' woods reach the barriers); gravel ends ≤ 32 m out
         /// <summary>Woods fill in fully this far from the road.</summary>
-        public const float FullDensityDistance = 120f;
+        public const float FullDensityDistance = 98f;
         /// <summary>Jittered grid spacing of the woods (m).</summary>
         public const float Spacing = 30f;
         /// <summary>Clearance (m) kept around every sight-line chord.</summary>
@@ -94,7 +94,7 @@ namespace RubberbandRacing.Track
                     float clumps = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.58f, 0.72f, Mathf.PerlinNoise(x / 210f + off[1].x, z / 210f + off[1].y)));
                     float density = Mathf.Max(woods, clumps * 0.8f);
                     // Thin near the stadium, and fade out where the park flattens into the plain.
-                    density *= Mathf.Lerp(0.5f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(MinRoadDistance, FullDensityDistance, d)));
+                    density *= Mathf.Lerp(0.70f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(MinRoadDistance, FullDensityDistance, d)));
                     float r = Mathf.Max(Mathf.Abs(x - c.x), Mathf.Abs(z - c.y));
                     density *= 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(GroundSurface.FarFadeStart, half, r));
                     if (h2 >= density) continue;
@@ -177,7 +177,7 @@ namespace RubberbandRacing.Track
             return Mathf.Max(Mathf.Max(big, copse * 0.85f), belt * 0.8f);
         }
 
-        /// <summary>Tree lines along stretches of the circuit, on either side, 66–115 m out, with a looser second row.</summary>
+        /// <summary>Tree lines along stretches of the circuit, on either side, 49–85 m out, with a looser second row.</summary>
         static void AddTreeLines(List<FoliageInstance> list, GroundSurface g, TrackSamples t, uint seed, Func<float, float, float, float, bool> clear)
         {
             int count = t.Count;
@@ -191,7 +191,7 @@ namespace RubberbandRacing.Track
                     if (Mathf.PerlinNoise(arc / 700f + sideOff, 0.5f) < 0.47f) continue;
                     // Straight-ish stretches only: around tight bends the offset curve folds over itself.
                     if (Mathf.Abs(t.curvature[k]) > 1f / 260f) continue;
-                    float offset = Mathf.Lerp(66f, 115f, Mathf.PerlinNoise(arc / 1500f + sideOff, 3.7f)); // M6m: closer (was 100–140)
+                    float offset = Mathf.Lerp(49f, 85f, Mathf.PerlinNoise(arc / 1500f + sideOff, 3.7f));
                     bool poplar = Mathf.PerlinNoise(arc / 900f + sideOff, 7.3f) > 0.5f;
                     float h = Hash(k, side, seed + 11);
                     Vector3 p = t.positions[k] + t.rights[k] * (side * offset);
