@@ -105,23 +105,26 @@ Shader "RubberbandRacing/Ground"
 
                 // Mowing stripes on the lawn, anti-aliased and faded out where they get thinner than a few pixels.
                 float2 dir = float2(cos(_StripeAngle), sin(_StripeAngle));
-                float s = dot(xz, dir) / _StripeWidth;
+                float s = dot(xz, dir) * 2.3 / _StripeWidth + (n2-.5)*.23;
                 float w = fwidth(s);
                 float tri = abs(frac(s * 0.5) * 2.0 - 1.0);
                 float stripe = (smoothstep(0.5 - w, 0.5 + w, tri) * 2.0 - 1.0) * saturate(1.0 - w * 3.0);
-                base *= 1.0h + _StripeStrength * stripe * lawn * detail;
+                base *= 1.0h + 1.44h * _StripeStrength * stripe * lawn * detail;
 
                 // Fine grass texture (planar, world space), normalised to its mean as the detail fades.
                 float2 uv = xz / _GrassTiling + float2(n2, n1) * 1.08;
                 half3 tex = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv).rgb;
                 // Cross the grain at a different scale without aligning the two grids.
-                float2 biasUV = float2(.226 * uv.x + .15 * uv.y, -.15 * uv.x + .226 * uv.y);
+                float2 biasUV = float2(1.86 * uv.x + 1.21 * uv.y, -1.21 * uv.x + 1.86 * uv.y);
                 half3 tex2 = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, biasUV + float2(.37,.61)).rgb;
                 tex = lerp(tex, tex2, .32h + .19h * n2);
-                tex *= lerp(half3(1,1,1), half3(1.04,1.14,.95), lawn);
+                half clover = SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, xz / 15.0).r;
+                half3 grass = lerp(half3(.62,.87,1.07),half3(1.26,1.19,.77),smoothstep(.27,.74,clover));
+                tex = lerp(tex, _GrassTexMean.rgb, lawn*.28h);
+                tex *= lerp(half3(1,1,1),grass,lawn);
                 tex = lerp(_GrassTexMean.rgb, tex, detail);
 
-                half3 nTS = UnpackNormalScale(SAMPLE_TEXTURE2D(_GrassNormal, sampler_GrassNormal, uv), _NormalStrength * detail);
+                half3 nTS = UnpackNormalScale(SAMPLE_TEXTURE2D(_GrassNormal, sampler_GrassNormal, uv), _NormalStrength * detail * .65h);
                 float3 N = normalize(i.normalWS);
                 float3 T = normalize(float3(1, 0, 0) - N * N.x);
                 float3 B = cross(T, N);

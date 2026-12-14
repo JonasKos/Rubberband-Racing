@@ -219,7 +219,6 @@ namespace RubberbandRacing.Track
                 }
             }
             BuildBanners(p, b);
-            BuildFences(p, b);
             return (b, col);
         }
 
@@ -231,46 +230,6 @@ namespace RubberbandRacing.Track
             for (int k = 1; k < prof.Length - 1; k++) b.Tri(first, first + k, first + k + 1, facing);
         }
 
-        /// <summary>Catch fences on the barriers in front of the stands: posts every ~4 m, a top rail and thin wires.</summary>
-        static void BuildFences(StadiumPlan p, Buf b)
-        {
-            var t = p.Samples;
-            int n = t.Count;
-            const float Height = 3.2f, Wire = 0.025f;
-            for (int side = 0; side < 2; side++)
-            {
-                var fence = p.Fence[side];
-                if (fence == null) continue;
-                float s = side == 0 ? -1f : 1f;
-                Vector3 Out(int i) { var r = t.rights[i] * s; r.y = 0f; return r.normalized; }
-                float H(int i) => p.Barrier[side][i] == StadiumPlan.BarrierKind.Foam ? StadiumPlan.FoamHeight : StadiumPlan.WallHeight;
-                // On the top of the barrier, 0.15 m in from its road-side face.
-                Vector3 At(int i, float y) => new Vector3(t.positions[i].x, p.BarrierGround[side][i] + H(i) + y, t.positions[i].z) + Out(i) * (p.BarrierOffset[side][i] + 0.15f);
-                float sincePost = 99f;
-                for (int i = 0; i < n; i++)
-                {
-                    int j = (i + 1) % n;
-                    if (!fence[i] || !fence[j] || p.SegmentKind(side, i) == StadiumPlan.BarrierKind.None) { sincePost = 99f; continue; }
-                    Vector3 face = -Out(i);
-                    if (sincePost >= 4f)
-                    {
-                        b.Box(At(i, 0f), Out(i) * 0.05f, Vector3.Cross(Vector3.up, Out(i)) * 0.05f, At(i, -0.05f).y, At(i, Height).y, Steel);
-                        sincePost = 0f;
-                    }
-                    sincePost += t.spacing;
-                    // Wires (thin ribbons facing the road) and a top rail.
-                    for (int w = 1; w <= 6; w++)
-                    {
-                        float y = Height * w / 6f;
-                        float hw = w == 6 ? 0.06f : Wire;
-                        b.Quad(At(i, y - hw), At(j, y - hw), At(i, y + hw), At(j, y + hw), face, w == 6 ? Steel : SteelLight);
-                        b.Quad(At(j, y - hw), At(i, y - hw), At(j, y + hw), At(i, y + hw), -face, w == 6 ? Steel : SteelLight);
-                    }
-                }
-            }
-        }
-
-        /// <summary>Brand panels on the road-side face of concrete walls along straights.</summary>
         /// <summary>Flexible sails clipped to the outside of the start straight barriers.
         /// Each panel uses the same wave phase on both faces so the seams stay closed.</summary>
         public static Mesh StartFlags(StadiumPlan p, float start, bool reversed, Color accent)

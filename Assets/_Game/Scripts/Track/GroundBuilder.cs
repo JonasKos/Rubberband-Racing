@@ -25,6 +25,24 @@ namespace RubberbandRacing.Track
             public MeshData water;
             /// <summary>Lowest ground height built (the horizon plain goes under it).</summary>
             public float minHeight;
+            internal float[] fine;
+            internal Vector2 origin;
+            internal int stride;
+
+            // Match the two rendered triangles in AddChunk. The analytic field can
+            // differ from their interpolation by more than the height of a blade.
+            public float MeshHeight(Vector3 p)
+            {
+                float x = (p.x - origin.x) / FineCell, z = (p.z - origin.y) / FineCell;
+                int i = Mathf.FloorToInt(x), j = Mathf.FloorToInt(z);
+                int k = i + stride * j;
+                x -= i;
+                z -= j;
+                float b = fine[k+1], c = fine[k+stride];
+                return x + z <= 1
+                    ? fine[k]*(1-x-z) + b*x + c*z
+                    : fine[k+stride+1]*(x+z-1) + b*(1-z) + c*(1-x);
+            }
         }
 
         /// <param name="minHeight">Lowest ground height built (the horizon plain goes under it).</param>
@@ -59,6 +77,9 @@ namespace RubberbandRacing.Track
             float x1 = Snap(tr.xMax + Margin, true), z1 = Snap(tr.yMax + Margin, true);
             int fx = Mathf.RoundToInt((x1 - x0) / FineCell), fz = Mathf.RoundToInt((z1 - z0) / FineCell);
             var fine = new float[(fx + 1) * (fz + 1)];
+            plan.fine = fine;
+            plan.origin = new Vector2(x0, z0);
+            plan.stride = fx+1;
             var fineZones = new Color32[fine.Length];
             Vector2 woodsOff = FoliagePlacer.WoodsOffset(g);
             for (int j = 0; j <= fz; j++)

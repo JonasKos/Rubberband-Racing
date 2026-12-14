@@ -28,7 +28,7 @@ namespace RubberbandRacing.Track
         static readonly int ExciteId = Shader.PropertyToID("_RbrCrowdExcite");
         static readonly Color LampRed = new Color(1f, 0.06f, 0.03f) * 9f;
 
-        public static TrackArches Build(Transform parent, StadiumPlan plan, float startDistance, bool reversed, Material material, Color accent, int brand)
+        public static TrackArches Build(Transform parent, StadiumPlan plan, float startDistance, bool reversed, Material material, Color accent, int brand, Material catchNet = null)
         {
             var root = new GameObject("Arches");
             root.transform.SetParent(parent, false);
@@ -42,10 +42,11 @@ namespace RubberbandRacing.Track
             else Destroy(flags);
             for (int j = 0; j < arches._jets.Length; j++)
                 arches._jets[j] = plan.Arch(startDistance + dir * (9 + j * 22), reversed);
-            for (int k = 0; k < 3; k++)
+            var gates = new StadiumPlan.ArchPose[3];
+            for (int k = 0; k < gates.Length; k++)
             {
                 // Sector lines at a third and two thirds of the lap, as LapTracker splits it.
-                var pose = plan.Arch(startDistance + dir * t.length * k / 3f, reversed);
+                var pose = gates[k] = plan.Arch(startDistance + dir * t.length * k / 3f, reversed);
                 var m = StadiumBuilder.BuildArch(pose, accent, k, k == 0 ? Lights : 0, brand);
                 var go = Part(root.transform, k == 0 ? "StartArch" : $"SectorArch{k}", m.structure, material, ShadowCastingMode.On);
                 foreach (var leg in m.legs)
@@ -62,6 +63,13 @@ namespace RubberbandRacing.Track
                     for (int l = 0; l < m.lamps.Length; l++)
                         arches._lamps[l] = Part(go.transform, $"Lamp{l + 1}", m.lamps[l], material, ShadowCastingMode.Off).GetComponent<MeshRenderer>();
                 }
+            }
+            // Fences belong to this start selection, including both sector gates.
+            var fence = CatchFence.Build(plan, gates, accent);
+            if (fence.frame.VertexCount > 0)
+            {
+                Part(root.transform, "Catch fence", fence.frame.ToMesh("TrackFence"), material, ShadowCastingMode.On);
+                if (catchNet) Part(root.transform, "Woven panels", fence.net.ToMesh("TrackWire"), catchNet, ShadowCastingMode.Off);
             }
             arches.SetStartLights(0, false);
             arches.Apply();

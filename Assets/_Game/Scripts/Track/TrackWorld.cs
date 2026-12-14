@@ -79,13 +79,14 @@ namespace RubberbandRacing.Track
             public GroundBuilder.Plan groundPlan;
             public TrackMeshBuilder.RoadBuffers road;
             public TrackDetailBuilder.Buf runoff;
+            public VergeRenderer.Patches verges;
             public StadiumBuilder.Buf barriers, barrierCollider, balloons, wheel;
             public StadiumBuilder.Buf[] stands;
             public Color accent;
             public StageTimer timer = new StageTimer();
 
             /// <summary>Makes every plan, in parallel where they don't depend on each other.</summary>
-            public static Plans Make(TrackSamples samples, float width, HeightField field, Color[] accents, bool stadium, bool foliage)
+            public static Plans Make(TrackSamples samples, float width, HeightField field, Color[] accents, bool stadium, bool foliage, bool verge)
             {
                 var p = new Plans();
                 var t = p.timer;
@@ -112,6 +113,7 @@ namespace RubberbandRacing.Track
                 p.road = road.Result;
                 p.runoff = runoff.Result;
                 p.groundPlan = ground.Result;
+                if (verge) p.verges = VergeRenderer.Plan(p.stadium, p.groundPlan, p.deck, p.runoff);
                 if (trees != null) p.foliage = trees.Result;
                 t.Lap("the rest");
                 return p;
@@ -142,7 +144,8 @@ namespace RubberbandRacing.Track
             // ── Worker thread: the plans and the big buffers. ──
             var accents = art && art.accents != null ? (Color[])art.accents.Clone() : null;
             bool stadiumArt = art && art.dressing, foliageArt = art && art.foliage;
-            var task = Task.Run(() => Plans.Make(samples, width, field, accents, stadiumArt, foliageArt));
+            bool verge = art && art.verge && SystemInfo.supportsInstancing;
+            var task = Task.Run(() => Plans.Make(samples, width, field, accents, stadiumArt, foliageArt, verge));
             sw.Lap("start");
             sw.Pause();
             while (!task.IsCompleted) yield return null;
@@ -240,6 +243,8 @@ namespace RubberbandRacing.Track
             // Trees and bushes (M6h), on the ground so they follow it in the swell, clear of the stands.
             if (foliageArt && plans.foliage != null)
                 world.Foliage = FoliageRenderer.Create(world._ground.transform, plans.foliage, art.foliage, world);
+            if (plans.verges != null)
+                world._ground.AddComponent<VergeRenderer>().Init(world, plans.verges, art);
             world._plain = GroundBuilder.BuildPlain(root.transform, world.Ground, groundMat, groundSize);
             sw.Lap("foliage");
 
@@ -444,7 +449,7 @@ namespace RubberbandRacing.Track
             Arches = null;
             if (_archMaterial)
             {
-                Arches = TrackArches.Build(_overlays ? _overlays : transform, Stadium, startDistance, reversed, _archMaterial, Accent, Dressing.AccentIndex);
+                Arches = TrackArches.Build(_overlays ? _overlays : transform, Stadium, startDistance, reversed, _archMaterial, Accent, Dressing.AccentIndex, _art.catchNet);
                 foreach (var r in Arches.GetComponentsInChildren<Renderer>(true)) r.enabled = Visible;
             }
             _fades.RemoveAll(f => !f.r);

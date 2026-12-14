@@ -317,14 +317,22 @@ namespace RubberbandRacing.Track
                     if (deck != null && (deck[i] || deck[j])) on = false;
                     return on ? 0 : -1;
                 }
+                // Supply distance from the road in metres for the raked lines.
+                // Keep the aggregate UVs planar even where the trap tapers.
+                var widths = new Color[n];
+                for (int i = 0; i < n; i++) widths[i] = new Color(w[i], 0, 0);
                 for (int k = 0; k < Across; k++)
                 {
-                    if (side == 1) b.Ribbon(rails[k], rails[k + 1], Sub);
-                    else b.Ribbon(rails[k + 1], rails[k], Sub);
+                    int a = side == 1 ? k : k+1, z = side == 1 ? k+1 : k;
+                    b.Ribbon(rails[a], rails[z], Sub, colours: widths, uA: a / (float)Across, uB: z / (float)Across);
                 }
             }
             // Planar UVs (4 m per tile): the width varies, so ribbon UVs would stretch.
-            for (int i = 0; i < b.v.Count; i++) b.uv[i] = new Vector2(b.v[i].x, b.v[i].z) * 0.25f;
+            for (int i = 0; i < b.v.Count; i++)
+            {
+                b.col[i] = new Color(b.col[i].r * b.uv[i].x, b.col[i].r * (1-b.uv[i].x), 0);
+                b.uv[i] = new Vector2(b.v[i].x, b.v[i].z) * 0.25f;
+            }
             return b;
         }
 

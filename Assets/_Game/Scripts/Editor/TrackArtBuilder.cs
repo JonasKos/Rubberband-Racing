@@ -71,6 +71,7 @@ namespace RubberbandRacing.EditorTools
             art.foliage = Foliage();
             art.water = Water(noise);
             art.dressing = Dressing();
+            ConfigureVerge(art);
             // What the details fade in from at the dive's swap (M6f): colour maths in linear space, tint × texture mean.
             Color roadMean = Mean(asphaltA), gravelMean = Mean(gravelA);
             Color roadLin = road.GetColor("_BaseColor").linear, grassLin = art.grass ? art.grass.GetColor("_BaseColor").linear : new Color(0.05f, 0.15f, 0.03f);
@@ -79,6 +80,27 @@ namespace RubberbandRacing.EditorTools
             EditorUtility.SetDirty(art);
             AssetDatabase.SaveAssets();
             return artPath;
+        }
+
+        public static void ConfigureVerge(TrackArt art)
+        {
+            Material Bind(string path)
+            {
+                var shader = AssetDatabase.LoadAssetAtPath<Shader>(path + ".shader");
+                var material = LoadOrCreate(path + ".mat", shader);
+                material.shader = shader;
+                EditorUtility.SetDirty(material);
+                return material;
+            }
+            art.verge = Bind(TerrainFolder + "/Verge");
+            art.verge.enableInstancing = true;
+            art.vergeContact = Bind(TerrainFolder + "/VergeContact");
+            art.vergeContact.enableInstancing = true;
+            art.catchNet = Bind(TracksideFolder + "/CatchNet");
+            art.gravel.shader = AssetDatabase.LoadAssetAtPath<Shader>(Folder + "/Runoff.shader");
+            art.gravel.SetTexture("_NoiseTex", art.ground.GetTexture("_NoiseTex"));
+            EditorUtility.SetDirty(art.gravel);
+            EditorUtility.SetDirty(art);
         }
 
         /// <summary>Average linear colour of a texture (read from its PNG, so it needn't be readable).</summary>

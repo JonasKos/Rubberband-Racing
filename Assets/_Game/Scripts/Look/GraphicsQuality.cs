@@ -53,6 +53,8 @@ namespace RubberbandRacing.Look
             public int sunlightSamples = 24;
             public int sunlightDownsample = 3;
             public bool roadReflections = true;
+            /// <summary>Range in metres of instanced grass, flowers and loose gravel.</summary>
+            public float vergeDistance = 52f;
         }
 
         public static readonly Preset[] Presets =
@@ -64,6 +66,7 @@ namespace RubberbandRacing.Look
                 shadowDistance = 250f, shadowCascades = 2, antialiasing = AntialiasingMode.FastApproximateAntialiasing,
                 antialiasingQuality = AntialiasingQuality.Low, motionBlur = false,
                 sunlightSamples = 0, roadReflections = false,
+                vergeDistance = 0f,
                 foliageDensity = 0.45f, foliageDistance = 2200f, foliageNearLod = 200f, foliageShadowDistance = 90f, floorDepthOfField = false, reflectionResolution = 64,
             },
             new Preset
@@ -71,6 +74,7 @@ namespace RubberbandRacing.Look
                 name = "Medium", shadowmapResolution = 2048, softShadowQuality = 1, ambientOcclusion = AmbientOcclusion.Off, lodBias = 1.5f, anisotropic = 2,
                 shadowDistance = 400f, shadowCascades = 3, antialiasingQuality = AntialiasingQuality.Medium,
                 sunlightSamples = 14, sunlightDownsample = 4, roadReflections = false,
+                vergeDistance = 31f,
                 foliageDensity = 0.7f, foliageDistance = 3800f, foliageNearLod = 270f, foliageShadowDistance = 150f,
             },
             new Preset { name = "High", softShadowQuality = 2 },
@@ -78,6 +82,7 @@ namespace RubberbandRacing.Look
             {
                 name = "Ultra", shadowmapResolution = 4096, lodBias = 3f, ambientOcclusion = AmbientOcclusion.Full,
                 sunlightSamples = 40, sunlightDownsample = 2,
+                vergeDistance = 76f,
                 shadowDistance = 900f, foliageNearLod = 600f, foliageShadowDistance = 400f, reflectionResolution = 256,
             },
         };

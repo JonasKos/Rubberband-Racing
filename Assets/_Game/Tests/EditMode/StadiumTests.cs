@@ -243,6 +243,112 @@ namespace RubberbandRacing.Tests
         }
 
         [Test]
+        public void CatchFence_LeavesTheStartAndBothSectorsClearInEitherDirection()
+        {
+            foreach (var b in Tracks())
+            {
+                int idx = -1;
+                for (int side=0; side<2 && idx<0; side++)
+                    for (int i=3; i<b.t.Count-3; i++)
+                    {
+                        var f = b.plan.Fence[side];
+                        if (!f[i-3] || !f[i] || !f[i+3]) continue;
+                        idx = i;
+                        break;
+                    }
+                if (idx<0) continue;
+                foreach (bool reversed in new[] { false, true })
+                {
+                    var gates = new StadiumPlan.ArchPose[3];
+                    for (int k=0; k<3; k++)
+                        gates[k] = b.plan.Arch((idx+.3f)*b.t.spacing+(reversed ? -1 : 1)*b.t.length*k/3f, reversed);
+                    var fence = CatchFence.Build(b.plan, gates, Color.blue);
+                    foreach (var part in new[] { fence.frame, fence.net })
+                    {
+                        var mesh = part.ToMesh("Fence");
+                        try
+                        {
+                            Assert.Greater(mesh.vertexCount,0);
+                            var vertices = mesh.vertices;
+                            var indices = mesh.triangles;
+                            foreach (var gate in gates)
+                            {
+                                // Test complete triangle extents, including cables
+                                // which can straddle a gate with both ends outside.
+                                for (int i=0; i<indices.Length; i+=3)
+                                {
+                                    Vector3 a = vertices[indices[i]] - gate.centre;
+                                    if (a.sqrMagnitude>Mathf.Pow(Mathf.Max(gate.left,gate.rightLeg)+12,2)) continue;
+                                    Vector3 c = vertices[indices[i+1]] - gate.centre;
+                                    Vector3 d = vertices[indices[i+2]] - gate.centre;
+                                    float u = Vector3.Dot(a,gate.forward), v = Vector3.Dot(c,gate.forward), w = Vector3.Dot(d,gate.forward);
+                                    if (Mathf.Min(u,Mathf.Min(v,w))>1.4f || Mathf.Max(u,Mathf.Max(v,w))< -1.4f) continue;
+                                    float x = Vector3.Dot(a,gate.right);
+                                    if (x>=-gate.left-1 && x<=gate.rightLeg+1 && a.y>=-3 && a.y<=9)
+                                        Assert.Fail($"Fence overlaps arch on {b.name}, reversed={reversed} at {a}");
+                                }
+                            }
+                        }
+                        finally { Object.DestroyImmediate(mesh); }
+                    }
+                }
+                return;
+            }
+            Assert.Fail("No fenced straight to test");
+        }
+
+        [Test]
+        public void Verges_FollowGroundTrianglesAndAvoidBridgeDecks()
+        {
+            foreach (var b in Tracks())
+            {
+                var runoff = TrackDetailBuilder.RunoffBuf(b.plan.Dressing,b.g,b.deck);
+                if (runoff.v.Count == 0) continue;
+                var terrain = GroundBuilder.MakePlan(b.g);
+                foreach (var chunk in terrain.chunks)
+                {
+                    if (!chunk.mesh.name.StartsWith("TrackGroundFine")) continue;
+                    var v = chunk.mesh.vertices;
+                    var t = chunk.mesh.triangles;
+                    for (int i=0; i<t.Length; i+=213)
+                    {
+                        Vector3 p = (v[t[i]]+v[t[i+1]]+v[t[i+2]])/3;
+                        Assert.AreEqual(p.y,terrain.MeshHeight(p),.002f);
+                    }
+                }
+                var patches = VergeRenderer.Plan(b.plan,terrain,b.deck,runoff);
+                Assert.Greater(patches.grass.Count,0);
+                Assert.Greater(patches.gravel.Count,0);
+                Assert.IsTrue(runoff.col.Exists(c => c.r>1 || c.g>1), "Preserve distances in metres");
+                var bridge = new bool[b.t.Count];
+                System.Array.Fill(bridge,true);
+                var empty = VergeRenderer.Plan(b.plan,terrain,bridge,TrackDetailBuilder.RunoffBuf(b.plan.Dressing,b.g,bridge));
+                Assert.AreEqual(0,empty.grass.Count+empty.gravel.Count);
+                return;
+            }
+            Assert.Fail("No gravel trap to test");
+        }
+
+        [Test]
+        public void VergeGeometry_HasBuriedRootsAndVisibleTips()
+        {
+            var contacts = new StadiumBuilder.Buf();
+            foreach (var mesh in new[] { VergeMeshes.Turf(contacts), VergeMeshes.Stones(contacts) })
+            {
+                try
+                {
+                    Assert.Less(mesh.bounds.min.y,0);
+                    Assert.That(mesh.bounds.max.y,Is.InRange(.02f,.26f));
+                    Assert.Less(mesh.triangles.Length/3,5000);
+                    Assert.AreEqual(mesh.vertexCount,mesh.uv.Length);
+                    Assert.AreEqual(mesh.vertexCount,mesh.colors.Length);
+                }
+                finally { Object.DestroyImmediate(mesh); }
+            }
+            Assert.Greater(contacts.VertexCount,0);
+        }
+
+        [Test]
         public void Plan_IsDeterministic_AndMeshesBuild()
         {
             foreach (var b in Tracks())
