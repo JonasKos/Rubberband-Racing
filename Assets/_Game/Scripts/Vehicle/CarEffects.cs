@@ -1,5 +1,8 @@
+using RubberbandRacing.Look;
 using RubberbandRacing.Track;
+using Unity.Mathematics;
 using UnityEngine;
+using Random = UnityEngine.Random;
 
 namespace RubberbandRacing.Vehicle
 {
@@ -42,7 +45,10 @@ namespace RubberbandRacing.Vehicle
 
         CarFeel _feel;
         CarController _car;
-        ParticleSystem _ps, _sparks, _flames;
+        CarModel _model;
+        ParticleSystem _ps, _sparks, _flames, _spray;
+        Unity.Mathematics.Random _sprayRandom;
+        readonly float[] _sprayDebt = new float[2];
         TrailRenderer[] _trails;
         Vector3 _lastPos;
         float _sparkDebt;
@@ -53,6 +59,8 @@ namespace RubberbandRacing.Vehicle
         {
             _feel = GetComponent<CarFeel>();
             _car = GetComponent<CarController>();
+            _model = GetComponent<CarModel>();
+            _sprayRandom = new Unity.Mathematics.Random(0x71cf33u);
             _ps = BuildParticles();
             if (sparkMaterial) _sparks = BuildSparks();
             if (flameMaterial) _flames = BuildFlames();
@@ -133,6 +141,8 @@ namespace RubberbandRacing.Vehicle
             }
             float dt = Time.fixedDeltaTime;
             PlankSparks(dt);
+            var look = CircuitLook.Instance;
+            bool wetRoad = look && look.Active && look.Preset != null && look.Preset.roadReflections;
             Skidmarks marks = null;
             Vector3 fwd = transform.forward;
             for (int i = 0; i < 4; i++)
@@ -150,6 +160,9 @@ namespace RubberbandRacing.Vehicle
                     continue;
                 }
 
+                if (wetRoad && i >= 2 && !w.onKerb && speed > 13f)
+                    Spray(i - 2, w, speed, dt);
+
                 float k = Mathf.InverseLerp(markThreshold, 1f, w.slip);
                 if (k <= 0f) { _lastMark[i] = -1; continue; }
                 if (skidMaterial)
@@ -160,6 +173,71 @@ namespace RubberbandRacing.Vehicle
                 }
                 Emit(i, smokeRate * k * dt, w, smokeColor, 1.5f, 2.4f);
             }
+        }
+
+        // The two broadest octaves of RoadReflection.hlsl. The tread averages out
+        // the much smaller grain. This is a visual property only, independent of grip.
+        static float PoolHash(float2 cell)
+        {
+            float3 p = math.frac(cell.xyx * new float3(.1031f, .1030f, .0973f));
+            p += math.dot(p, p.yzx + 33.33f);
+            return math.frac((p.x + p.y) * p.z);
+        }
+
+        static float PoolNoise(float2 p)
+        {
+            float2 q = math.floor(p);
+            float2 u = math.smoothstep(0f, 1f, math.frac(p));
+            return math.lerp(math.lerp(PoolHash(q), PoolHash(q + new float2(1,0)), u.x),
+                             math.lerp(PoolHash(q + new float2(0,1)), PoolHash(q + 1), u.x), u.y);
+        }
+
+        void Spray(int side, CarFeel.Wheel wheel, float speed, float dt)
+        {
+            if (!sparkMaterial) return;
+            float2 ground = new float2(wheel.point.x, wheel.point.z);
+            float pool = PoolNoise(ground * .36f) * .54f + PoolNoise(ground * .91f) * .28f + .09f;
+            float k = math.smoothstep(.43f, .62f, pool) * Mathf.InverseLerp(13f, 63f, speed);
+            _sprayDebt[side] += k * 90f * dt;
+            if (_sprayDebt[side] < 1f) return;
+            if (!_spray)
+            {
+                _spray = NewSystem("Tyre spray", sparkMaterial, 64, out var renderer);
+                var main = _spray.main;
+                main.gravityModifier = 1.3f;
+                var size = _spray.sizeOverLifetime;
+                size.enabled = true;
+                size.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 1, 1, 0));
+                renderer.renderMode = ParticleSystemRenderMode.Stretch;
+                renderer.velocityScale = .007f;
+                renderer.lengthScale = 1.5f;
+                _spray.Play();
+            }
+
+            Vector3 outwards = transform.right * (side == 0 ? -1 : 1);
+            while (_sprayDebt[side] >= 1f)
+            {
+                _sprayDebt[side] -= 1f;
+                var drop = new ParticleSystem.EmitParams
+                {
+                    position = wheel.point + .08f * wheel.normal + outwards * _sprayRandom.NextFloat(-.13f,.17f),
+                    velocity = wheel.velocity * _sprayRandom.NextFloat(.18f,.52f) +
+                        outwards * _sprayRandom.NextFloat(.7f,4.2f) + wheel.normal * _sprayRandom.NextFloat(1.5f,5f),
+                    startLifetime = _sprayRandom.NextFloat(.09f,.21f),
+                    startSize = _sprayRandom.NextFloat(.016f,.049f),
+                    startColor = new Color(.72f,.86f,1f,.36f),
+                };
+                _spray.Emit(drop, 1);
+            }
+            // Reuse the soft tyre flipbook for the broad, short-lived plume.
+            var mist = new ParticleSystem.EmitParams
+            {
+                position = wheel.point + .16f * wheel.normal + .13f * outwards,
+                velocity = .34f * wheel.velocity + 1.6f * outwards + wheel.normal * 1.3f,
+                startColor = new Color(.8f,.91f,1f,.16f * k),
+                startSize = .86f, startLifetime = .28f,
+            };
+            _ps.Emit(mist, 1);
         }
 
         ParticleSystem NewSystem(string name, Material mat, int max, out ParticleSystemRenderer r)
@@ -257,7 +335,7 @@ namespace RubberbandRacing.Vehicle
                 // The wing ends 3.4 m ahead of the chase camera. Keep the wake clear of it.
                 t.time = 0.026f;
                 t.minVertexDistance = 0.4f;
-                t.widthMultiplier = 0.021f;
+                t.widthMultiplier = 0.032f;
                 t.widthCurve = AnimationCurve.Linear(0f, 1f, 1f, 0.2f);
                 t.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 t.receiveShadows = false;
@@ -276,7 +354,8 @@ namespace RubberbandRacing.Vehicle
             bool jumped = (p - _lastPos).sqrMagnitude > 30f * 30f;
             _lastPos = p;
             float k = _feel.Visible ? Mathf.InverseLerp(trailSpeed.x, trailSpeed.y, _feel.ForwardSpeed) : 0f;
-            var c = new Color(1f, 1f, 1f, 0.18f * k);
+            var c = Color.Lerp(_model ? _model.PrimaryColor : flameColor, new Color(.85f, .94f, 1f), .53f);
+            c.a = .38f * k;
             foreach (var t in _trails)
             {
                 if (jumped) t.Clear();

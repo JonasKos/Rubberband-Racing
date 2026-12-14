@@ -203,8 +203,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: aa0d4adcef467464eaf056f32f6cffae, type: 3}
   m_Name: 
   m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.CameraControl.FloorCameraController
-  overviewOffset: {x: 0, y: 0.3, z: -0.45}
-  overviewLookAhead: {x: 0, y: 0, z: 0.9}
+  overviewOffset: {x: 0, y: 0.25, z: -0.51}
+  overviewLookAhead: {x: 0, y: 0, z: 1.275}
   focusPitch: 68
   minFocusRadius: 0.07
   framing: 1.35
@@ -737,23 +737,24 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Floor.Bedroom
   room: {fileID: 2100000, guid: f74bd10cab3f3cc409fdbb2c659f6792, type: 2}
+  playmat: {fileID: 2800000, guid: 43c35225b13545e42809cafcdad16379, type: 3}
   contactShadow: {fileID: 2100000, guid: 8a2ffdf3e85d39640a93b545d52b3529, type: 2}
-  sunElevation: 34
-  sunYaw: 72
-  sunColor: {r: 1, g: 0.86, b: 0.68, a: 1}
-  sunIntensity: 2.2
-  ambientSky: {r: 0.78, g: 0.74, b: 0.7, a: 1}
-  ambientEquator: {r: 0.7, g: 0.6, b: 0.5, a: 1}
+  sunElevation: 32
+  sunYaw: 99
+  sunColor: {r: 1, g: 0.89, b: 0.74, a: 1}
+  sunIntensity: 1.75
+  ambientSky: {r: 0.67, g: 0.74, b: 0.86, a: 1}
+  ambientEquator: {r: 0.78, g: 0.7, b: 0.65, a: 1}
   ambientGround: {r: 0.42, g: 0.32, b: 0.24, a: 1}
   ambientIntensity: 1.05
   fillIntensity: 0.6
   bloom: 0.35
-  warmth: 14
-  vignette: 0.22
-  saturation: 6
+  warmth: 6
+  vignette: 0.25
+  saturation: 2
   focalLength: 50
   maxBlur: 0.022
-  shadowStrength: 0.9
+  shadowStrength: 0.96
 --- !u!1 &1905075489
 GameObject:
   m_ObjectHideFlags: 0
@@ -911,15 +912,15 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Look.CircuitLook
   skyMaterial: {fileID: 2100000, guid: 76dffb2d3c247ff4fb817fe912758e44, type: 2}
-  hazeColor: {r: 0.78, g: 0.86, b: 0.94, a: 1}
+  hazeColor: {r: 0.83, g: 0.88, b: 0.95, a: 1}
   fogDensity: 0.00026
   sun: {fileID: 1905075490}
-  sunElevation: 23
+  sunElevation: 17.5
   sunYaw: 22
-  sunColor: {r: 1, g: 0.9, b: 0.775, a: 1}
-  sunIntensity: 3.05
-  ambientSky: {r: 0.52, g: 0.66, b: 0.91, a: 1}
-  ambientEquator: {r: 0.58, g: 0.66, b: 0.78, a: 1}
+  sunColor: {r: 1, g: 0.845, b: 0.679, a: 1}
+  sunIntensity: 3.97
+  ambientSky: {r: 0.48, g: 0.66, b: 0.95, a: 1}
+  ambientEquator: {r: 0.57, g: 0.68, b: 0.86, a: 1}
   ambientGround: {r: 0.27, g: 0.29, b: 0.25, a: 1}
   ambientIntensity: 1
   profile: {fileID: 11400000, guid: 101e97c89a25a154687e8b145940c393, type: 2}

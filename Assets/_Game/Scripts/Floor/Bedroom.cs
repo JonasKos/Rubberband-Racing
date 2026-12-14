@@ -22,6 +22,8 @@ namespace RubberbandRacing.Floor
         [Header("Materials")]
         [Tooltip("RubberbandRacing/Room: copied per surface with its generated texture.")]
         public Material room;
+        [Tooltip("Illustrated throw surface. Leave empty for a procedurally drawn town.")]
+        public Texture2D playmat;
         [Tooltip("RubberbandRacing/ContactShadow: the soft shadow under the bands.")]
         public Material contactShadow;
 
@@ -58,6 +60,7 @@ namespace RubberbandRacing.Floor
         DepthOfField _dof;
         float _aimFocus = 1f;
         Light _fill, _sun;
+        ParticleSystem _dust;
         [Tooltip("Shadow strength of the sun in the room; it fades to none over the dive (sunlight floods in as the room melts away).")]
         public float shadowStrength = 0.9f;
         Camera _cam;
@@ -81,6 +84,42 @@ namespace RubberbandRacing.Floor
         {
             // The player's hand: a cartoon hand cursor (hidden while the race hides the floor).
             if (!HandCursor.Instance && BandToyManager.Instance) BandToyManager.Instance.gameObject.AddComponent<HandCursor>();
+            var look = CircuitLook.Instance;
+            if (look && look.speedLineMaterial) WindowDust(look.speedLineMaterial);
+        }
+
+        // Fine specks picked out by the shaft of sunlight. Stay behind the hand and
+        // close to the floor, with no emission in the overhead transition.
+        void WindowDust(Material material)
+        {
+            var go = new GameObject("Window dust");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(-.65f, .43f, .19f);
+            _dust = go.AddComponent<ParticleSystem>();
+            _dust.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = _dust.main;
+            main.startSize = new ParticleSystem.MinMaxCurve(.003f, .012f);
+            main.startSpeed = 0;
+            main.startLifetime = 4f;
+            main.startColor = new Color(1f, .91f, .66f, .62f);
+            main.prewarm = true;
+            main.maxParticles = 64;
+            var em = _dust.emission;
+            em.rateOverTime = 16;
+            var shape = _dust.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(1.68f, .75f, 1.49f);
+            var vel = _dust.velocityOverLifetime;
+            vel.enabled = true;
+            vel.x = new ParticleSystem.MinMaxCurve(.02f, .106f);
+            vel.y = new ParticleSystem.MinMaxCurve(-.027f, .043f);
+            vel.z = new ParticleSystem.MinMaxCurve(-.054f, .033f);
+            var size = _dust.sizeOverLifetime;
+            size.enabled = true;
+            size.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(
+                new Keyframe(0, 0), new Keyframe(.48f, 1), new Keyframe(1, 0)));
+            go.GetComponent<ParticleSystemRenderer>().sharedMaterial = material;
+            _dust.Play();
         }
 
         void OnDestroy()
@@ -115,12 +154,14 @@ namespace RubberbandRacing.Floor
             floorMat.SetTexture("_DetailMap", weave);
             floorMat.SetFloat("_DetailScale", 40f);
             floorMat.SetFloat("_DetailStrength", 0.12f);
+            floorMat.SetTexture("_FloorShade", Owned(RoomTextures.FloorShade(p)));
+            floorMat.SetVector("_RoomRect", new Vector4(p.room.xMin, p.room.yMin, 1 / p.room.width, 1 / p.room.height));
 
-            var rugMat = Owned(new Material(room) { name = "Rug", mainTexture = Owned(RoomTextures.Rug(p.rugSize)) });
+            var rugMat = Owned(new Material(room) { name = "Rug", mainTexture = playmat ? playmat : Owned(RoomTextures.Rug(p.rugSize)) });
             rugMat.SetFloat("_MorphSurface", 1f);
             rugMat.SetTexture("_DetailMap", weave);
             rugMat.SetFloat("_DetailScale", 160f);
-            rugMat.SetFloat("_DetailStrength", 0.22f);
+            rugMat.SetFloat("_DetailStrength", 0.28f);
 
             var wallMat = Owned(new Material(room) { name = "Wallpaper", mainTexture = Owned(RoomTextures.Wallpaper()) });
 
@@ -170,7 +211,7 @@ namespace RubberbandRacing.Floor
             _fill = go.AddComponent<Light>();
             _fill.type = LightType.Point;
             _fill.range = 7f;
-            _fill.color = new Color(1f, 0.85f, 0.7f);
+            _fill.color = new Color(0.86f, 0.91f, 1f);
             _fill.intensity = fillIntensity;
             _fill.shadows = LightShadows.None;
         }
@@ -221,6 +262,11 @@ namespace RubberbandRacing.Floor
             var look = CircuitLook.Instance;
             float circuit = look ? (look.Active ? 1f : look.BlendAmount) : 0f;
             if (_volume) _volume.weight = 1f - circuit;
+            if (_dust)
+            {
+                var size = _dust.sizeOverLifetime;
+                size.sizeMultiplier = 1 - circuit;
+            }
             if (_fill) { _fill.enabled = circuit < 1f; _fill.intensity = fillIntensity * (1f - circuit); }
             // Before the swap the lawn would sit in the room's shadow (walls, ceiling) and pop into sun at the swap: the
             // room's shadow fades out with the circuit's light coming in. (The circuit sets its own strength at the swap,
@@ -255,7 +301,7 @@ namespace RubberbandRacing.Floor
             float f = Mathf.Lerp(1f, focalLength, strength * strength) / 1000f;
             // Keep the toy cars and the rug's roads legible behind the band while lining up a throw.
             _aimFocus = Mathf.MoveTowards(_aimFocus, band && band.State == BandState.InHand ? 1f : 0f, Time.deltaTime * 4f);
-            float blur = maxBlur * Mathf.Lerp(1f, 0.55f, _aimFocus);
+            float blur = maxBlur * Mathf.Lerp(1f, 0.32f, _aimFocus);
             float n = f * f / (Mathf.Max(blur, 1e-4f) * 0.024f * Mathf.Max(focus - f, 1e-3f));
             _dof.focusDistance.value = focus;
             _dof.focalLength.value = f * 1000f;

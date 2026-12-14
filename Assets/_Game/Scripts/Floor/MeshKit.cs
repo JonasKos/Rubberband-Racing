@@ -204,6 +204,25 @@ namespace RubberbandRacing.Floor
             Quad(center - r - up, center + r - up, center + r + up, center - r + up, uv, color);
         }
 
+        /// <summary>A smooth fabric surface. Samples just outside the seams give matching edge normals.</summary>
+        public void Fabric(int cols, int rows, System.Func<float, float, Vector3> point, Rect print, Color tint)
+        {
+            for (int j = 0; j <= rows; j++)
+            for (int i = 0; i <= cols; i++)
+            {
+                float u = i / (float)cols, v = j / (float)rows;
+                float t = Mathf.Clamp(v, .001f, .999f);
+                var du = point(u + .008f,t) - point(u - .008f,t);
+                var dv = point(u,t + .008f) - point(u,t - .008f);
+                int a = Vert(point(u,v), Vector3.Cross(dv,du).normalized, tint,
+                    print.min + Vector2.Scale(print.size, new Vector2(u,v)));
+                if (i == 0 || j == 0) continue;
+                int b = a - cols - 1;
+                tris.Add(b - 1); tris.Add(a - 1); tris.Add(a);
+                tris.Add(b - 1); tris.Add(a); tris.Add(b);
+            }
+        }
+
         /// <summary>Sets the uv of the vertices added since <paramref name="fromVertex"/> by planar projection (for a textured face).</summary>
         public void ProjectUv(int fromVertex, System.Func<Vector3, Vector2> project)
         {

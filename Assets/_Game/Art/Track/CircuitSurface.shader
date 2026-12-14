@@ -14,6 +14,44 @@ Shader "RubberbandRacing/CircuitSurface"
     SubShader
     {
         Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" "Queue"="Geometry" }
+        HLSLINCLUDE
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        CBUFFER_START(UnityPerMaterial)
+            float4 _BaseMap_ST;
+            half4 _BaseColor;
+            half _Smoothness, _BumpScale;
+        CBUFFER_END
+        TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+        TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
+        TEXTURECUBE(_RbrSkyCube); SAMPLER(sampler_RbrSkyCube);
+        float _RbrGroundDetail;
+
+        struct Input
+        {
+            float3 p : POSITION;
+            float3 n : NORMAL;
+            float2 uv : TEXCOORD0;
+        };
+        struct Interpolators
+        {
+            float4 positionCS : SV_POSITION;
+            float3 positionWS : TEXCOORD0;
+            float3 normalWS : TEXCOORD1;
+            float2 uv : TEXCOORD2;
+            float fog : TEXCOORD3;
+        };
+        Interpolators vert(Input i)
+        {
+            Interpolators o;
+            o.positionWS = TransformObjectToWorld(i.p);
+            o.positionCS = TransformWorldToHClip(o.positionWS);
+            o.normalWS = TransformObjectToWorldNormal(i.n);
+            o.uv = i.uv;
+            o.fog = ComputeFogFactor(o.positionCS.z);
+            return o;
+        }
+        ENDHLSL
+
         Pass
         {
             Name "ForwardLit"
@@ -32,39 +70,6 @@ Shader "RubberbandRacing/CircuitSurface"
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
-            CBUFFER_START(UnityPerMaterial)
-                float4 _BaseMap_ST;
-                half4 _BaseColor;
-                half _Smoothness, _BumpScale;
-            CBUFFER_END
-            TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
-            TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
-            float _RbrGroundDetail;
-
-            struct Input
-            {
-                float3 p : POSITION;
-                float3 n : NORMAL;
-                float2 uv : TEXCOORD0;
-            };
-            struct Interpolators
-            {
-                float4 positionCS : SV_POSITION;
-                float3 positionWS : TEXCOORD0;
-                float3 normalWS : TEXCOORD1;
-                float2 uv : TEXCOORD2;
-                float fog : TEXCOORD3;
-            };
-            Interpolators vert(Input i)
-            {
-                Interpolators o;
-                o.positionWS = TransformObjectToWorld(i.p);
-                o.positionCS = TransformWorldToHClip(o.positionWS);
-                o.normalWS = TransformObjectToWorldNormal(i.n);
-                o.uv = i.uv;
-                o.fog = ComputeFogFactor(o.positionCS.z);
-                return o;
-            }
             // Thin features fade into their area average instead of flickering at grazing angles.
             float Pin(float coord, float width)
             {
@@ -98,6 +103,13 @@ Shader "RubberbandRacing/CircuitSurface"
                 float finish = smoothstep(0.085, 0.29, edge);
                 half3 clay = lerp(half3(0.689,0.689,0.689), aggregate, 0.31);
                 half3 color = _BaseColor.rgb * clay * half3(0.98,1.01,1.035);
+                // Blue graphite aggregate with directional polishing from the tyres.
+                // The inset shoulder rule and ticks give a speed reference.
+                float striation = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv * float2(7.4, .15)).r - .69;
+                float rail = Pin(edge - .109, .0018);
+                float ticks = Pin(edge - .096, .007) * Pin(uv.y * 2.0 + edge * 2.1, .088);
+                color *= lerp(1, half3(.34,.414,.49) * (1 + striation * .66), fade);
+                color += fade * (.17 * rail + .27 * ticks);
                 color *= 1.0 + fade * ((grain - 0.69) * 0.40 - joint * 0.46 + bevel * 0.17
                                       - border * 0.16 - contact * 0.13);
                 InputData input = (InputData)0;
@@ -113,16 +125,39 @@ Shader "RubberbandRacing/CircuitSurface"
                 SurfaceData surf = (SurfaceData)0;
                 surf.albedo = color;
                 surf.normalTS = half3(0,0,1);
-                surf.smoothness = saturate(_Smoothness + fade * (0.10 + finish * 0.107 +
+                surf.smoothness = saturate(_Smoothness + fade * (0.135 + finish * 0.12 + .38 * striation +
                     (grain - 0.69) * 0.46 - 0.22 * joint - 0.15 * contact));
                 surf.occlusion = 1;
                 surf.alpha = 1;
                 half3 rgb = UniversalFragmentPBR(input, surf).rgb;
+                // Preserve the road markings through the bright solar reflection.
+                half peak = max(rgb.r, max(rgb.g, rgb.b));
+                rgb *= rcp(1 + .92 * max(peak - .44, 0));
+                // A cool clear sealer catches the shape of the sky beyond the grid's probe.
+                float3 view = input.viewDirectionWS;
+                half fresnel = pow(1 - saturate(dot(view, n)), 3);
+                float3 refDir = reflect(-view, n);
+                half3 sky = SAMPLE_TEXTURECUBE_LOD(_RbrSkyCube, sampler_RbrSkyCube, refDir, 2.7).rgb;
+                rgb += min(sky, 1.4) * fresnel * fade * (.11 + striation * .35) * (.4 + .6 * finish);
                 // The bedroom ribbon and the flattened circuit have different light probes and
                 // shadow casters. Give them the same unlit finish at the frame of the scale swap.
                 rgb = lerp(_BaseColor.rgb * 0.79, rgb, smoothstep(0.0, 0.65, fade));
                 return half4(MixFog(rgb, i.fog),1);
             }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "Road clear coat"
+            Tags { "LightMode"="CircuitReflection" }
+            ZTest Equal ZWrite Off
+            Blend One OneMinusSrcAlpha
+            ColorMask RGB
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment Coat
+            #include "RoadReflection.hlsl"
             ENDHLSL
         }
         UsePass "Universal Render Pipeline/Lit/ShadowCaster"

@@ -15,6 +15,8 @@ Shader "RubberbandRacing/Room"
         _DetailMap ("Detail (multiplier around 0.5)", 2D) = "grey" {}
         _DetailScale ("Detail repeats per metre", Float) = 150
         _DetailStrength ("Detail strength", Range(0, 2)) = 0
+        [NoScaleOffset] _FloorShade ("Toy contact", 2D) = "white" {}
+        [HideInInspector] _RoomRect ("Room mapping", Vector) = (0,0,0,0)
         _MorphSurface ("Morph: 1 = surface becomes grass, 0 = flattens", Range(0, 1)) = 0
     }
     SubShader
@@ -26,6 +28,7 @@ Shader "RubberbandRacing/Room"
 
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
+            float4 _RoomRect;
             half4 _BaseColor;
             float _DetailScale;
             half _DetailStrength;
@@ -33,6 +36,7 @@ Shader "RubberbandRacing/Room"
         CBUFFER_END
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
         TEXTURE2D(_DetailMap); SAMPLER(sampler_DetailMap);
+        TEXTURE2D(_FloorShade); SAMPLER(sampler_FloorShade);
 
         float4 _RbrMorph;
         half4 _RbrMorphGrass;
@@ -156,6 +160,24 @@ Shader "RubberbandRacing/Room"
                 surf.normalTS = half3(0, 0, 1);
 
                 half4 c = UniversalFragmentPBR(input, surf);
+                // Warm bounce on the weave around the pool of window light. Cool the far
+                // corners, and give the spreading grass a brief, irregular edge of gold.
+                float3 local = TransformWorldToObject(i.positionWS);
+                float2 offset = (local.xz - float2(-0.6, 0.23)) * float2(0.84, 1.24);
+                half light = exp2(-dot(offset, offset));
+                half floorMask = (1 - k) * _MorphSurface;
+                c.rgb *= lerp(1, lerp(half3(.86,.89,1), half3(1.14,1.04,.96), light), floorMask);
+                c.rgb += floorMask * light * half3(.067,.035,.007);
+                if (_RoomRect.z > 0)
+                {
+                    float2 uv = (local.xz - _RoomRect.xy) * _RoomRect.zw;
+                    half shade = SAMPLE_TEXTURE2D(_FloorShade, sampler_FloorShade, uv).r;
+                    float2 wall = min(uv, 1 - uv);
+                    shade *= lerp(.51, 1, smoothstep(0, .075, min(wall.x, wall.y)));
+                    c.rgb *= lerp(1, shade, floorMask);
+                }
+                half edge = saturate(1 - abs(k * 2 - 1));
+                c.rgb += _MorphSurface * edge * edge * half3(1.4,.72,.13);
                 c.rgb = MixFog(c.rgb, i.fog);
                 c.a = 1;
                 return c;

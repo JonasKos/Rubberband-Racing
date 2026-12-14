@@ -113,6 +113,39 @@ namespace RubberbandRacing.Tests
         }
 
         [Test]
+        public void FestivalWheel_UsesDryGroundAwayFromEveryRoadAndOneMesh()
+        {
+            int sites = 0;
+            foreach (var b in Tracks())
+            {
+                if (b.plan.Wheel is not StadiumPlan.WheelSite site) continue;
+                sites++;
+                var hub = site.hub;
+                Assert.GreaterOrEqual(Nearest(b.t, hub), 84.99f, b.name);
+                Assert.IsTrue(b.plan.Blocked(hub.x, hub.z));
+                if (b.g.Lakes != null) Assert.GreaterOrEqual(b.g.Lakes.ShoreGap(hub.x, hub.z), 40);
+                Assert.AreEqual(1f, site.axis.magnitude, .001f);
+                Assert.AreEqual(0f, site.axis.y, .001f);
+                var repeat = StadiumPlan.Plan(b.plan.Dressing, b.g, b.deck);
+                Assert.AreEqual(site, repeat.Wheel.Value);
+            }
+            Assert.Greater(sites, 0);
+            var wheel = FestivalWheel.Build().ToMesh("TestWheel");
+            try
+            {
+                Assert.AreEqual(1, wheel.subMeshCount);
+                Assert.Less(wheel.vertexCount, 32000);
+                var motion = new List<Vector4>();
+                wheel.GetUVs(1, motion);
+                var hinges = new HashSet<Vector2>();
+                foreach (var v in motion)
+                    if (v.x == -4) hinges.Add(new Vector2(v.y, v.z));
+                Assert.AreEqual(24, hinges.Count);
+            }
+            finally { Object.DestroyImmediate(wheel); }
+        }
+
+        [Test]
         public void Barriers_StayOffTheRoad_AndLineMostOfTheLap()
         {
             float half = S.trackWidth * 0.5f;

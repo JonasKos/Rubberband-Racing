@@ -36,14 +36,15 @@ namespace RubberbandRacing.Band
         public float thinning = 1.6f;
 
         [Header("Contact shadow (M6k)")]
-        [Tooltip("Width of the soft shadow strip under the band, × the band's width.")]
+        [Tooltip("Width of the soft shadow under the band, × the band's width.")]
         public float shadowWidth = 3.2f;
         [Tooltip("Height above the floor (m) at which the shadow has faded out.")]
         public float shadowFadeHeight = 0.02f;
-        /// <summary>Set by the bedroom: the multiply material for the contact shadow (none = no shadow strip).</summary>
+        /// <summary>Set by the bedroom: the multiply material for the contact shadow (none = no contact shadow).</summary>
         public static Material ContactShadowMaterial;
 
         Mesh _mesh, _shadow;
+        Vector3[] _curve;
         Vector3[] _shadowVerts;
         Color[] _shadowColors;
         MeshRenderer _shadowRenderer;
@@ -118,6 +119,8 @@ namespace RubberbandRacing.Band
             _rollTarget = new float[nodes];
             _rollTmp = new float[nodes];
             _noiseSeed = Random.Range(0f, 100f);
+            nodes *= 2; // one interpolated ring halfway between each pair of physics samples
+            _curve = new Vector3[nodes];
             _verts = new Vector3[nodes * sides];
             _normals = new Vector3[nodes * sides];
             _tris = new int[nodes * sides * 6];
@@ -155,17 +158,19 @@ namespace RubberbandRacing.Band
                 _shadowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 _shadowRenderer.receiveShadows = false;
             }
-            _shadowVerts = new Vector3[nodes * 2];
-            _shadowColors = new Color[nodes * 2];
-            var uv = new Vector2[nodes * 2];
+            _shadowVerts = new Vector3[nodes * 4];
+            _shadowColors = new Color[nodes * 4];
+            var uv = new Vector2[nodes * 4];
             var tris = new int[nodes * 6];
             for (int i = 0; i < nodes; i++)
             {
-                uv[i * 2] = new Vector2(0f, 0f);
-                uv[i * 2 + 1] = new Vector2(1f, 0f);
-                int a = i * 2, b = ((i + 1) % nodes) * 2;
-                tris[i * 6] = a; tris[i * 6 + 1] = b; tris[i * 6 + 2] = a + 1;
-                tris[i * 6 + 3] = a + 1; tris[i * 6 + 4] = b; tris[i * 6 + 5] = b + 1;
+                int a = i * 4;
+                uv[a] = Vector2.zero;
+                uv[a + 1] = Vector2.right;
+                uv[a + 2] = Vector2.up;
+                uv[a + 3] = Vector2.one;
+                tris[i * 6] = a; tris[i * 6 + 1] = a + 2; tris[i * 6 + 2] = a + 1;
+                tris[i * 6 + 3] = a + 1; tris[i * 6 + 4] = a + 2; tris[i * 6 + 5] = a + 3;
             }
             _shadow.Clear();
             _shadow.vertices = _shadowVerts;
@@ -174,29 +179,29 @@ namespace RubberbandRacing.Band
             _shadow.triangles = tris;
         }
 
-        // A soft dark strip on the floor under each node, fading as the band lifts off.
+        // Integrate a soft circular footprint along the strand. Weight by local length so
+        // doubled samples and tight hairpins don't produce dark seams or folded triangles.
         void UpdateShadow(Vector3[] nodes, Vector3 origin)
         {
-            if (_shadowVerts == null || _shadowVerts.Length != nodes.Length * 2) return;
             int n = nodes.Length;
-            float half = width * shadowWidth * 0.5f;
+            if (_shadowVerts == null || _shadowVerts.Length != n * 4) return;
+            float radius = Mathf.Max(.0001f, width * shadowWidth * .5f);
+            var right = Vector3.right * radius;
+            var front = Vector3.forward * radius;
             for (int i = 0; i < n; i++)
             {
-                Vector3 prev = nodes[(i - 1 + n) % n] - nodes[i], next = nodes[(i + 1) % n] - nodes[i];
-                prev.y = next.y = 0f;
-                Vector3 t = next - prev;
-                Vector3 side = t.sqrMagnitude > 1e-12f ? new Vector3(t.z, 0f, -t.x).normalized : Vector3.right;
-                Vector3 p = new Vector3(nodes[i].x, 0.0002f, nodes[i].z) - origin;
-
-                // Under the fingertips the inside edge can fold back and draw dark spikes.
-                // Keep its projection just short of either adjacent segment's midpoint.
-                float bend = Vector3.Dot(side, next);
-                float limit = 0.46f * Mathf.Min(prev.sqrMagnitude, next.sqrMagnitude);
-                float inner = Mathf.Abs(bend) * half > limit ? limit / Mathf.Abs(bend) : half;
-                _shadowVerts[i * 2] = p - side * (bend < 0f ? inner : half);
-                _shadowVerts[i * 2 + 1] = p + side * (bend > 0f ? inner : half);
+                Vector3 p = new Vector3(nodes[i].x, .0002f, nodes[i].z) - origin;
+                int v = i * 4;
+                _shadowVerts[v] = p - right - front;
+                _shadowVerts[v + 1] = p + right - front;
+                _shadowVerts[v + 2] = p - right + front;
+                _shadowVerts[v + 3] = p + right + front;
+                Vector3 span = nodes[(i + 1) % n] - nodes[(i + n - 1) % n];
+                span.y = 0;
                 float a = Mathf.Clamp01(1f - (nodes[i].y - contactHeight) / shadowFadeHeight);
-                _shadowColors[i * 2] = _shadowColors[i * 2 + 1] = new Color(0f, 0f, 0f, a * a);
+                float weight = Mathf.Min(1f, span.magnitude * .5f / radius);
+                var color = new Color(0, 0, 0, a * a * weight);
+                _shadowColors[v] = _shadowColors[v + 1] = _shadowColors[v + 2] = _shadowColors[v + 3] = color;
             }
             _shadow.vertices = _shadowVerts;
             _shadow.colors = _shadowColors;
@@ -211,21 +216,38 @@ namespace RubberbandRacing.Band
 
         void LateUpdate()
         {
-            // The strip follows the band's own renderer (hidden for the dive, the vote's hidden bands…).
+            // The contact shadow follows the band's own renderer (hidden for the dive, the vote's hidden bands…).
             if (_shadowRenderer && _renderer) _shadowRenderer.enabled = _renderer.enabled && _renderer.gameObject.activeInHierarchy;
+        }
+
+        // Closed Catmull-Rom midpoints retain every grip and crossing. Bound the offset
+        // at a compressed fold and prevent the interpolated strip from dipping into the rug.
+        void SampleCurve(Vector3[] nodes)
+        {
+            int n = nodes.Length;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 a = nodes[(i + n - 1) % n], b = nodes[i], c = nodes[(i + 1) % n], d = nodes[(i + 2) % n];
+                var offset = ((b - a) + (c - d)) * .0625f;
+                var mid = (b + c) * .5f + Vector3.ClampMagnitude(offset, .125f * (c - b).magnitude);
+                mid.y = Mathf.Max(mid.y, Mathf.Min(b.y, c.y));
+                _curve[2 * i] = b;
+                _curve[2 * i + 1] = mid;
+            }
         }
 
         /// <summary>Rebuilds the ribbon from world-space node positions. restSegment is used for the stretch look.</summary>
         public void UpdateMesh(Vector3[] nodes, float restSegment)
         {
-            int n = nodes.Length;
-            if (n != _nodeCount) Allocate(n);
+            if (nodes.Length != _nodeCount) Allocate(nodes.Length);
             UpdateRoll(nodes);
+            SampleCurve(nodes);
+            int n = _curve.Length;
             Vector3 origin = transform.position;
 
             for (int i = 0; i < n; i++)
             {
-                Vector3 prev = nodes[(i - 1 + n) % n], next = nodes[(i + 1) % n];
+                Vector3 prev = _curve[(i - 1 + n) % n], next = _curve[(i + 1) % n];
                 Vector3 tangent = next - prev;
                 float segLen = tangent.magnitude * 0.5f;
                 tangent = segLen > 1e-7f ? tangent / (segLen * 2f) : Vector3.forward;
@@ -236,18 +258,20 @@ namespace RubberbandRacing.Band
                 side0.Normalize();
                 Vector3 up0 = Vector3.Cross(tangent, side0);
                 // …then rolled about the tangent: a flat strip twists up onto its edge in tight bends.
-                float roll = _roll[i];
+                int sample = i / 2;
+                float roll = _roll[sample];
+                if ((i & 1) != 0) roll = (roll + _roll[(sample + 1) % _nodeCount]) * .5f;
                 float cr = Mathf.Cos(roll), sr = Mathf.Sin(roll);
                 Vector3 side = side0 * cr + up0 * sr;
                 Vector3 up = up0 * cr - side0 * sr;
 
-                float strain = Mathf.Max(0f, segLen / restSegment - 1f);
+                float strain = Mathf.Max(0f, segLen * 2f / restSegment - 1f);
                 float scale = Mathf.Pow(1f / (1f + strain), 0.5f * thinning);
                 float hw = width * 0.5f * scale, ht = thickness * 0.5f * scale;
 
                 // Rest the rolled cross-section on the floor: its lowest point sits where the strand touches.
                 float halfHeight = Mathf.Sqrt(hw * hw * sr * sr + ht * ht * cr * cr);
-                Vector3 center = nodes[i] + Vector3.up * (halfHeight - contactHeight);
+                Vector3 center = _curve[i] + Vector3.up * (halfHeight - contactHeight);
 
                 for (int s = 0; s < sides; s++)
                 {
@@ -262,7 +286,7 @@ namespace RubberbandRacing.Band
             _mesh.vertices = _verts;
             _mesh.normals = _normals;
             _mesh.RecalculateBounds();
-            UpdateShadow(nodes, origin);
+            UpdateShadow(_curve, origin);
         }
     }
 }

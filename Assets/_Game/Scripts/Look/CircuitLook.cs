@@ -54,6 +54,9 @@ namespace RubberbandRacing.Look
 
         public static CircuitLook Instance { get; private set; }
         public bool Active { get; private set; }
+        internal float Haze => _haze;
+        internal GraphicsQuality.Preset Preset { get; private set; }
+        internal Vector3 CloudField { get; private set; }
         /// <summary>How far the lighting and post have blended from the floor's towards the circuit's (0..1).</summary>
         public float BlendAmount { get; private set; }
 
@@ -100,6 +103,7 @@ namespace RubberbandRacing.Look
             {
                 _sky = new Material(skyMaterial) { name = skyMaterial.name + " (runtime)" };
                 Track.ParkToys.ConfigureSky(_sky);
+                CloudField = new Vector3(_sky.GetFloat("_CloudScale"), _sky.GetFloat("_CloudSpeed"), _sky.GetFloat("_CloudCover"));
             }
             if (profile)
             {
@@ -354,8 +358,9 @@ namespace RubberbandRacing.Look
 
         void ApplyShadows()
         {
+            Preset = GraphicsQuality.Current;
             if (!_urp) return;
-            var q = GraphicsQuality.Current;
+            var q = Preset;
             float d = q.shadowDistance;
             Vector3 ends = GraphicsQuality.CascadeEnds(d, q.shadowCascades) / d;
             _urp.shadowDistance = d;

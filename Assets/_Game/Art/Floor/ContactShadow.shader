@@ -1,5 +1,4 @@
-// A soft contact shadow under the rubber band (plan M6k): a flat strip on the rug, darkening what is under it.
-//   vertex colour a = strength (fades as the band lifts off), uv0.x = 0..1 across the strip (soft edges)
+// Soft footprints under the rubber. Vertex alpha includes spacing and the fade as the strand lifts.
 Shader "RubberbandRacing/ContactShadow"
 {
     Properties
@@ -37,9 +36,10 @@ Shader "RubberbandRacing/ContactShadow"
             }
             half4 frag(Varyings i) : SV_Target
             {
-                float x = abs(i.uv.x * 2.0 - 1.0);
-                half a = i.color.a * (1.0 - smoothstep(0.0, 1.0, x)) * _Darkness;
-                return half4((1.0 - a).xxx, 1);
+                float2 p = i.uv * 2 - 1;
+                half falloff = saturate(1 - dot(p,p));
+                half transmission = exp2(-2.28 * _Darkness * i.color.a * falloff * falloff * falloff);
+                return half4(transmission.xxx, 1);
             }
             ENDHLSL
         }

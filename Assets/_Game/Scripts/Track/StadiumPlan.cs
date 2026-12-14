@@ -75,6 +75,11 @@ namespace RubberbandRacing.Track
         public List<Sign> Signs { get; } = new List<Sign>();
         public List<Stand> Stands { get; } = new List<Stand>();
         public List<Tower> Towers { get; } = new List<Tower>();
+        public struct WheelSite
+        {
+            public Vector3 hub, axis;
+        }
+        public WheelSite? Wheel { get; private set; }
 
         GroundSurface _ground;
         SectionGrid _grid;
@@ -90,6 +95,7 @@ namespace RubberbandRacing.Track
             p.PlanBanners();
             p.PlanSigns();
             p.PlanStands();
+            p.PlanWheel();
             return p;
         }
 
@@ -451,10 +457,47 @@ namespace RubberbandRacing.Track
             return u > -margin && u < s.length + margin && v > -margin && v < StandDepth + margin;
         }
 
-        /// <summary>Areas the dressing occupies, which the foliage keeps clear of (stands with a margin, towers).</summary>
+        // Try the ends of each grandstand in priority order. Aim the wheel diagonally
+        // down the straight so drivers can see its face before they reach the stands.
+        void PlanWheel()
+        {
+            if (_ground == null) return;
+            foreach (var s in Stands)
+            for (int row = 0; row < 4; row++)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float past = row < 2 ? 84 : 26;
+                Vector3 p = s.Point(side > 0 ? s.length + past : -past, 86 + 40 * (row % 2), 0);
+                if (_grid.Nearest(p, -1, 0, 85) < 85) continue;
+                bool occupied = false;
+                foreach (var other in Stands)
+                    if (InStand(other, p, 59)) { occupied = true; break; }
+                if (occupied || (_ground.Lakes != null && _ground.Lakes.ShoreGap(p.x, p.z) < 40)) continue;
+                float low = GroundAt(p), high = low;
+                for (int i = 0; i < 12; i++)
+                {
+                    float a = Mathf.PI * i / 6;
+                    float y = GroundAt(p + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 44);
+                    low = Mathf.Min(low, y);
+                    high = Mathf.Max(high, y);
+                }
+                if (high - low > 15) continue;
+                p.y = high + FestivalWheel.HubHeight;
+                Wheel = new WheelSite { hub = p, axis = (s.outward + s.along * side * 1.8f).normalized };
+                return;
+            }
+        }
+
+        /// <summary>Areas the dressing occupies, which the foliage keeps clear of.</summary>
         public bool Blocked(float x, float z)
         {
             var p = new Vector3(x, 0f, z);
+            if (Wheel is WheelSite wheel)
+            {
+                var d = p - wheel.hub;
+                d.y = 0;
+                if (d.sqrMagnitude < 54 * 54 && Mathf.Abs(Vector3.Dot(d, wheel.axis)) < 21) return true;
+            }
             foreach (var s in Stands)
             {
                 var o = s.origin;

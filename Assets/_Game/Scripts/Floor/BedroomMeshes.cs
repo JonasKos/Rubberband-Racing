@@ -8,7 +8,7 @@ namespace RubberbandRacing.Floor
     /// using the props atlas for letters and drawings). Simple rounded forms, soft colours, a little gloss: toys, not
     /// realism. Pure (no scene objects), so it is EditMode-tested. Coordinates are relative to the rug's centre.
     /// </summary>
-    public static class BedroomMeshes
+    public static partial class BedroomMeshes
     {
         public const float FloorY = -0.004f;     // planks sit under the rug, which has a little thickness
         public const float WallThickness = 0.12f;
@@ -107,6 +107,7 @@ namespace RubberbandRacing.Floor
         {
             var k = new MeshKit();
             RoomTrim(k, p);
+            WallDecor(k, p);
             foreach (var prop in p.props)
             {
                 k.Push(new Vector3(prop.position.x, 0f, prop.position.y), Quaternion.Euler(0f, prop.yaw, 0f));
@@ -119,6 +120,7 @@ namespace RubberbandRacing.Floor
                     case BedroomPlan.Kind.BlockTower: BlockTower(k); break;
                     case BedroomPlan.Kind.Blocks: Blocks(k); break;
                     case BedroomPlan.Kind.Bear: Bear(k); break;
+                    case BedroomPlan.Kind.Marshal: Marshal(k); break;
                     case BedroomPlan.Kind.Ball: Ball(k); break;
                     case BedroomPlan.Kind.ToyCar: ToyCar(k, prop.variant); break;
                     case BedroomPlan.Kind.Crayons: Crayons(k); break;
@@ -194,13 +196,11 @@ namespace RubberbandRacing.Floor
             k.RoundedBox(new Vector3(0f, 0.55f, 1.0f), new Vector3(1.04f, 1.1f, 0.06f), 0.03f, frame, 3);
             k.RoundedBox(new Vector3(0f, 0.38f, -1.0f), new Vector3(1.04f, 0.6f, 0.06f), 0.03f, frame, 3);
             k.RoundedBox(new Vector3(0f, 0.42f, 0f), new Vector3(0.94f, 0.18f, 1.92f), 0.05f, S(0.95f, 0.95f, 0.97f, 0.1f), 4);
-            var duvet = S(0.48f, 0.66f, 0.92f, 0.08f);
-            k.RoundedBox(new Vector3(0f, 0.53f, -0.22f), new Vector3(1.06f, 0.1f, 1.42f), 0.05f, duvet, 5);
-            k.RoundedBox(new Vector3(-0.53f, 0.38f, -0.22f), new Vector3(0.06f, 0.36f, 1.4f), 0.03f, duvet, 4);
-            k.RoundedBox(new Vector3(0.53f, 0.38f, -0.22f), new Vector3(0.06f, 0.36f, 1.4f), 0.03f, duvet, 4);
+            Quilt(k);
             k.RoundedBox(new Vector3(0f, 0.55f, 0.56f), new Vector3(1.0f, 0.06f, 0.18f), 0.03f, S(0.98f, 0.98f, 0.98f, 0.1f), 3); // sheet fold
             k.RoundedBox(new Vector3(0f, 0.6f, 0.78f), new Vector3(0.62f, 0.14f, 0.34f), 0.06f, S(0.98f, 0.86f, 0.9f, 0.1f), 5);
-            k.Sphere(new Vector3(0.22f, 0.66f, 0.62f), new Vector3(0.22f, 0.12f, 0.22f), S(0.99f, 0.82f, 0.3f, 0.1f), 5);
+            StarPillow(k, new Vector3(.14f, .745f, .66f), -14f, 1f);
+            BedTrim(k);
         }
 
         static void Shelf(MeshKit k)
@@ -223,7 +223,9 @@ namespace RubberbandRacing.Floor
                 while (x < end)
                 {
                     float bw = 0.025f + 0.03f * (float)rng.NextDouble(), bh = 0.2f + 0.1f * (float)rng.NextDouble();
-                    k.RoundedBox(new Vector3(x + bw * 0.5f, y + bh * 0.5f, -0.02f), new Vector3(bw, bh, 0.2f), 0.003f, spines[rng.Next(spines.Length)], 1);
+                    var spine = spines[rng.Next(spines.Length)];
+                    k.RoundedBox(new Vector3(x + bw * 0.5f, y + bh * 0.5f, -0.02f), new Vector3(bw, bh, 0.2f), 0.003f, spine, 2);
+                    BookDetails(k, x + bw * .5f, y, bw, bh);
                     x += bw + 0.002f;
                 }
                 // A leaning book at the end of the row.
@@ -238,7 +240,7 @@ namespace RubberbandRacing.Floor
             k.Push(new Vector3(0.32f, shelves[1] + t * 0.5f, -0.02f), Quaternion.Euler(0f, -20f, 0f));
             BlockStack(k, 3, 7);
             k.Pop();
-            k.Sphere(new Vector3(0.36f, shelves[2] + 0.09f, -0.02f), Vector3.one * 0.15f, S(0.9f, 0.35f, 0.35f, 0.4f), 5);
+            PrizeShelf(k, shelves[2] + t * .5f, h);
             // A globe on top.
             float top = h;
             k.Cylinder(new Vector3(-0.3f, top, -0.02f), new Vector3(-0.3f, top + 0.02f, -0.02f), 0.07f, 16, S(0.3f, 0.3f, 0.35f, 0.5f));
@@ -256,9 +258,10 @@ namespace RubberbandRacing.Floor
             var paint = S(0.45f, 0.72f, 0.62f, 0.45f);
             k.RoundedBox(new Vector3(0f, 0.22f, 0f), new Vector3(0.7f, 0.42f, 0.44f), 0.025f, paint, 3);
             k.RoundedBox(new Vector3(0f, 0.43f, 0f), new Vector3(0.64f, 0.02f, 0.38f), 0f, S(0.2f, 0.3f, 0.28f, 0.1f), 1);
-            k.RoundedBox(new Vector3(0f, 0.22f, -0.224f), new Vector3(0.5f, 0.06f, 0.01f), 0.004f, S(0.98f, 0.85f, 0.35f, 0.5f), 1);
-            k.Push(new Vector3(0f, 0.44f, 0.22f), Quaternion.Euler(-70f, 0f, 0f));
+            ChestTrim(k);
+            k.Push(new Vector3(0f, 0.44f, 0.22f), Quaternion.Euler(94f, 0f, 0f));
             k.RoundedBox(new Vector3(0f, 0.015f, -0.23f), new Vector3(0.72f, 0.03f, 0.46f), 0.012f, paint, 3);
+            k.RoundedBox(new Vector3(0, -.002f, -.23f), new Vector3(.64f, .01f, .38f), .003f, Wood, 2);
             k.Pop();
             k.Sphere(new Vector3(-0.15f, 0.44f, 0.02f), Vector3.one * 0.14f, S(0.98f, 0.82f, 0.3f, 0.5f), 5);
             k.Push(new Vector3(0.12f, 0.42f, -0.03f), Quaternion.Euler(30f, 20f, 10f));
@@ -267,15 +270,6 @@ namespace RubberbandRacing.Floor
             k.Push(new Vector3(0.2f, 0.44f, 0.08f), Quaternion.Euler(-35f, 0f, 15f));
             k.Cylinder(Vector3.zero, new Vector3(0f, 0.2f, 0f), 0.012f, 8, S(0.85f, 0.3f, 0.3f, 0.5f)); // a toy sword's handle
             k.Pop();
-        }
-
-        static void Beanbag(MeshKit k)
-        {
-            // Slumped on the floor: a soft rounded lump with a seat dent (a cushion sunk into the top).
-            var fabric = S(0.95f, 0.55f, 0.35f, 0.12f);
-            k.RoundedBox(new Vector3(0f, 0.19f, 0f), new Vector3(0.82f, 0.38f, 0.8f), 0.18f, fabric, 6);
-            k.RoundedBox(new Vector3(0f, 0.36f, 0.12f), new Vector3(0.6f, 0.12f, 0.42f), 0.06f, S(0.9f, 0.5f, 0.32f, 0.12f), 4);
-            k.RoundedBox(new Vector3(0f, 0.45f, 0.3f), new Vector3(0.7f, 0.26f, 0.16f), 0.08f, fabric, 4);
         }
 
         // ── Toys ──────────────────────────────────────────────────────────────────────────────
@@ -321,6 +315,33 @@ namespace RubberbandRacing.Floor
             Block(k, Vector3.zero, 0f, 3);
             k.Pop();
             k.Pop();
+        }
+
+        // A second, larger teddy starts the race from behind the mountains on the mat.
+        static void Marshal(MeshKit k)
+        {
+            k.Push(Vector3.zero, Quaternion.identity, Vector3.one * 1.38f);
+            Bear(k);
+            k.Pop();
+            var navy = S(.12f, .12f, .25f);
+            var yellow = S(1f, .67f, .12f);
+            var foot = new Vector3(.128f, .015f, .087f);
+            var top = foot + new Vector3(.076f, .47f, 0);
+            k.Cylinder(foot, top, .006f, 8, Wood);
+            k.Sphere(top, Vector3.one * .025f, yellow);
+            Vector3 Flag(int u, int v) => top + new Vector3(.024f * u - .004f * v, -.024f * v - .015f + .009f * Mathf.Sin(u), .014f * Mathf.Sin(u * 1.24f));
+            for (int i = 0; i < 6; i++)
+            for (int j = 0; j < 4; j++)
+            {
+                var c = (i + j) % 2 == 0 ? navy : White;
+                var uv = new Rect(MeshKit.WhiteUv, Vector2.zero);
+                var a = Flag(i, j);
+                var b = Flag(i + 1, j);
+                var d = Flag(i, j + 1);
+                var e = Flag(i + 1, j + 1);
+                k.Quad(a, b, e, d, uv, c);
+                k.Quad(d, e, b, a, uv, c);
+            }
         }
 
         internal static void Bear(MeshKit k)
@@ -434,6 +455,7 @@ namespace RubberbandRacing.Floor
 
         static void TrainSet(MeshKit k)
         {
+            MountainStation(k);
             // An oval of wooden track with a little train on it.
             var wood = S(0.88f, 0.72f, 0.5f, 0.3f);
             var groove = S(0.62f, 0.48f, 0.32f, 0.2f);

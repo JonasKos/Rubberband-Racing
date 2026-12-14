@@ -112,11 +112,13 @@ Shader "RubberbandRacing/Ground"
                 base *= 1.0h + _StripeStrength * stripe * lawn * detail;
 
                 // Fine grass texture (planar, world space), normalised to its mean as the detail fades.
-                float2 uv = xz / _GrassTiling;
+                float2 uv = xz / _GrassTiling + float2(n2, n1) * 1.08;
                 half3 tex = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv).rgb;
-                // A second, larger and offset sample breaks up the tile's repetition at mid distance.
-                half3 tex2 = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, uv * 0.271 + float2(0.37, 0.61)).rgb;
-                tex *= lerp(1.0h, tex2 / max(_GrassTexMean.rgb, 0.05h), 0.5h);
+                // Cross the grain at a different scale without aligning the two grids.
+                float2 biasUV = float2(.226 * uv.x + .15 * uv.y, -.15 * uv.x + .226 * uv.y);
+                half3 tex2 = SAMPLE_TEXTURE2D(_GrassTex, sampler_GrassTex, biasUV + float2(.37,.61)).rgb;
+                tex = lerp(tex, tex2, .32h + .19h * n2);
+                tex *= lerp(half3(1,1,1), half3(1.04,1.14,.95), lawn);
                 tex = lerp(_GrassTexMean.rgb, tex, detail);
 
                 half3 nTS = UnpackNormalScale(SAMPLE_TEXTURE2D(_GrassNormal, sampler_GrassNormal, uv), _NormalStrength * detail);
@@ -144,7 +146,12 @@ Shader "RubberbandRacing/Ground"
                 surf.normalTS = half3(0, 0, 1);
 
                 half4 c = UniversalFragmentPBR(input, surf);
+                // Broad, sunlit swaths across the slopes, with cooler hollows between.
+                half opening = smoothstep(.29, .62, .72 * n1 + .28 * n2);
+                half3 meadow = lerp(half3(.79, 1.03, 1.24), half3(1.44, 1.53, .91), opening);
+                c.rgb *= lerp(1, meadow, detail);
                 float dist = distance(_WorldSpaceCameraPos, i.positionWS);
+                c.rgb = lerp(c.rgb, ValleyLight(c.rgb, dist, input.viewDirectionWS), detail);
                 c.rgb = DistantHill(MixFog(c.rgb, i.fog), dist, detail * outer);
                 c.a = 1;
                 return c;

@@ -10,7 +10,7 @@ namespace RubberbandRacing.Floor
     /// </summary>
     public class BedroomPlan
     {
-        public enum Kind { Bed, Shelf, ToyBox, Beanbag, BlockTower, Blocks, Bear, Ball, ToyCar, Crayons, TrainSet }
+        public enum Kind { Bed, Shelf, ToyBox, Beanbag, BlockTower, Blocks, Bear, Ball, ToyCar, Crayons, TrainSet, Marshal }
 
         public struct Prop
         {
@@ -62,9 +62,9 @@ namespace RubberbandRacing.Floor
             // Furniture against the walls.
             var r = p.room;
             p.Add(Kind.Bed, new Vector2(r.xMax - 0.55f, r.yMax - 1.05f), 0f, 1.1f, 0, new Vector2(0.53f, 1.03f));
-            p.Add(Kind.Shelf, new Vector2(-0.3f, r.yMax - 0.18f), 0f, 0.62f, 0, new Vector2(0.6f, 0.16f));
+            p.Add(Kind.Shelf, new Vector2(-1.04f, r.yMax - 0.18f), 0f, 0.62f, 0, new Vector2(0.6f, 0.16f));
             p.Add(Kind.ToyBox, new Vector2(r.xMin + 0.5f, r.yMax - 0.55f), 12f, 0.42f, 0, new Vector2(0.36f, 0.3f));
-            p.Add(Kind.Beanbag, new Vector2(hx + 0.95f, -0.35f), 0f, 0.42f);
+            p.Add(Kind.Beanbag, new Vector2(hx + 0.95f, -0.35f), 63f, 0.42f, 0, new Vector2(.38f, .36f));
 
             // Toys around the rug's edges.
             p.Add(Kind.Bear, new Vector2(hx + 0.3f, 0.65f), -110f, 0.17f);
@@ -74,6 +74,9 @@ namespace RubberbandRacing.Floor
             p.Add(Kind.ToyCar, new Vector2(hx + 0.24f, -0.8f), 35f, 0.08f, 0);
             p.Add(Kind.ToyCar, new Vector2(0.6f, hz + 0.24f), -75f, 0.08f, 1);
             p.Add(Kind.Crayons, new Vector2(-0.55f, hz + 0.24f), 15f, 0.15f);
+            p.Add(Kind.Marshal, new Vector2(0.02f, hz + 0.41f), 185f, 0.36f);
+            p.Add(Kind.BlockTower, new Vector2(.88f, hz + .24f), -12f, .1f);
+            p.Add(Kind.Blocks, new Vector2(-1f, hz + .3f), 18f, .21f);
             p.Add(Kind.TrainSet, new Vector2(-hx - 0.78f, -hz + 0.05f), 0f, 0.46f);
 
             p.posters.Add((0, 1.0f, 1.45f, RoomTextures.PosterRainbow, -3f));

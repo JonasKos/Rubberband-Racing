@@ -827,6 +827,18 @@ Replaces the OnGUI `RaceHUD` and the time trial HUD.
 - **The grid:** a knot of loops may have no proper 200 m straight. The host used to throw such a winning band away ("can't become a track"); now `StartGrid` falls back to the best stretch available (least turning and height change; `Relaxed(..)`, still reported as `NoStartStraight`), so a crazy band is always raced. The grid straightening window is longer and may run over/under a bridge when nothing else is free; the flat zone first keeps clear of bridge ramps.
 - Settings `bridgeMinAngle` and `maxBridges` are gone. Generation is slower on knotty bands (up to ~1.2 s for 7–8 loops; ~0.4 s average over the corpus).
 
+**Alpine festival visual pass (2026-12-14)**
+
+- The bedroom's illustrated Alpine Playmat previews the same bear, balloons and observation wheel found in the race. `Bedroom.playmat` holds the print, with the original generated town as a fallback. A teddy holds a chequered flag at the far edge. The window light reaches across the rug and the grass spreads with a gold edge during the dive.
+- Floor and TrackLab share a lower circuit sun and blue skylight. The mountain silhouettes rise above the trees. Amber haze separates the nearer slopes facing the sun. The graphite road reflects the sky cube used by the lakes and keeps the original flat colour at the scale swap.
+- `StadiumPlan` searches beside the stands for level, dry ground at least 85 metres from the centreline. When a site fits, `FestivalWheel` builds the structure, spinning rims and 24 level cabins in one mesh. The dressing shader rotates them around the axle in all passes. The footprint excludes trees. Trackside flags follow concrete barriers clear of the stands. The start arch emits confetti at lights out and on each completed lap.
+
+**Sunlight and road reflections (2026-12-14)**
+
+- `CircuitOptics` runs in the three URP renderers after the opaque image is available and before particles. It follows `CircuitLook` through the dive. The room, probes, UI cameras and Low preset skip the feature.
+- Medium, High and Ultra integrate 14, 24 and 40 shadow samples per ray at 1/4, 1/3 and 1/2 resolution per dimension. A depth-aware filter reconstructs the light. The valley and sky share a drifting cloud field. The visible fraction of the solar disc controls flare.
+- High and Ultra redraw only the visible road surface with `CircuitReflection`. Rays trace the current frame's opaque image and depth, falling back to the sky cube for missed or offscreen hits. Transparent effects are excluded from reflections. The rear tyres kick up spray on the same broad wet patches. Moisture affects visuals only. Grip, braking and handling stay the same.
+
 ## 15. Gamepad support (2026-12-14)
 
 Goal: the whole game can be played with only a controller (no mouse or keyboard). Mouse and keyboard keep working; whichever device was used last is in charge (hints, cursor and controls switch with it).

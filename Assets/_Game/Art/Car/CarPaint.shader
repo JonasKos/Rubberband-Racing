@@ -139,6 +139,12 @@ Shader "RubberbandRacing/CarPaint"
                 paint = lerp(paint, CarbonLin, AALine(x, 0.066, 0.015) * top);
                 float sweep = x - p.z * 0.18;
                 half pod = AAStep(0.28, x) * (1 - AAStep(1.06, p.z)) * top;
+                // Taper the colour into a chequered flash along the engine cover.
+                float2 tile = float2(x * 17, (p.z - .58 * x) * 13);
+                half checks = frac((floor(tile.x) + floor(tile.y)) * .5) * 2;
+                half flash = AAStep(.125, x) * (1 - AAStep(.283, x)) * AAStep(-1.95, p.z)
+                           * (1 - AAStep(-.4, p.z)) * AAStep(.41, p.y);
+                paint *= 1 - .54 * checks * flash * (1 - smoothstep(.28, 1, length(fwidth(tile))));
                 stripe = max(stripe, AALine(sweep, 0.496, 0.039) * pod);
                 paint = lerp(paint, CarbonLin, AALine(sweep, 0.57, 0.026) * pod);
                 half accent = max(stripe, AAStep(2.78, p.z));
@@ -165,11 +171,15 @@ Shader "RubberbandRacing/CarPaint"
             // Helmet: accent shell, a primary stripe over the top, a dark mirrored visor, a carbon collar.
             void HelmetLivery(float3 p, float3 n, out half3 albedo, out half smooth, out half metal)
             {
-                half stripe = (1 - AAStep(0.035, abs(p.x))) * AAStep(0.25, n.y);
+                half stripe = (1 - AAStep(.035, abs(p.x)) + AALine(abs(p.x),.052,.004)) * AAStep(.25,n.y);
                 albedo = lerp(_AccentColor.rgb, _PrimaryColor.rgb, stripe);
-                half visor = AAStep(0.45, n.z) * AAStep(0.765, p.y) * (1 - AAStep(0.845, p.y));
+                float visorY = p.y - .019 * saturate(abs(p.x) / .13);
+                half visor = AAStep(.31, p.z) * AALine(visorY,.793,.049);
+                half glass = AAStep(.317, p.z) * AALine(visorY,.793,.041);
+                half3 reflection = lerp(half3(.003,.009,.043), half3(.022,.32,.48),smoothstep(.795,.84,visorY));
+                reflection += half3(.24,.59,.75) * AALine(visorY,.819,.0035);
                 half collar = 1 - AAStep(0.70, p.y);
-                albedo = lerp(albedo, half3(0.0015, 0.0015, 0.002), visor);
+                albedo = lerp(albedo, lerp(BlackLin, reflection, glass), visor);
                 albedo = lerp(albedo, CarbonLin, collar);
                 smooth = lerp(0.92, 0.98, visor);
                 metal = visor * 0.4;
@@ -219,7 +229,16 @@ Shader "RubberbandRacing/CarPaint"
                     else HelmetLivery(i.positionOS, nOS, albedo, smooth, metal);
                 }
                 albedo = lerp(albedo, decal.rgb, decal.a);
-                // Race numbers are printed vinyl. Glossy sky reflections used to erase the ink.
+                // Vent holes and a polished wear ring on the brake rotor.
+                if (abs(kind - 1) < .5)
+                {
+                    float2 p = i.positionOS.yz;
+                    float r = length(p);
+                    float angle = atan2(p.y,p.x) * (20.0 / 6.2831853);
+                    float2 hole = float2(frac(angle + .5) - .5, (r - .143) * 22);
+                    float close = 1 - smoothstep(.004,.015,fwidth(r));
+                    albedo *= 1 + .62 * AALine(r,.157,.006) - .88 * close * (1 - smoothstep(.007,.033,dot(hole,hole)));
+                }
                 if (abs(kind - 7) < 0.5)
                 {
                     float3 p = i.positionOS;
@@ -228,7 +247,7 @@ Shader "RubberbandRacing/CarPaint"
                     half band = wall * saturate(AALine(r, 0.272, 0.009) + AALine(r, 0.293, 0.0025));
                     half grooves = (1 - wall) * saturate(AALine(abs(p.x), 0.038, 0.005) + AALine(abs(p.x), 0.105, 0.005));
                     albedo *= 1 - 0.88 * grooves;
-                    smooth += (1 - wall) * 0.09 - grooves * 0.26;
+                    smooth += (1 - wall) * .015 - grooves * .26;
                     albedo = lerp(albedo, _PrimaryColor.rgb * 0.84 + 0.05, band);
                 }
                 if (abs(kind - 8) < 0.5)
@@ -239,6 +258,7 @@ Shader "RubberbandRacing/CarPaint"
                     albedo *= 1 + 0.4 * thread;
                     smooth += thread * 0.09;
                 }
+                // Race numbers are printed vinyl. Glossy sky reflections used to erase the ink.
                 if (IsDecal(kind)) smooth = 0.39;
 
                 SurfaceData surf = (SurfaceData)0;
@@ -254,11 +274,27 @@ Shader "RubberbandRacing/CarPaint"
                 surf.clearCoatSmoothness = 0.92;
                 half disc = saturate(1 - abs(kind - 1)), light = saturate(1 - abs(kind - 2));
                 half glow = saturate(_BrakeHeat * 1.5 - 0.1);
-                surf.emission = _DiscGlow.rgb * (disc * glow) + _LightGlow.rgb * (light * (0.3 + 0.7 * saturate(_BrakeLight)));
+                half lens = 1;
+                if (light > .5 && abs(i.positionOS.x) > .26)
+                {
+                    float dy = abs(i.positionOS.y - .718);
+                    lens = .48 + AALine(dy,.016,.0065) + .35 * AALine(dy,.029,.002);
+                }
+                surf.emission = _DiscGlow.rgb * (disc * glow) + _LightGlow.rgb * (light * lens * (0.3 + 0.7 * saturate(_BrakeLight)));
                 if (abs(kind - 6) < 0.5 && i.normalOS.z < -0.8)
                     surf.emission = half3(1.5, 2.15, 2.4) * SpeedBoard(i.positionOS);
 
                 half4 c = UniversalFragmentPBR(input, surf);
+                // Keep each driver's band colour in the clear coat under a bright sky.
+                half3 tint = _PrimaryColor.rgb / max(.15, max(_PrimaryColor.r, max(_PrimaryColor.g, _PrimaryColor.b)));
+                c.rgb *= lerp(1, .54 + .46 * tint, painted * (1 - smoothstep(.60, .86, min(albedo.r, min(albedo.g, albedo.b)))));
+                // Glints along the curved shoulders, a faint cool sky edge on tyre rubber.
+                half rim = pow(1 - saturate(dot(n, input.viewDirectionWS)), 3);
+                half skyFacing = smoothstep(-.3, .55, n.y);
+                half warm = saturate(dot(n, _MainLightPosition.xyz) * .7 + .3);
+                half3 edge = lerp(half3(.26,.57,1), half3(1.9,1.03,.43), warm);
+                c.rgb += edge * rim * skyFacing * (.56 * painted + .105 * step(6.5,kind));
+                if (abs(kind - 5) < .5) c.rgb += albedo * (.63 * metal);
                 c.rgb = MixFog(c.rgb, i.fog);
                 c.a = 1;
                 return c;

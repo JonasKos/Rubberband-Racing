@@ -110,16 +110,16 @@ namespace RubberbandRacing.Track
             var upper = (elbow - shoulder).normalized;
             var angle = (upper + lower).normalized;
             int last = -1;
-            for (int ring = 0; ring < 5; ring++)
+            for (int ring = 0; ring < 6; ring++)
             {
-                var centre = ring == 0 ? shoulder : ring == 1 ? Vector3.Lerp(shoulder, elbow, .53f)
-                           : ring == 2 ? elbow : ring == 3 ? wrist : wrist + lower * .075f;
-                var axis = ring < 2 ? upper : ring == 2 ? angle : lower;
+                var centre = ring == 0 ? shoulder : ring < 3 ? Vector3.Lerp(shoulder, elbow, ring == 1 ? .53f : .56f)
+                           : ring == 3 ? elbow : ring == 4 ? wrist : wrist + lower * .065f;
+                var axis = ring < 3 ? upper : ring == 3 ? angle : lower;
                 var across = Vector3.Cross(axis, outward).normalized;
                 var side = Vector3.Cross(across, axis);
-                float rad = ring == 0 ? .095f : ring == 1 ? .085f : ring == 2 ? .061f : ring == 3 ? .042f : .058f;
+                float rad = ring switch { 0 => .102f, 1 => .094f, 2 => .072f, 3 => .068f, 4 => .048f, _ => .065f };
                 var col = ring < 2 ? shirt : skin;
-                motion.z = raised ? -Mathf.Min(1, ring * .33f) : 0;
+                motion.z = raised ? -(ring switch { 0 => 0f, 1 or 2 => .32f, 3 => .63f, _ => 1f }) : 0;
                 int first = b.VertexCount;
                 for (int i = 0; i < 4; i++)
                 {
@@ -171,7 +171,7 @@ namespace RubberbandRacing.Track
             row = Ring(b, row, shoulders - up * .067f, right, front, width * 1.03f, .163f, -.05f, shirt, jersey, .72f);
             row = Ring(b, row, shoulders, right, front, width, .138f, .46f, shirt, jersey, .86f);
             Ring(b, row, neck, right, front, .076f, .085f, 1, shirt, jersey, 1);
-            bool scarf = cheer > 1.075f;
+            bool scarf = cheer > 1.015f;
             Arm(b, shoulders - right * width, -right, front, shirt, skin, anim, hands, scarf, rand());
             Arm(b, shoulders + right * width, right, front, shirt, skin, anim,
                 cheer > .96f || (cheer > .66f && !hands), scarf, rand());
@@ -180,25 +180,32 @@ namespace RubberbandRacing.Track
             // contrasting trims break up the otherwise regular step pattern of the seating.
             var gaze = Quaternion.AngleAxis(rand() * 56f - 28f, up) * front;
             var side = Vector3.Cross(up, gaze);
-            bool cap = rand() < .28f;
+            bool cap = rand() < .38f;
             Color hair = cap ? (rand() < .7f ? team : LightCloth) : Hair[(int)(rand() * Hair.Length)];
             hair.a = .18f;
-            var face = neck + up * (.119f + rand() * .027f) + gaze * .033f;
+            var face = neck + up * (.135f + rand() * .02f) + gaze * .026f;
             var head = anim;
             row = Ring(b, -1, neck - up * .027f, side, gaze, .061f, .061f, -.6f, skin, head, 0);
-            row = Ring(b, row, face - up * .077f, side, gaze, .083f, .118f, -.47f, skin, head, .31f, hair);
-            row = Ring(b, row, face, side, gaze, .107f, .127f, 0, skin, head, .6f, hair);
-            var brow = face + up * (cap ? .048f : .03f + rand() * .025f);
-            row = Ring(b, row, brow, side, gaze, .114f, .131f, .24f, hair, head, .79f, hair);
-            row = Ring(b, row, brow + up * .044f, side, gaze, .092f, .108f, .78f, hair, head, .94f, hair);
+            row = Ring(b, row, face - up * .104f, side, gaze, .098f, .121f, -.62f, skin, head, .22f, hair);
+            row = Ring(b, row, face - up * .032f, side, gaze, .134f, .148f, -.09f, skin, head, .47f, hair);
+            var brow = face + up * (cap ? .055f : .034f + rand() * .031f);
+            row = Ring(b, row, brow - up * .006f, side, gaze, .133f, .149f, .08f, skin, head, .74f, hair);
+            row = Ring(b, row, brow, side, gaze, .148f, .165f, .16f, hair, head, .78f, hair);
+            float crown = cap ? .065f : .056f + .036f * anim.x;
+            var part = cap ? Vector3.zero : side * (.076f * anim.x - .038f);
+            row = Ring(b, row, brow + up * crown + part, side, gaze, .123f, .132f, .71f, hair, head, .94f, hair);
             head.w = -.15f;
-            int top = b.Add(brow + up * .066f, up, hair, Vector2.up, head);
+            int top = b.Add(brow + up * (crown + .036f) + part, up, hair, Vector2.up, head);
             for (int j = 0; j < 6; j++) b.Tri(row + j, row + (j + 1) % 6, top, up);
             if (cap)
             {
-                var bill = brow + gaze * .194f - up * .019f;
-                b.Quad(brow - side * .096f, brow + side * .096f, bill - side * .082f, bill + side * .082f, up, hair, anim);
-                b.Quad(brow - side * .096f, brow + side * .096f, bill - side * .082f, bill + side * .082f, -up, hair, anim);
+                var bill = brow + gaze * .226f - up * .017f;
+                b.Quad(brow - side * .12f, brow + side * .12f, bill - side * .086f, bill + side * .086f, up, hair, anim);
+                b.Quad(brow - side * .12f, brow + side * .12f, bill - side * .086f, bill + side * .086f, -up, Denim, anim);
+                var patch = brow + gaze * .148f + up * .007f;
+                var high = patch + up * .04f - gaze * .015f;
+                b.Quad(patch - side * .025f, patch + side * .025f, high - side * .025f, high + side * .025f,
+                    gaze, hair.r > .8f ? Denim : LightCloth, anim);
             }
             else if (rand() < .36f)
             {

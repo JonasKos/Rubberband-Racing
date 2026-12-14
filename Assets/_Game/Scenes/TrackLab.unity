@@ -647,15 +647,15 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: RubberbandRacing::RubberbandRacing.Look.CircuitLook
   skyMaterial: {fileID: 2100000, guid: 76dffb2d3c247ff4fb817fe912758e44, type: 2}
-  hazeColor: {r: 0.78, g: 0.86, b: 0.94, a: 1}
+  hazeColor: {r: 0.83, g: 0.88, b: 0.95, a: 1}
   fogDensity: 0.00026
   sun: {fileID: 1999607633}
-  sunElevation: 23
+  sunElevation: 17.5
   sunYaw: 22
-  sunColor: {r: 1, g: 0.9, b: 0.775, a: 1}
-  sunIntensity: 3.05
-  ambientSky: {r: 0.52, g: 0.66, b: 0.91, a: 1}
-  ambientEquator: {r: 0.58, g: 0.66, b: 0.78, a: 1}
+  sunColor: {r: 1, g: 0.845, b: 0.679, a: 1}
+  sunIntensity: 3.97
+  ambientSky: {r: 0.48, g: 0.66, b: 0.95, a: 1}
+  ambientEquator: {r: 0.57, g: 0.68, b: 0.86, a: 1}
   ambientGround: {r: 0.27, g: 0.29, b: 0.25, a: 1}
   ambientIntensity: 1
   profile: {fileID: 11400000, guid: 101e97c89a25a154687e8b145940c393, type: 2}

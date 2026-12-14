@@ -81,14 +81,16 @@ Shader "RubberbandRacing/Foliage"
         TEXTURE2D(_RbrLeafCards); SAMPLER(sampler_RbrLeafCards);
         half CardOrLeafCut(float3 uv, float3 local, float3 normalWS, float3 toViewer, half leafy, float dist)
         {
+            half shade = 1.0;
             if (uv.z > 0.5)
             {
                 half4 t = SAMPLE_TEXTURE2D(_RbrLeafCards, sampler_RbrLeafCards, uv.xy);
                 clip(t.a - 0.5);
-                return t.r * 1.32;
+                shade = t.r * 1.32;
             }
-            LeafCut(local, normalWS, toViewer, leafy, dist);
-            return 1;
+            else
+                LeafCut(local, normalWS, toViewer, leafy, dist);
+            return shade;
         }
 
         // Instance origin (world) and the swayed world position of a vertex.
@@ -250,7 +252,7 @@ Shader "RubberbandRacing/Foliage"
                 half through = saturate(dot(-n, sun.direction));
                 half wrap = (back * back * .87 + through * .47) * i.leafy * _Translucency;
                 c.rgb += albedo * sun.color * half3(1.14, 1.08, .66) * wrap * lerp(.33, 1, sun.shadowAttenuation);
-                c.rgb = lerp(c.rgb, unity_FogColor.rgb * .48, smoothstep(125, 1390, dist) * .26);
+                c.rgb = ValleyLight(c.rgb, dist, input.viewDirectionWS);
                 c.rgb = DistantHill(MixFog(c.rgb, i.fog), dist, 1);
                 c.a = 1;
                 return c;

@@ -95,6 +95,8 @@ namespace RubberbandRacing.Tests
             Assert.Less(BedroomMeshes.Floor(p).bounds.max.y, 0f);
             // Nothing in the props stands on the rug.
             var props = BedroomMeshes.Props(p);
+            Assert.AreEqual(1, props.subMeshCount, "furniture and toys share one atlas");
+            Assert.AreEqual(UnityEngine.Rendering.IndexFormat.UInt16, props.indexFormat, "keep the props mesh within 16-bit indices");
             var r = p.Rug;
             int onRug = 0;
             foreach (var v in props.vertices)

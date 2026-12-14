@@ -27,4 +27,15 @@ half3 DistantHill(half3 fogged, float dist, half detail)
     return lerp(fogged, RidgeAir(ground, dist), weight);
 }
 
+// Low sun passing through the trees. A thin layer of blue air separates the
+// middle distance from the foreground, picking up amber light towards the sun.
+half3 ValleyLight(half3 rgb, float dist, half3 toEye)
+{
+    half back = saturate(dot(-toEye, _MainLightPosition.xyz));
+    half glow = pow(back, 8);
+    half nearAir = 1 - exp2(-.0036 * max(0, dist - 24));
+    half3 air = lerp(half3(.18,.31,.48), half3(.98,.47,.17), glow);
+    return lerp(rgb, air, nearAir * (.115 + .21 * glow) * (1 - smoothstep(850, 2800, dist)));
+}
+
 #endif

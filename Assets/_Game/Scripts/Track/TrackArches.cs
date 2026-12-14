@@ -21,6 +21,8 @@ namespace RubberbandRacing.Track
         bool _go;
         float _excite, _tension;
         MaterialPropertyBlock _mpb;
+        ParticleSystem _confetti;
+        readonly StadiumPlan.ArchPose[] _jets = new StadiumPlan.ArchPose[3];
 
         static readonly int GlowId = Shader.PropertyToID("_GlowColor");
         static readonly int ExciteId = Shader.PropertyToID("_RbrCrowdExcite");
@@ -35,6 +37,11 @@ namespace RubberbandRacing.Track
             arches._mpb = new MaterialPropertyBlock();
             var t = plan.Samples;
             float dir = reversed ? -1f : 1f;
+            var flags = StadiumBuilder.StartFlags(plan, startDistance, reversed, accent);
+            if (flags.vertexCount > 0) Part(root.transform, "Grid flags", flags, material, ShadowCastingMode.On);
+            else Destroy(flags);
+            for (int j = 0; j < arches._jets.Length; j++)
+                arches._jets[j] = plan.Arch(startDistance + dir * (9 + j * 22), reversed);
             for (int k = 0; k < 3; k++)
             {
                 // Sector lines at a third and two thirds of the lap, as LapTracker splits it.
@@ -95,7 +102,76 @@ namespace RubberbandRacing.Track
         {
             if (arch < 0 || arch >= _pulse.Length) return;
             _pulse[arch] = 1f;
-            if (arch == 0) _excite = Mathf.Max(_excite, 0.8f);
+            if (arch == 0)
+            {
+                _excite = Mathf.Max(_excite, 0.8f);
+                Celebrate();
+            }
+        }
+
+        // Use one emitter for both verges. Keep the middle of the road clear at eye level.
+        void Celebrate()
+        {
+            if (!_confetti)
+            {
+                var look = Look.CircuitLook.Instance;
+                if (!look || !look.speedLineMaterial) return;
+                var go = new GameObject("Finish confetti");
+                go.transform.SetParent(transform, false);
+                _confetti = go.AddComponent<ParticleSystem>();
+                _confetti.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = _confetti.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.duration = 3;
+                main.startSize3D = true;
+                main.startRotation3D = true;
+                main.gravityModifier = 1.05f;
+                main.maxParticles = 600;
+                var emission = _confetti.emission;
+                emission.enabled = false;
+                var shape = _confetti.shape;
+                shape.enabled = false;
+                var spin = _confetti.rotationOverLifetime;
+                spin.enabled = true;
+                spin.separateAxes = true;
+                spin.x = new ParticleSystem.MinMaxCurve(5, 15);
+                spin.y = new ParticleSystem.MinMaxCurve(-8, 8);
+                spin.z = new ParticleSystem.MinMaxCurve(-5, 6);
+                var size = _confetti.sizeOverLifetime;
+                size.enabled = true;
+                size.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(
+                    new Keyframe(0, .3f), new Keyframe(.09f, 1), new Keyframe(.7f, 1), new Keyframe(1, 0)));
+                var renderer = go.GetComponent<ParticleSystemRenderer>();
+                renderer.sharedMaterial = look.speedLineMaterial;
+                _mpb.Clear();
+                _mpb.SetTexture("_BaseMap", Texture2D.whiteTexture);
+                renderer.SetPropertyBlock(_mpb);
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            var random = new System.Random(712);
+            float Next() => (float)random.NextDouble();
+            _confetti.Play();
+            foreach (var jet in _jets)
+            for (int side = -1; side <= 1; side += 2)
+            for (int i = 0; i < 72; i++)
+            {
+                var color = (i % 4) switch
+                {
+                    0 => _accent, 1 => new Color(1, .68f, .02f),
+                    2 => new Color(1, .21f, .09f), _ => new Color(.96f, .97f, .87f)
+                };
+                color.a = 1;
+                float scale = .65f + Next();
+                _confetti.Emit(new ParticleSystem.EmitParams
+                {
+                    position = jet.centre + jet.right * (side * (7 + Next() * 3)) + Vector3.up * 1.25f,
+                    velocity = Vector3.up * (7 + 8 * Next()) - jet.right * (side * (1 + Next() * 5)) + jet.forward * (Next() * 14 - 4),
+                    startSize3D = new Vector3(.105f, .23f, .1f) * scale, startColor = color,
+                    rotation3D = new Vector3(Next(), Next(), Next()) * 360,
+                    startLifetime = 1.25f + Next() * 1.06f
+                }, 1);
+            }
         }
 
         void Update()

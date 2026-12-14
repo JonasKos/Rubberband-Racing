@@ -149,7 +149,11 @@ namespace RubberbandRacing.Vehicle
                 }
                 // Mirror on a stalk.
                 b.Tube(new[] { new Vector3(0.34f * s, 0.58f, 0.80f), new Vector3(0.42f * s, 0.64f, 0.80f) }, 0.012f, lod == 0 ? 6 : 4, Carbon);
-                b.Box(new Vector3(0.46f * s, 0.655f, 0.80f), new Vector3(0.10f, 0.05f, 0.04f), Paint);
+                b.Loft(new[] {
+                    new Section(.83f,.46f*s,.033f,.643f,.67f,3),
+                    new Section(.795f,.46f*s,.068f,.626f,.685f,3),
+                    new Section(.776f,.46f*s,.066f,.628f,.683f,3)
+                }, lod == 0 ? 12 : 6, (p,n) => n.y < -.28f ? Carbon : Paint, Paint, Chrome);
             }
 
             // ---- floor, diffuser
@@ -216,8 +220,14 @@ namespace RubberbandRacing.Vehicle
             {
                 b.Box(new Vector3(0.4f * side, 0.718f, -2.695f), new Vector3(0.235f, 0.071f, 0.021f), RearLight);
                 if (lod != 0) continue;
+                var slash = Quaternion.AngleAxis(-side * 22f, Vector3.forward);
                 for (int j = 0; j < 3; j++)
-                    b.Box(new Vector3((0.34f + j * 0.06f) * side, 0.718f, -2.709f), new Vector3(0.012f, 0.08f, 0.01f), Carbon);
+                    b.OrientedBox(new((.34f + j * .06f) * side,.718f,-2.709f),slash * Vector3.right,slash * Vector3.up,
+                        Vector3.forward,new(.015f,.085f,.01f),Carbon);
+                b.Box(new(.4f * side,.804f,-2.692f),new(.234f,.018f,.017f),Paint);
+                b.Box(new(.278f * side,.728f,-2.697f),new(.012f,.203f,.019f),RimMetal);
+                for (int j = 0; j < 2; j++)
+                    b.Box(new((.426f + j * .042f) * side,.806f,-2.703f),new(.022f,.018f,.006f),Accent);
                 b.Box(new Vector3(0.397f * side, 0.629f, -2.694f), new Vector3(0.24f, 0.023f, 0.019f), Paint);
             }
 
@@ -227,6 +237,11 @@ namespace RubberbandRacing.Vehicle
             b.Box(new Vector3(0f, 0.42f, -2.40f), new Vector3(0.03f, 0.06f, 0.03f), Carbon);
             b.Box(new Vector3(0f, 0.335f, -2.562f), new Vector3(0.13f, 0.055f, 0.012f), RearLight);
             b.Tube(new[] { new Vector3(0f, 0.47f, -2.20f), new Vector3(0f, 0.47f, ExhaustExit.z + 0.01f) }, 0.045f, lod == 0 ? 12 : 6, Chrome, true);
+            if (lod == 0)
+            {
+                b.Tube(new[] { ExhaustExit + Vector3.forward * .022f, ExhaustExit }, .055f, 20, RimMetal, true);
+                b.Tube(new[] { ExhaustExit, ExhaustExit + Vector3.back * .002f }, .04f, 20, Black, true);
+            }
 
             // ---- M6m round 9: exposed rear suspension on the gearbox (seen from the chase cam under the rear wing): a rocker
             // per side where the pushrod arrives, and a coil-over (chrome damper in a yellow spring) lying across the
@@ -256,6 +271,7 @@ namespace RubberbandRacing.Vehicle
                 new Section(0.115f, 0f, 0.04f, 0.75f, 0.84f, 2f),
             };
             b.Loft(helmet, lod == 0 ? 20 : 10, (p, n) => HelmetLivery, HelmetLivery, HelmetLivery);
+            if (lod == 0) Driver(b);
 
             // ---- halo
             var halo = Smooth(new[]
@@ -284,6 +300,43 @@ namespace RubberbandRacing.Vehicle
             b.Decal(wc, wn, wup, 0.96f, 0.12f, NameUv);
 
             return b.ToMesh(lod == 0 ? "CarBody LOD0" : "CarBody LOD1");
+        }
+
+        // The near model has a seated driver, padded cockpit edge, yoke and gloved hands.
+        // All pieces live in the same opaque body mesh as the helmet.
+        static void Driver(Builder b)
+        {
+            var suit = new Finish(Color.white, .38f, primary: 1);
+            var glove = new Finish(Color.white, .33f, accent: 1);
+            b.Loft(new[] {
+                new Section(.56f,0,.11f,.48f,.565f,3),
+                new Section(.39f,0,.177f,.48f,.638f,3),
+                new Section(.26f,0,.206f,.49f,.681f,3),
+                new Section(.18f,0,.19f,.5f,.675f,3),
+                new Section(.13f,0,.16f,.56f,.657f,3)
+            }, 16, (p,n) => Mathf.Abs(p.x) < .069f ? Carbon : suit, Carbon, Carbon);
+            b.Box(new(0,.624f,.62f),new(.237f,.098f,.045f),Carbon);
+            b.Box(new(0,.653f,.621f),new(.155f,.057f,.052f),Black);
+            b.Tube(new[] { new Vector3(0,.621f,.622f), new Vector3(0,.534f,.78f) }, .03f,10,Carbon);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Vector3 P(float x,float y,float z) => new(side*x,y,z);
+                b.Tube(Smooth(new[] { P(.237f,.62f,.125f),P(.285f,.569f,.26f),P(.299f,.535f,.48f),
+                    P(.27f,.566f,.71f),P(.19f,.59f,.826f),P(0,.602f,.86f) },3),.023f,8,Carbon,true);
+                b.Tube(Smooth(new[] { P(.139f,.625f,.213f),P(.196f,.62f,.276f),P(.217f,.56f,.41f),
+                    P(.199f,.564f,.476f),P(.15f,.605f,.562f) },3),.055f,10,suit,true);
+                b.Tube(new[] {P(.175f,.584f,.521f),P(.156f,.603f,.552f)},.061f,10,glove,true);
+                b.Tube(new[] {P(.119f,.574f,.617f),P(.128f,.681f,.61f)},.019f,10,Carbon,true);
+                b.Loft(new[] {
+                    new Section(.661f,side*.131f,.018f,.603f,.646f,2),
+                    new Section(.635f,side*.134f,.048f,.579f,.675f,3),
+                    new Section(.592f,side*.142f,.049f,.575f,.669f,3),
+                    new Section(.54f,side*.163f,.036f,.56f,.646f,2)
+                },12,(p,n) => n.y < -.25f ? Carbon : glove,Carbon,glove);
+                b.Tube(new[] { P(.133f,.645f,.575f),P(.088f,.637f,.595f) },.019f,8,glove,true);
+                b.Tube(new[] {P(.133f,.79f,.291f),P(.151f,.79f,.291f)},.024f,12,Carbon,true);
+                b.Tube(new[] {P(.15f,.79f,.291f),P(.153f,.79f,.291f)},.014f,10,Chrome,true);
+            }
         }
 
         /// <summary>A helix (a coil spring's centreline) from a to b around their axis.</summary>
@@ -376,16 +429,31 @@ namespace RubberbandRacing.Vehicle
             b.Lathe(new List<Vector2> { new Vector2(h - 0.012f, rr), new Vector2(h - 0.02f, rr - 0.03f), new Vector2(face, rr - 0.035f) }, seg, (p, n) => RimMetal, false);
             if (lod == 0)
             {
-                // Five spokes and a hub cap in the car's colour.
+                // Split spokes sit proud of a recessed barrel, with a machined lip and centre lock.
+                var alloy = new Finish(new Color(.84f,.87f,.91f), .72f, metallic: .62f);
+                var graphite = new Finish(new Color(.27f,.31f,.39f), .55f, metallic: .63f);
+                b.Lathe(new List<Vector2> { new(h-.015f,rr), new(h-.009f,rr-.005f),
+                    new(h-.009f,rr-.012f),new(h-.021f,rr-.019f) },seg,(p,n) => alloy,false);
                 for (int k = 0; k < 5; k++)
                 {
                     float ang = k * Mathf.PI * 2f / 5f;
                     var dir = new Vector3(0f, Mathf.Cos(ang), Mathf.Sin(ang));
                     var side = new Vector3(0f, -Mathf.Sin(ang), Mathf.Cos(ang));
-                    b.OrientedBox(new Vector3(face, 0f, 0f) + dir * ((0.05f + rr) * 0.5f), Vector3.right, dir, side, new Vector3(0.025f, rr - 0.04f, 0.045f), RimMetal);
+                    Vector3 hub = Vector3.right * face;
+                    b.OrientedBox(hub + dir * .071f, Vector3.right, dir, side, new(.037f,.082f,.041f),graphite);
+                    for (int split = -1; split <= 1; split += 2)
+                    {
+                        var radial = (dir + side * (.44f * split)).normalized;
+                        var tangent = Vector3.Cross(Vector3.right,radial);
+                        var centre = hub + dir * .136f + side * (.027f * split);
+                        b.OrientedBox(centre,Vector3.right,radial,tangent,new(.034f,.119f,.022f),graphite);
+                        b.OrientedBox(centre + Vector3.right * .018f,Vector3.right,radial,tangent,new(.004f,.119f,.014f),alloy);
+                    }
                 }
-                b.Lathe(new List<Vector2> { new Vector2(face - 0.005f, 0.055f), new Vector2(face + 0.008f, 0.055f), new Vector2(face + 0.016f, 0.035f), new Vector2(face + 0.019f, 0f) },
-                    20, (p, n) => Paint, true);
+                b.Lathe(new List<Vector2> { new(-.032f,.012f),new(-.032f,.052f),new(face+.02f,.052f),
+                    new(face+.026f,.044f),new(face+.026f,0) },20,(p,n) => graphite,false);
+                b.Lathe(new List<Vector2> { new(face+.026f,.033f),new(face+.038f,.033f),new(face+.04f,.027f),
+                    new(face+.04f,.017f),new(face+.026f,.017f) },8,(p,n) => Spring,false);
             }
             else
             {

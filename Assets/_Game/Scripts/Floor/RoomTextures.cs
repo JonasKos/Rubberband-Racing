@@ -238,6 +238,42 @@ namespace RubberbandRacing.Floor
         /// <summary>Metres of floor one repeat of <see cref="Planks"/> covers.</summary>
         public const float PlankTile = 1.2f;
 
+        // Soft occlusion under the fixed toys. Stamp only each toy's footprint into
+        // a single-channel map, so close views retain contact even with SSAO off.
+        public static Texture2D FloorShade(BedroomPlan plan)
+        {
+            const int n = 384;
+            var r = plan.room;
+            var pixels = new byte[n * n];
+            System.Array.Fill(pixels, (byte)255);
+            foreach (var prop in plan.props)
+            {
+                if (prop.kind == BedroomPlan.Kind.TrainSet) continue;
+                var center = prop.position;
+                var half = prop.Footprint.size * .5f;
+                if (prop.kind == BedroomPlan.Kind.Marshal) half = new Vector2(.18f, .145f);
+                if (prop.kind == BedroomPlan.Kind.ToyCar) half.y *= .67f;
+                int X(float x) => Mathf.Clamp((int)((x - r.xMin) / r.width * n), 0, n - 1);
+                int Y(float y) => Mathf.Clamp((int)((y - r.yMin) / r.height * n), 0, n - 1);
+                int x0 = X(center.x - half.x * 2), x1 = X(center.x + half.x * 2);
+                int y0 = Y(center.y - half.y * 2), y1 = Y(center.y + half.y * 2);
+                for (int j = y0; j <= y1; j++)
+                for (int i = x0; i <= x1; i++)
+                {
+                    float x = (r.xMin + (i + .5f) * r.width / n - center.x) / half.x;
+                    float y = (r.yMin + (j + .5f) * r.height / n - center.y) / half.y;
+                    float d = x * x + y * y;
+                    float shade = .45f * Mathf.Exp(-d * 1.15f) + .45f * Mathf.Exp(-d * 4);
+                    pixels[j * n + i] = (byte)(pixels[j * n + i] * (1 - shade));
+                }
+            }
+            var tex = new Texture2D(n, n, TextureFormat.R8, true, true)
+                { name = "Toy occlusion", wrapMode = TextureWrapMode.Clamp };
+            tex.SetPixelData(pixels, 0);
+            tex.Apply(true, true);
+            return tex;
+        }
+
         public static Texture2D Planks()
         {
             const int n = 512;
@@ -324,7 +360,7 @@ namespace RubberbandRacing.Floor
 
         /// <summary>Tile of a block letter (an index into <see cref="BlockLetters"/>).</summary>
         public static int LetterTile(int letter) => 1 + letter % BlockLetters.Length;
-        public const int PosterRainbow = 9, PosterRocket = 10, PosterCar = 11, BookSpines = 12;
+        public const int PosterRainbow = 9, PosterRocket = 10, PosterCar = 11, QuiltPrint = 12, Roundel = 13, Checks = 14;
 
         public static Texture2D PropsAtlas()
         {
@@ -335,7 +371,46 @@ namespace RubberbandRacing.Floor
             DrawTile(px, n, tile, PosterRainbow, Rainbow);
             DrawTile(px, n, tile, PosterRocket, Rocket);
             DrawTile(px, n, tile, PosterCar, CarDrawing);
+            DrawTile(px, n, tile, QuiltPrint, Patchwork);
+            DrawTile(px, n, tile, Roundel, (x, y) =>
+            {
+                float r = new Vector2(x - .5f, y - .5f).magnitude;
+                if (r > .42f && r < .46f) return new Color(.94f, .28f, .16f);
+                return PixelFont.TextAt("7", (x - .31f) * 13, (.76f - y) * 13) ? Ink : Paper;
+            });
+            DrawTile(px, n, tile, Checks, (x, y) => ((int)(x * 14) + (int)(y * 2)) % 2 == 0 ? Paper : Ink);
             return Make("PropsAtlas", n, n, px, TextureWrapMode.Clamp);
+        }
+
+        static readonly Color Ink = new Color(.1f, .19f, .34f);
+
+        // One continuous print from hem to hem. The seam positions match the folds in Quilt.
+        static Color Patchwork(float u, float v)
+        {
+            float hem = Mathf.Min(Mathf.Min(u, 1 - u), Mathf.Min(v, 1 - v));
+            if (hem < .026f) return hem < .017f ? Ink : new Color(1, .75f, .19f);
+            float x = u * 9, y = v * 7;
+            int i = (int)x, j = (int)y;
+            x -= i + .5f;
+            y -= j + .5f;
+            Color c = ((i + j) % 2, (i + 2 * j) % 3) switch
+            {
+                (0, 0) => new Color(.12f, .38f, .62f),
+                (0, 1) => new Color(.13f, .47f, .62f),
+                (0, _) => new Color(.17f, .29f, .51f),
+                (1, 0) => new Color(.37f, .69f, .78f),
+                _ => new Color(.27f, .55f, .78f)
+            };
+            if ((i + j) % 2 == 0)
+            {
+                float a = Mathf.Atan2(x, y);
+                if (x * x + y * y < Mathf.Pow(.225f + .09f * Mathf.Cos(5 * a), 2))
+                    c = (i + j) % 4 == 0 ? new Color(1, .76f, .23f) : Paper;
+            }
+            if (j == 1 && Mathf.Abs(y) < .33f)
+                c = ((int)((x + .5f) * 3) + (y > 0 ? 1 : 0) + i) % 2 == 0 ? Ink : Paper;
+            float edge = Mathf.Max(Mathf.Abs(x), Mathf.Abs(y));
+            return c * (.81f + .19f * Mathf.Clamp01((.5f - edge) * 12));
         }
 
         static void DrawTile(Color[] px, int n, int tile, int index, System.Func<float, float, Color> f)

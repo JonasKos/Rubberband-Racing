@@ -49,6 +49,10 @@ namespace RubberbandRacing.Look
             public float foliageShadowDistance = 220f; // was 300
             public bool floorDepthOfField = true;
             public int reflectionResolution = 128;
+            // Circuit optics. Zero samples skips the entire pass, including lens effects.
+            public int sunlightSamples = 24;
+            public int sunlightDownsample = 3;
+            public bool roadReflections = true;
         }
 
         public static readonly Preset[] Presets =
@@ -59,18 +63,21 @@ namespace RubberbandRacing.Look
                 ambientOcclusion = AmbientOcclusion.Off, lodBias = 1f, anisotropic = 1,
                 shadowDistance = 250f, shadowCascades = 2, antialiasing = AntialiasingMode.FastApproximateAntialiasing,
                 antialiasingQuality = AntialiasingQuality.Low, motionBlur = false,
+                sunlightSamples = 0, roadReflections = false,
                 foliageDensity = 0.45f, foliageDistance = 2200f, foliageNearLod = 200f, foliageShadowDistance = 90f, floorDepthOfField = false, reflectionResolution = 64,
             },
             new Preset
             {
                 name = "Medium", shadowmapResolution = 2048, softShadowQuality = 1, ambientOcclusion = AmbientOcclusion.Off, lodBias = 1.5f, anisotropic = 2,
                 shadowDistance = 400f, shadowCascades = 3, antialiasingQuality = AntialiasingQuality.Medium,
+                sunlightSamples = 14, sunlightDownsample = 4, roadReflections = false,
                 foliageDensity = 0.7f, foliageDistance = 3800f, foliageNearLod = 270f, foliageShadowDistance = 150f,
             },
             new Preset { name = "High", softShadowQuality = 2 },
             new Preset
             {
                 name = "Ultra", shadowmapResolution = 4096, lodBias = 3f, ambientOcclusion = AmbientOcclusion.Full,
+                sunlightSamples = 40, sunlightDownsample = 2,
                 shadowDistance = 900f, foliageNearLod = 600f, foliageShadowDistance = 400f, reflectionResolution = 256,
             },
         };

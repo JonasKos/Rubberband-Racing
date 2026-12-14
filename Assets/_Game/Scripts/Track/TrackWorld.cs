@@ -79,7 +79,7 @@ namespace RubberbandRacing.Track
             public GroundBuilder.Plan groundPlan;
             public TrackMeshBuilder.RoadBuffers road;
             public TrackDetailBuilder.Buf runoff;
-            public StadiumBuilder.Buf barriers, barrierCollider, balloons;
+            public StadiumBuilder.Buf barriers, barrierCollider, balloons, wheel;
             public StadiumBuilder.Buf[] stands;
             public Color accent;
             public StageTimer timer = new StageTimer();
@@ -104,6 +104,7 @@ namespace RubberbandRacing.Track
                 {
                     (p.barriers, p.barrierCollider) = StadiumBuilder.BarrierBufs(p.stadium, p.accent);
                     p.balloons = StadiumBalloons.Build(p.ground, p.accent, d.AccentIndex);
+                    if (p.stadium.Wheel.HasValue) p.wheel = FestivalWheel.Build();
                     p.stands = new StadiumBuilder.Buf[p.stadium.Stands.Count];
                     for (int k = 0; k < p.stands.Length; k++) p.stands[k] = StadiumBuilder.StandBuf(p.stadium.Stands[k], p.accent, d.AccentIndex * 13 + k);
                 }
@@ -300,6 +301,14 @@ namespace RubberbandRacing.Track
             bounds.Expand(40f); // shader drift
             balloons.bounds = bounds;
             Part(root, "Balloons", balloons, mat);
+            if (plan.Wheel is StadiumPlan.WheelSite site && plans.wheel != null)
+            {
+                var mesh = plans.wheel.ToMesh("TrackWheel");
+                var wheel = Part(root, "Festival Wheel", mesh, mat);
+                wheel.transform.localPosition = site.hub;
+                wheel.transform.localRotation = Quaternion.LookRotation(site.axis);
+                wheel.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+            }
             yield return null;
             for (int k = 0; k < plan.Stands.Count; k++)
             {

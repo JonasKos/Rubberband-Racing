@@ -57,33 +57,7 @@ Shader "RubberbandRacing/StylisedSky"
                 return o;
             }
 
-            float Hash(float2 p)
-            {
-                p = frac(p * float2(123.34, 456.21));
-                p += dot(p, p + 45.32);
-                return frac(p.x * p.y);
-            }
-
-            float Noise(float2 p)
-            {
-                float2 i = floor(p), f = frac(p);
-                float2 u = f * f * (3.0 - 2.0 * f);
-                return lerp(lerp(Hash(i), Hash(i + float2(1, 0)), u.x),
-                            lerp(Hash(i + float2(0, 1)), Hash(i + float2(1, 1)), u.x), u.y);
-            }
-
-            float Fbm(float2 p)
-            {
-                float v = 0.0, a = 0.5;
-                const float2x2 rot = float2x2(0.8, -0.6, 0.6, 0.8);
-                for (int k = 0; k < 5; k++)
-                {
-                    v += a * Noise(p);
-                    p = mul(rot, p) * 2.03 + 17.1;
-                    a *= 0.5;
-                }
-                return v;
-            }
+            #include "CloudField.hlsl"
 
             // Each tile is an orthographic bake of the room mesh. RG holds the projected
             // normals, B the openness of the stone and A the silhouette. Select the closest
@@ -148,18 +122,20 @@ Shader "RubberbandRacing/StylisedSky"
                 // Gradient: haze at the horizon → upper sky → zenith.
                 float up = saturate(d.y);
                 // A deeper blue in the strip above the treeline, where most of the chase view lives.
-                half3 blue = _SkyColor.rgb * half3(0.64, 0.91, 1.09);
-                half3 col = lerp(horizon, blue, smoothstep(0, _HorizonWidth * 0.91, up));
-                col = lerp(col, _ZenithColor.rgb, smoothstep(0.14, 0.78, up));
+                half3 blue = _SkyColor.rgb * half3(.21, .84, 1.09);
+                half3 col = lerp(horizon, blue, smoothstep(.055, _HorizonWidth * 1.54, up));
+                col = lerp(col, _ZenithColor.rgb * half3(.42,.78,1), smoothstep(.24, .74, up));
                 // Below the horizon: a muted ground, hazed close to the horizon line.
                 float down = saturate(-d.y);
                 col = lerp(col, _GroundColor.rgb, smoothstep(0.12, 0.48, down));
 
                 // Sun glow (also warms the haze around it) and the disc.
                 float cosSun = dot(d, sun);
-                col += half3(0.30, 0.20, 0.09) * pow(saturate(cosSun), 5) * smoothstep(0, 0.16, up);
-                float glow = pow(saturate(cosSun), 24.0) * 0.6 + pow(saturate(cosSun), 400.0) * 1.4;
-                col += _SunColor.rgb * glow * _SunGlow;
+                float solar = saturate(cosSun);
+                float sunward = pow(solar, 4) * smoothstep(.025, .17, up);
+                col = lerp(col, half3(1.08,.32,.072), sunward * .51);
+                float glow = pow(solar, 26) * .42 + pow(solar, 248) * 1.06;
+                col += half3(1,.32,.058) * glow * _SunGlow;
 
                 // Clouds (M6m): heaped cumulus, ray-marched through a slab above the camera. A 2D coverage field
                 // (domain-warped fbm) gives each cloud a footprint; inside it the cloud rises from a flat base to a
@@ -175,7 +151,11 @@ Shader "RubberbandRacing/StylisedSky"
                     float t0 = Base / max(0.001, d.y), t1 = Top / max(0.001, d.y);
                     t1 = min(t1, t0 + 3.2);
                     float dt = (t1 - t0) / Steps;
-                    float2 drift = _Time.y * _CloudSpeed * float2(1.0, 0.35);
+                    float2 drift = CloudDrift(_CloudSpeed);
+                    // Stretched ice clouds above the cumulus in the same prevailing wind.
+                    float2 high = (d.xz / max(d.y,.08) + drift * .55) * float2(.94, 7.4);
+                    float wisp = Fbm(high + Fbm(high * .17) * 2.2);
+                    col += smoothstep(.52,.85,wisp) * smoothstep(.16,.38,up) * half3(.16,.14,.11);
                     float trans = 1.0;
                     half3 acc = 0;
                     float lo = 1.0 - _CloudCover;
@@ -183,7 +163,7 @@ Shader "RubberbandRacing/StylisedSky"
                     // horizontal strokes: there the billows fade and the edges soften.
                     float grazing = 1.0 - smoothstep(0.04, 0.22, d.y);
                     float billowAmp = 1.0 - grazing * 0.8;
-                    float soft = _CloudSoftness * (1.55 + grazing * 1.9);
+                    float soft = _CloudSoftness * (1.16 + grazing * 1.9);
                     float3 sunStep = sun * 0.22;
                     // Interleaved gradient noise: hides the step slices without visible grain.
                     float jitter = frac(52.9829189 * frac(dot(i.positionCS.xy, float2(0.06711056, 0.00583715))));
@@ -216,7 +196,8 @@ Shader "RubberbandRacing/StylisedSky"
                         {
                             float2 ub = uv * 4.3 + float2(h * 4.6, -h * 3.7) + 11.3;
                             float b = abs(2.0 * Noise(ub) - 1.0) * 0.65 + abs(2.0 * Noise(ub * 2.3 + 4.1) - 1.0) * 0.35;
-                            base -= (1.0 - b) * (0.05 + 0.09 * h) * billowAmp;
+                            float fringe = Noise(ub * 5.3 + h * 11.0) * .68 + Noise(ub * 12.7 - h * 17.0) * .32;
+                            base -= ((1.0 - b) * (.043 + .08 * h) + .052 * (fringe - .5)) * billowAmp;
                         }
                         float dens = saturate(base / soft) * smoothstep(0.0, 0.055, h);
                         if (!fine && dens > 0.001)
@@ -239,11 +220,13 @@ Shader "RubberbandRacing/StylisedSky"
                             float ds = saturate((ns - lo - hs * hs * 0.32) / soft);
                             float lit = exp(-ds * 2.55);
                             float curl = Noise(uv * 9.4 + float2(h * 4, -h * 5)) - 0.5;
-                            half3 baseTint = _CloudShade.rgb * half3(0.94, 1.05, 1.16);
-                            half3 crest = _CloudColor.rgb * half3(1.78, 1.66, 1.47);
-                            half3 c = lerp(baseTint, crest, saturate(lit * 0.59 + h * 0.71 + curl * 0.27 + 0.06));
-                            c += half3(1.0, 0.74, 0.4) * pow(saturate(cosSun), 6.0) * (1.0 - dens) * 1.25;
-                            c += _SunColor.rgb * 0.06;
+                            half3 baseTint = _CloudShade.rgb * half3(.68,.82,1.21);
+                            half3 crest = _CloudColor.rgb * half3(2.3,1.68,1.03);
+                            float light = saturate(lit * .68 + h * .82 + curl * .39 - .04);
+                            half3 c = lerp(baseTint, crest, light * light);
+                            // Sun-facing edges glow against the cooler core.
+                            c += half3(1.0, .51, .19) * sunward * (.16 + (1.0 - dens) * 2.5);
+                            c += half3(.11,.095,.10) * (1 - lit);
                             float a = 1.0 - exp(-dens * st * 17.5);
                             acc += trans * a * c;
                             trans *= 1.0 - a;
@@ -255,15 +238,20 @@ Shader "RubberbandRacing/StylisedSky"
                     half3 cloud = acc / max(1.0 - trans, 1e-3);
                     float far = 1.0 - smoothstep(0.0, 0.30, d.y);
                     cloud = lerp(cloud, horizon * 1.09, far * 0.42);
-                    cover *= smoothstep(0.075, 0.245, d.y);
+                    cover *= smoothstep(.092, .22, d.y);
                     col = lerp(col, cloud, cover);
-                    float disc = smoothstep(1.0 - _SunSize, 1.0 - _SunSize * 0.6, cosSun);
-                    col += _SunColor.rgb * disc * _SunIntensity * (1.0 - cover);
+                    // Copper light at the cloud base around the sun, with headroom
+                    // for diffraction and the bright core under the ACES shoulder.
+                    col *= lerp(1, half3(.93,.78,.54), pow(solar, 9));
+                    float disc = smoothstep(1.0 - _SunSize * .24, 1.0 - _SunSize * .215, cosSun);
+                    col += _SunColor.rgb * disc * _SunIntensity * (1.0 - .90 * cover);
                 }
                 // A pair of distant ridgelines above the park. Sample around a circle so the
                 // silhouette wraps in every direction, including the reflection cubemap.
-                if (d.y > 0 && d.y < 0.23)
+                if (d.y > 0 && d.y < 0.31)
                 {
+                    // Bring the range above the canopy, preserving the toy relief and snow line.
+                    up *= .79;
                     float2 az = normalize(d.xz);
                     // Each slope is sampled down its face as well as across the skyline.
                     // A 1D profile alone streaks the colour vertically towards the valley.
@@ -287,7 +275,9 @@ Shader "RubberbandRacing/StylisedSky"
                     half4 relief = Summit(az, up, detail, slope, crags, sun, farRidge);
                     float snow = smoothstep(.116, .147, up + .022 * slope + .011 * (detail - .5) + .012 * crags);
                     half3 stone = RidgeSlate(saturate(slope + .16 * crags));
-                    stone = lerp(stone, half3(.92, .96, 1), snow * .69);
+                    float face = saturate(.46 + (slope - .5) * 1.9 + crags * .26);
+                    stone *= lerp(half3(.49,.66,.86),half3(1.26,1.06,.91),face);
+                    stone = lerp(stone, lerp(half3(.51,.71,1.02), half3(1.76,1.33,.97), face), snow * .88);
                     float ridgeCover = 1 - smoothstep(farRidge - .001, farRidge + .001, up);
                     // Fade the lower edges into the pass. The upper outline can form the
                     // crest, and the darker ridge drawn below occludes its base.
@@ -295,7 +285,8 @@ Shader "RubberbandRacing/StylisedSky"
                     stone = lerp(stone, relief.rgb, relief.a * (.50 + .50 * merge));
                     ridgeCover = max(ridgeCover, smoothstep(.025, .83, relief.a));
                     float haze = smoothstep(.004, .129, up) * .86;
-                    col = lerp(col, lerp(horizon, stone, haze), ridgeCover);
+                    half3 mist = lerp(horizon, half3(1.64,.91,.53), sunward * .68);
+                    col = lerp(col, lerp(mist, stone, haze * (1 - .36 * sunward)), ridgeCover);
                     half3 woods = lerp(horizon, RidgeForest(detail), smoothstep(0, 0.1, up));
                     col = lerp(col, woods, 1 - smoothstep(nearRidge - 0.001, nearRidge + 0.001, up));
                 }

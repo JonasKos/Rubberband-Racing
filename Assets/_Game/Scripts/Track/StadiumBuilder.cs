@@ -271,6 +271,57 @@ namespace RubberbandRacing.Track
         }
 
         /// <summary>Brand panels on the road-side face of concrete walls along straights.</summary>
+        /// <summary>Flexible sails clipped to the outside of the start straight barriers.
+        /// Each panel uses the same wave phase on both faces so the seams stay closed.</summary>
+        public static Mesh StartFlags(StadiumPlan p, float start, bool reversed, Color accent)
+        {
+            var b = new Buf();
+            var t = p.Samples;
+            var gold = new Color(1f, .68f, .04f, .34f);
+            accent.a = .36f;
+            for (int k = -6; k <= 12; k++)
+            {
+                if (k == 0) continue;
+                int i = t.IndexAt(start + (reversed ? -1 : 1) * k * 14);
+                if (Mathf.Abs(t.curvature[i]) > .008f) continue;
+                var along = Vector3.ProjectOnPlane(t.tangents[i], Vector3.up).normalized;
+                for (int side = 0; side < 2; side++)
+                {
+                    if (p.Barrier[side][i] != StadiumPlan.BarrierKind.Concrete || p.Fence[side][i]) continue;
+                    var outwards = Vector3.Cross(Vector3.up, along) * (side == 0 ? -1 : 1);
+                    var pole = p.Lateral(i, side, p.BarrierOffset[side][i] + .44f);
+                    pole.y = p.BarrierGround[side][i] + .68f;
+                    var right = (outwards + along * .42f).normalized;
+                    var normal = Vector3.Cross(right, Vector3.up);
+                    b.Box(pole, along * .06f, outwards * .06f, pole.y, pole.y + 6.5f, Steel);
+                    float phase = Mathf.Repeat(k * .371f + side * .47f, 1);
+                    Color dye = k % 3 == 0 ? gold : accent;
+                    for (int face = -1; face <= 1; face += 2)
+                    {
+                        var n = normal * face;
+                        for (int j = 0; j < 12; j++)
+                        for (int u = 0; u < 4; u++)
+                        {
+                            Color c = j is 1 or 2 or 3 ? ((j + u) % 2 == 0 ? White : LedBlack)
+                                      : j == 9 ? White : j == 10 ? LedBlack : dye;
+                            int Point(int a, int row)
+                            {
+                                float v = row / 12f, w = a / 4f;
+                                float height = 1.46f + 5.04f * v + .68f * w - 1.05f * w * Mathf.Pow(v, 6);
+                                Vector3 at = pole + Vector3.up * height + right * (w * 1.68f);
+                                // Opposite normals need a half-cycle offset to keep both sides together.
+                                return b.Add(at, n, c, StadiumAtlas.WhiteUv, new Vector4(phase + (face < 0 ? .5f : 0), 0, w, 0));
+                            }
+                            int a0 = Point(u, j), a1 = Point(u + 1, j), a2 = Point(u, j + 1), a3 = Point(u + 1, j + 1);
+                            b.Tri(a0, a1, a2, n);
+                            b.Tri(a1, a3, a2, n);
+                        }
+                    }
+                }
+            }
+            return b.ToMesh("TrackStartFlags");
+        }
+
         static void BuildBanners(StadiumPlan p, Buf b)
         {
             var t = p.Samples;
@@ -566,16 +617,17 @@ namespace RubberbandRacing.Track
                 for (int f = -1; f <= 1; f += 2)
                 {
                     Vector3 nrm = O * f;
+                    float wave = ph + (f < 0 ? .5f : 0);
                     Vector3 a0 = new Vector3(foot0.x, poleTop - fh, foot0.z), a1 = new Vector3(foot0.x, poleTop, foot0.z);
                     int seg = 4;
                     for (int m = 0; m < seg; m++)
                     {
                         float x0 = fl * m / seg, x1 = fl * (m + 1) / seg;
                         var w = StadiumAtlas.WhiteUv;
-                        int i0 = b.Add(a0 + A * x0, nrm, fc, w, new Vector4(ph, 0f, x0 / fl, 0f));
-                        int i1 = b.Add(a0 + A * x1, nrm, fc, w, new Vector4(ph, 0f, x1 / fl, 0f));
-                        int i2 = b.Add(a1 + A * x0, nrm, fc, w, new Vector4(ph, 0f, x0 / fl, 0f));
-                        int i3 = b.Add(a1 + A * x1, nrm, fc, w, new Vector4(ph, 0f, x1 / fl, 0f));
+                        int i0 = b.Add(a0 + A * x0, nrm, fc, w, new Vector4(wave, 0f, x0 / fl, 0f));
+                        int i1 = b.Add(a0 + A * x1, nrm, fc, w, new Vector4(wave, 0f, x1 / fl, 0f));
+                        int i2 = b.Add(a1 + A * x0, nrm, fc, w, new Vector4(wave, 0f, x0 / fl, 0f));
+                        int i3 = b.Add(a1 + A * x1, nrm, fc, w, new Vector4(wave, 0f, x1 / fl, 0f));
                         b.Tri(i0, i1, i2, nrm);
                         b.Tri(i2, i1, i3, nrm);
                     }

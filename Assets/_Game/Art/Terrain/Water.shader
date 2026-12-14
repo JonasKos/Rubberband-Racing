@@ -1,4 +1,4 @@
-// The park's lakes (M6m). Opaque, dark and glossy: the sky comes from _RbrSkyCube (CircuitLook), a dark band at the horizon
+// The park's lakes (M6m). Opaque alpine water: the sky comes from _RbrSkyCube (CircuitLook), a dark band at the horizon
 // stands in for the woods around the lake, and the sun glints off wind ripples (drifting layers of tiling noise). Vertex colour
 // r = nearness to the shore, which tints the shallows. Like the trackside dressing, it fades in from the plain lawn
 // at the dive's swap (_RbrDressFade, _RbrDressFadeLawn).
@@ -6,8 +6,8 @@ Shader "RubberbandRacing/Water"
 {
     Properties
     {
-        _DeepColor ("Deep water", Color) = (0.06, 0.12, 0.15, 1)
-        _ShallowColor ("Shallows", Color) = (0.16, 0.20, 0.13, 1)
+        _DeepColor ("Deep water", Color) = (0.045, 0.32, 0.435, 1)
+        _ShallowColor ("Shallows", Color) = (0.21, 0.69, 0.64, 1)
         _Smoothness ("Smoothness", Range(0, 1)) = 0.93
         _RippleStrength ("Ripple strength", Range(0, 1)) = 0.1
         _RippleScale ("Ripple wavelength (m)", Float) = 3.2
@@ -92,11 +92,16 @@ Shader "RubberbandRacing/Water"
                 float3 n = normalize(float3(-g.x, 1.0, -g.y));
                 float3 v = GetWorldSpaceNormalizeViewDir(i.positionWS);
 
-                half3 water = lerp(_DeepColor.rgb, _ShallowColor.rgb, i.shore * i.shore);
+                // Shelves of turquoise water follow each generated bank. Use the swell
+                // already sampled for the normals to break up the contour and vary depth.
+                float swell = h0 / _RippleScale - .76;
+                float shelf = saturate(i.shore + .17 * swell);
+                half3 water = lerp(_DeepColor.rgb, _ShallowColor.rgb, smoothstep(.04,.99,shelf));
+                water *= 1 + .27 * swell;
                 half3 albedo = lerp(_RbrDressFadeLawn.rgb, water, fade);
                 half smooth = lerp(0.08, _Smoothness - 0.12 * i.shore, fade);
 
-                // Sun and other lights: URP's BRDF (diffuse off the dark water, the sun's glints off the ripples).
+                // Sun and other lights: URP's BRDF and glints off the ripples.
                 BRDFData brdf;
                 half alpha = 1;
                 InitializeBRDFData(albedo, 0, half3(0, 0, 0), smooth, alpha, brdf);
@@ -114,6 +119,10 @@ Shader "RubberbandRacing/Water"
                 LIGHT_LOOP_END
             #endif
                 c += albedo * SampleSH(n);
+                // A narrow broken line of pale ripples just inside the bank.
+                float crest = abs(shelf - .923 + .018 * sin(t * 2.8 + swell * 11));
+                float edge = 1 - smoothstep(.003, .017 + fwidth(crest), crest);
+                c += fade * edge * smoothstep(-.13,.21,swell) * half3(.24,.38,.30);
 
                 // Reflection: the bare sky (CircuitLook renders it into _RbrSkyCube; the reflection probe stands at the
                 // start, among stands, arches and tree lines, nothing like what surrounds a lake), and at the horizon a

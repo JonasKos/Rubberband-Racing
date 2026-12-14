@@ -3,6 +3,7 @@
     "rootNamespace": "RubberbandRacing.Tests",
     "references": [
         "RubberbandRacing",
+        "Unity.RenderPipelines.Universal.Runtime",
         "Unity.Netcode.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

@@ -34,10 +34,26 @@ Shader "RubberbandRacing/Dressing"
 
         float _RbrCrowdExcite;
 
-        float3 DressDisplace(float3 positionOS, float3 normalOS, float4 anim)
+        float3 DressDisplace(float3 positionOS, inout float3 normalOS, float4 anim)
         {
             float t = _Time.y;
             float ph = anim.x * 6.2831853;
+            // The observation wheel is built in the XY plane about its axle. The
+            // cabins orbit by their suspension point only, keeping their floors level.
+            if (anim.x < -2.5)
+            {
+                float s, c;
+                sincos(t * .083, s, c);
+                float2x2 turn = float2x2(c, -s, s, c);
+                if (anim.x < -3.5)
+                    positionOS.xy += mul(turn, anim.yz) - anim.yz;
+                else
+                {
+                    positionOS.xy = mul(turn, positionOS.xy);
+                    normalOS.xy = mul(turn, normalOS.xy);
+                }
+                return positionOS;
+            }
             if (anim.x < 0)
             {
                 // All vertices on a balloon move together, slowly drifting in the prevailing wind.
@@ -83,6 +99,7 @@ Shader "RubberbandRacing/Dressing"
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "../Sky/RidgeLight.hlsl"
 
             float _RbrDressFade;
             half4 _RbrDressFadeLawn, _RbrDressFadeRoad;
@@ -154,20 +171,31 @@ Shader "RubberbandRacing/Dressing"
                     half3 trim = dot(i.color.rgb, half3(.21,.72,.07)) > .41 ? half3(.04,.062,.107) : half3(.91,.88,.77);
                     // The shirt colours already carry a baked shadow at the waist.
                     i.color.rgb = lerp(i.color.rgb, trim, ink * .85);
+                    float2 crest = float2(x - .295, (y - .715) * 3.2);
+                    float badge = 1 - smoothstep(.09, .135, length(crest));
+                    i.color.rgb = lerp(i.color.rgb, trim, badge);
                     tex = 1 - .16 * smoothstep(.68, .99, u);
                 }
                 else if (i.glow < 0)
                 {
                     float x = abs(i.uv.x), y = i.uv.y;
-                    float2 eye = float2(x - .314, (y - .562) * 2.7);
-                    float2 mouth = float2(x, (y - .385 - .43 * x * x) * 5.5);
-                    half socket = 1 - smoothstep(.005, .058, dot(eye, eye));
-                    half smile = 1 - smoothstep(.004, .046, dot(mouth, mouth));
-                    half shades = 1 - smoothstep(.042, .12, dot(eye, eye));
+                    float2 eye = float2(x - .313, (y - .555) * 1.68);
+                    float2 mouth = float2(x, (y - .362 - .84 * x * x) * 6.0);
+                    half socket = 1 - smoothstep(.082,.14,length(eye));
+                    half smile = 1 - smoothstep(.13,.218,length(mouth));
+                    half shades = smoothstep(1.55,1.9,-i.glow) * max(
+                        1 - smoothstep(.20,.25,length(eye * float2(1,1.63))),
+                        1 - smoothstep(.021,.048,abs(eye.y - .028)));
                     half front = smoothstep(.17, .83, -i.glow);
-                    half3 skin = 1 - socket * .81 - smile * half3(.37, .58, .63);
-                    skin = lerp(skin, half3(.044, .067, .106), shades * smoothstep(1.55, 1.9, -i.glow));
-                    tex = lerp(1.0, skin, front);
+                    half cheeks = 1 - smoothstep(.045,.22,length(float2(x - .46, (y - .435) * 3.1)));
+                    half3 face = i.color.rgb * (1 - cheeks * half3(.02,.42,.38));
+                    face = lerp(face,half3(.082,.015,.018),smile);
+                    face = lerp(face,half3(.012,.01,.021),socket);
+                    face = lerp(face,half3(.01,.026,.062) + .135 * smoothstep(.025,.12,eye.y),shades);
+                    half glint = 1 - smoothstep(.024,.053,length(eye - float2(-.025,.048)));
+                    face += glint * .61 * (1 - .73 * shades);
+                    i.color.rgb = lerp(i.color.rgb,face,front);
+                    tex = 1;
                 }
                 half3 albedo = i.color.rgb * tex * _BaseColor.rgb;
                 half3 under = lerp(_RbrDressFadeLawn.rgb, _RbrDressFadeRoad.rgb, _FadeToRoad);
@@ -180,6 +208,7 @@ Shader "RubberbandRacing/Dressing"
                 surf.emission = _GlowColor.rgb * tex * (max(0, i.glow) * fade);
 
                 half4 c = UniversalFragmentPBR(input, surf);
+                c.rgb = lerp(c.rgb, ValleyLight(c.rgb, distance(_WorldSpaceCameraPos, i.positionWS), input.viewDirectionWS), fade);
                 c.rgb = MixFog(c.rgb, i.fog);
                 c.a = 1;
                 return c;

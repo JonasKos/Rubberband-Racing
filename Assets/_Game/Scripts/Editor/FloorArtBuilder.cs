@@ -55,6 +55,7 @@ namespace RubberbandRacing.EditorTools
             var bedroom = area.GetComponent<Bedroom>();
             if (!bedroom) bedroom = area.gameObject.AddComponent<Bedroom>();
             bedroom.room = room;
+            bedroom.playmat = AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/AlpinePlaymat.png");
             bedroom.contactShadow = shadow;
             EditorUtility.SetDirty(bedroom);
             EditorSceneManager.MarkSceneDirty(scene);
