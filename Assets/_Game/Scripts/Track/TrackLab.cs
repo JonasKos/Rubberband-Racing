@@ -207,12 +207,12 @@ namespace RubberbandRacing.Track
             var kb = Keyboard.current;
             if (timeTrial && timeTrial.Active)
             {
-                if (kb != null && kb.escapeKey.wasPressedThisFrame) StopDriving();
+                if (Core.GameInput.BackPressed) StopDriving();
                 return;
             }
             if (kb != null)
             {
-                if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) { StartDriving(); return; }
+                if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || Core.GameInput.PadPressed(UnityEngine.InputSystem.LowLevel.GamepadButton.Start)) { StartDriving(); return; }
                 if (kb.rightArrowKey.wasPressedThisFrame || kb.nKey.wasPressedThisFrame) Load(_index + 1);
                 if (kb.leftArrowKey.wasPressedThisFrame || kb.pKey.wasPressedThisFrame) Load(_index - 1);
                 if (kb.gKey.wasPressedThisFrame) Load(_index);

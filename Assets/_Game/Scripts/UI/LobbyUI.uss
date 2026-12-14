@@ -430,3 +430,88 @@
     -unity-font-definition: url("project://database/Assets/_Game/Art/UI/Fonts/TitilliumWeb-Regular.ttf");
     white-space: normal;
 }
+
+/* ── Gamepad highlight (PadNav) ─────────────────────────────────────── */
+.lobby-root Button.pad-focus {
+    border-color: var(--gold);
+    scale: 1.06 1.06;
+    background-color: rgb(69, 133, 236);
+}
+
+.lobby-root Button.primary.pad-focus {
+    background-color: rgb(255, 150, 90);
+}
+
+.panel .pad-focus.unity-base-field {
+    background-color: rgba(255, 202, 70, 0.55);
+    border-radius: 10px;
+}
+
+.panel .pad-focus .unity-base-text-field__input,
+.panel .pad-focus .unity-base-popup-field__input {
+    border-color: var(--orange);
+}
+
+.card.pad-focus {
+    border-color: var(--orange);
+    scale: 1.1 1.1;
+}
+
+/* ── On-screen keyboard (gamepad text entry) ────────────────────────── */
+.keyboard {
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: 40px;
+    width: 640px;
+    align-self: center;
+    align-items: center;
+}
+
+.lobby-root .keyboard {
+    left: 50%;
+    translate: -50% 0;
+}
+
+.keyboard .small-heading {
+    align-self: stretch;
+    margin-top: 0;
+    padding-top: 0;
+    border-top-width: 0;
+}
+
+.keyboard-text {
+    align-self: stretch;
+    min-height: 44px;
+    margin: 4px 0 10px 0;
+    padding: 2px 12px;
+    font-size: 26px;
+    background-color: white;
+    border-width: 2px;
+    border-color: var(--ink);
+    border-radius: 10px;
+    -unity-text-align: middle-left;
+}
+
+.keyboard-row {
+    flex-direction: row;
+    justify-content: center;
+}
+
+.lobby-root Button.key {
+    width: 52px;
+    height: 46px;
+    padding: 0;
+    margin: 3px;
+    font-size: 20px;
+}
+
+.lobby-root Button.key-wide {
+    width: 92px;
+    font-size: 16px;
+}
+
+.lobby-root Button.key-space {
+    width: 200px;
+    font-size: 16px;
+}

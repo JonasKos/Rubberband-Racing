@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using RubberbandRacing.Core;
 using RubberbandRacing.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -9,6 +10,7 @@ namespace RubberbandRacing.Band
     /// Natural fling throw for the local band: hold LMB to grab the band (it hangs from your hand at the
     /// cursor), swing the mouse forward and let go. The hand's speed and direction at release are the throw;
     /// a curved swing adds spin. Letting go while the hand is (nearly) still just puts the band back.
+    /// On a gamepad the stick is the hand: pull it back to grab, flick it forward to throw (a curved flick spins).
     /// </summary>
     public class BandThrowController : MonoBehaviour
     {
@@ -39,6 +41,14 @@ namespace RubberbandRacing.Band
         public float curveToSpin = 1.5f;
         public float maxSpin = 30f;
 
+        [Header("Gamepad flick")]
+        [Tooltip("Throw speed (m/s) per stick unit/s of flick at the release (a hard thumb flick is ~25 units/s).")]
+        public float padSpeedPerUnit = 0.13f;
+        [Tooltip("Pull the stick back past this to grab the band.")]
+        public float padGrab = 0.5f;
+        [Tooltip("The band is let go when the stick passes this far forward.")]
+        public float padRelease = 0.55f;
+
         [Header("Held band look")]
         [Tooltip("Below this hand speed (m/s) the band doesn't turn to trail the motion.")]
         public float trailMinSpeed = 0.35f;
@@ -57,6 +67,9 @@ namespace RubberbandRacing.Band
         float _shownStretch;
         Vector3 _grabOffset;
         readonly List<(float t, Vector2 p)> _samples = new List<(float, Vector2)>();
+        bool _padHold;
+        int _padStick; // 0 = right stick, 1 = left stick
+        float _padIdle;
 
         BandToyManager Manager => BandToyManager.Instance;
 
@@ -69,17 +82,20 @@ namespace RubberbandRacing.Band
         {
             var band = Manager ? Manager.LocalBand : null;
             var mouse = Mouse.current;
-            if (band == null || mouse == null) return;
+            if (band == null) return;
 
             if (band.State != BandState.InHand || !Manager.LocalInputEnabled)
             {
                 if (_holding) Cursor.visible = true;
                 _holding = false;
+                _padHold = false;
                 return;
             }
 
             var area = PlayArea.Instance;
             Vector3 launch = area ? area.launchPoint : new Vector3(0f, handHeight, -1f);
+            if (_padHold || (!_holding && GameInput.PadPlay)) { PadUpdate(band, launch); return; }
+            if (mouse == null) return;
             Vector2 screen = mouse.position.ReadValue();
             float now = Time.unscaledTime;
 
@@ -115,11 +131,85 @@ namespace RubberbandRacing.Band
             }
             _hand = Vector3.Lerp(_hand, target, 1f - Mathf.Exp(-handFollow * Time.deltaTime));
 
-            // While swinging, the band trails behind the hand and stretches with speed.
-            Vector2 vel = ScreenVelocity(releaseWindow);
+            // While swinging, the band trails behind the hand and stretches with speed. Smoothed so small mouse
+            // jitter doesn't whip the loop round the hand: it only turns to trail the motion once the hand is
+            // really moving (faster swing = faster turn), and eases back when still.
+            Vector2 vel = Velocity(releaseWindow);
             float speed = Mathf.Min(maxSpeed, vel.magnitude / Screen.height * speedPerScreen);
-            // Smoothed so small mouse jitter doesn't whip the loop round the hand: it only turns to trail the
-            // motion once the hand is really moving (faster swing = faster turn), and eases back when still.
+            ShowHeld(band, vel, speed);
+
+            if (mouse.leftButton.wasReleasedThisFrame || !mouse.leftButton.isPressed)
+            {
+                _holding = false;
+                Cursor.visible = true;
+                if (speed < minThrowSpeed || vel.y <= 0f)
+                {
+                    band.ShowInHand(0f, Vector3.forward); // dropped back into the hand
+                    return;
+                }
+
+                Release(vel, speed, PathTurnRate(2f));
+            }
+        }
+
+        /// <summary>
+        /// Gamepad throw: the stick is the hand within reach of the launch point. Pulling it back grabs the band;
+        /// flicking it forward past <see cref="padRelease"/> lets go at the stick's speed. A curved flick spins it.
+        /// Letting the stick spring back to the centre just puts the band back.
+        /// </summary>
+        void PadUpdate(BandController band, Vector3 launch)
+        {
+            var pad = GameInput.Pad;
+            if (pad == null || !GameInput.PadPlay) { DropPad(band); return; }
+            float now = Time.unscaledTime;
+            if (!_padHold)
+            {
+                _hand = launch;
+                Vector2 r = pad.rightStick.ReadValue(), l = pad.leftStick.ReadValue();
+                if (r.y < -padGrab) _padStick = 0;
+                else if (l.y < -padGrab) _padStick = 1;
+                else return;
+                _padHold = true;
+                _padIdle = 0f;
+                _samples.Clear();
+                _trailDir = Vector3.forward;
+                _shownStretch = 0f;
+            }
+
+            Vector2 s = _padStick == 0 ? pad.rightStick.ReadValue() : pad.leftStick.ReadValue();
+            if (s.sqrMagnitude > 1f) s.Normalize();
+            _samples.Add((now, s));
+            while (_samples.Count > 2 && now - _samples[0].t > 0.25f) _samples.RemoveAt(0);
+
+            Vector3 target = new Vector3(launch.x + s.x * handRange.x, handHeight, launch.z + s.y * handRange.y);
+            _hand = Vector3.Lerp(_hand, target, 1f - Mathf.Exp(-handFollow * Time.deltaTime));
+
+            Vector2 vel = Velocity(releaseWindow);
+            float speed = Mathf.Min(maxSpeed, vel.magnitude * padSpeedPerUnit);
+            ShowHeld(band, vel, speed);
+
+            if (s.y > padRelease && vel.y > 0f)
+            {
+                _padHold = false;
+                if (speed < minThrowSpeed) { band.ShowInHand(0f, Vector3.forward); return; }
+                Release(vel, speed, PathTurnRate(0.05f));
+                return;
+            }
+            // Let go of the stick without a flick: the band goes back into the hand.
+            _padIdle = s.magnitude < 0.25f ? _padIdle + Time.unscaledDeltaTime : 0f;
+            if (_padIdle > 0.2f) DropPad(band);
+        }
+
+        void DropPad(BandController band)
+        {
+            if (!_padHold) return;
+            _padHold = false;
+            band.ShowInHand(0f, Vector3.forward);
+        }
+
+        /// <summary>The held band trails the hand's motion and stretches with its speed.</summary>
+        void ShowHeld(BandController band, Vector2 vel, float speed)
+        {
             float dt = Time.deltaTime;
             float drive = Mathf.InverseLerp(trailMinSpeed, trailFullSpeed, speed);
             if (drive > 0f)
@@ -132,26 +222,20 @@ namespace RubberbandRacing.Band
             // The bedroom's hand cursor grips the band where it hangs (M6k).
             var cursor = Floor.HandCursor.Instance;
             if (cursor) cursor.Grip(band.HandPoint);
-
-            if (mouse.leftButton.wasReleasedThisFrame || !mouse.leftButton.isPressed)
-            {
-                _holding = false;
-                Cursor.visible = true;
-                if (speed < minThrowSpeed || vel.y <= 0f)
-                {
-                    band.ShowInHand(0f, Vector3.forward); // dropped back into the hand
-                    return;
-                }
-
-                float yaw = Mathf.Clamp(Mathf.Atan2(vel.x, vel.y) * Mathf.Rad2Deg, -maxYaw, maxYaw);
-                float spin = Mathf.Clamp(-PathTurnRate() * curveToSpin, -maxSpin, maxSpin);
-                var launchParams = MakeLaunch(_hand, speed, yaw, spin, Random.Range(int.MinValue, int.MaxValue));
-                band.Throw(launchParams);
-            }
         }
 
-        /// <summary>Mouse velocity (px/s) over the last <paramref name="window"/> seconds.</summary>
-        Vector2 ScreenVelocity(float window)
+        /// <summary>Throws from the hand with the release velocity (screen/stick space) and path turn rate.</summary>
+        void Release(Vector2 vel, float speed, float turnRate)
+        {
+            var band = Manager ? Manager.LocalBand : null;
+            if (band == null) return;
+            float yaw = Mathf.Clamp(Mathf.Atan2(vel.x, vel.y) * Mathf.Rad2Deg, -maxYaw, maxYaw);
+            float spin = Mathf.Clamp(-turnRate * curveToSpin, -maxSpin, maxSpin);
+            band.Throw(MakeLaunch(_hand, speed, yaw, spin, Random.Range(int.MinValue, int.MaxValue)));
+        }
+
+        /// <summary>Sample velocity (units/s) over the last <paramref name="window"/> seconds.</summary>
+        Vector2 Velocity(float window)
         {
             if (_samples.Count < 2) return Vector2.zero;
             var last = _samples[_samples.Count - 1];
@@ -162,7 +246,7 @@ namespace RubberbandRacing.Band
         }
 
         /// <summary>How fast the swing direction was turning at release (rad/s, + = counter-clockwise on screen).</summary>
-        float PathTurnRate()
+        float PathTurnRate(float minStep)
         {
             if (_samples.Count < 4) return 0f;
             var last = _samples[_samples.Count - 1];
@@ -173,7 +257,7 @@ namespace RubberbandRacing.Band
             while (start > 0 && _samples[mid].t - _samples[start].t < releaseWindow) start--;
             Vector2 a = _samples[mid].p - _samples[start].p, b = last.p - _samples[mid].p;
             float dt = last.t - _samples[mid].t;
-            if (a.sqrMagnitude < 4f || b.sqrMagnitude < 4f || dt < 1e-4f) return 0f;
+            if (a.sqrMagnitude < minStep * minStep || b.sqrMagnitude < minStep * minStep || dt < 1e-4f) return 0f;
             return Vector2.SignedAngle(a, b) * Mathf.Deg2Rad / dt;
         }
 

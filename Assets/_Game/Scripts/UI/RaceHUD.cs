@@ -169,14 +169,14 @@ namespace RubberbandRacing.UI
                     _view.BigMessage($"FINISHED P{me.Position.Value}\n<size=60%>{HudFormat.Time(me.FinishTime.Value)}</size>", 5f);
                 }
                 _view.SetStatus(me.Autopilot && !me.Finished ? "AUTOPILOT" : "");
-                _view.SetHint("R reset · Tab spectate");
+                _view.SetHint(Core.GameInput.UsingPad ? "Y reset · RB spectate" : "R reset · Tab spectate");
             }
             else
             {
                 _view.SetTiming(false, null, false, null, false, null, null);
                 _view.SetWrongWay(false);
                 _view.SetStatus(me ? $"SPECTATING {me.DisplayName.ToUpperInvariant()}" : "");
-                _view.SetHint("Tab next car · Esc back");
+                _view.SetHint(Core.GameInput.UsingPad ? "RB / LB next car · B back" : "Tab next car · Esc back");
             }
         }
 

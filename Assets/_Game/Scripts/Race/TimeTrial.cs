@@ -1,3 +1,4 @@
+using RubberbandRacing.Core;
 using RubberbandRacing.Track;
 using RubberbandRacing.UI;
 using RubberbandRacing.Vehicle;
@@ -194,13 +195,10 @@ namespace RubberbandRacing.Race
         void Update()
         {
             if (!Active || !_car) return;
-            var kb = Keyboard.current;
-            if (kb != null)
-            {
-                if (kb.rKey.wasPressedThisFrame) { ResetToTrack("reset"); return; }
-                if (kb.backspaceKey.wasPressedThisFrame) { ToGrid(); return; }
-                if (kb.pKey.wasPressedThisFrame) { Autopilot = !Autopilot; Flash(Autopilot ? "AUTOPILOT ON" : "AUTOPILOT OFF"); }
-            }
+            // Keyboard or gamepad: Y reset, View back to the grid, X autopilot.
+            if (GameInput.KeyPressed(Key.R) || GameInput.PadPressed(UnityEngine.InputSystem.LowLevel.GamepadButton.North)) { ResetToTrack("reset"); return; }
+            if (GameInput.KeyPressed(Key.Backspace) || GameInput.PadPressed(UnityEngine.InputSystem.LowLevel.GamepadButton.Select)) { ToGrid(); return; }
+            if (GameInput.KeyPressed(Key.P) || GameInput.PadPressed(UnityEngine.InputSystem.LowLevel.GamepadButton.West)) { Autopilot = !Autopilot; Flash(Autopilot ? "AUTOPILOT ON" : "AUTOPILOT OFF"); }
 
             // Auto reset: upside down, stuck, or fell off the world.
             Transform t = _car.transform;

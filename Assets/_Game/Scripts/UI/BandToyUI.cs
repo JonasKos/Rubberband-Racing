@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using RubberbandRacing.Band;
+using RubberbandRacing.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -36,6 +37,8 @@ namespace RubberbandRacing.UI
 
         const string NetHint = "Scroll to zoom     ·     Middle drag to pan     ·     F5  Save shapes";
         const string Hint = "R  Rethrow     ·     Tab  Switch band     ·     B  Add band     ·     Space  New round     ·     F5  Save";
+        const string PadNetHint = "LB / RB  Zoom     ·     Right stick  Pan     ·     D-pad left / right  Watch others     ·     Start  Settings";
+        const string PadHint = "Y  Rethrow     ·     L3  Switch band     ·     View  Add band     ·     X  New round     ·     LB / RB  Zoom     ·     Start  Settings";
 
         /// <summary>True if the screen position (Input System coordinates, origin bottom-left) is over interactive UI.</summary>
         public static bool IsPointerOverUI(Vector2 screenPos)
@@ -134,14 +137,30 @@ namespace RubberbandRacing.UI
 
         void OnTileClicked(BandController band)
         {
+            if (!CanWatch()) return;
             var local = _mgr.LocalBand;
-            if (local == null) return;
-            if (local.State != BandState.Done)
-            {
-                ShowToast(_mgr.NetMode ? "Finish your own band first" : "Finish your own band first (or Tab to take control of another)");
-                return;
-            }
             _mgr.SetViewedBand(_mgr.ViewedBand == band ? local : band);
+        }
+
+        bool CanWatch()
+        {
+            var local = _mgr.LocalBand;
+            if (local == null) return false;
+            if (local.State == BandState.Done) return true;
+            string other = GameInput.UsingPad ? "L3" : "Tab";
+            ShowToast(_mgr.NetMode ? "Finish your own band first" : $"Finish your own band first (or {other} to take control of another)");
+            return false;
+        }
+
+        /// <summary>Gamepad: steps the main view through the other bands' tiles (and back to your own).</summary>
+        void StepWatched(int step)
+        {
+            if (_tileElements.Count == 0 || !CanWatch()) return;
+            int n = _tileElements.Count + 1; // the tiles, then your own band
+            int i = _tileElements.FindIndex(t => t.Band == _mgr.ViewedBand);
+            if (i < 0) i = _tileElements.Count;
+            i = ((i + step) % n + n) % n;
+            _mgr.SetViewedBand(i < _tileElements.Count ? _tileElements[i].Band : _mgr.LocalBand);
         }
 
         void ShowToast(string msg)
@@ -155,8 +174,14 @@ namespace RubberbandRacing.UI
         {
             if (_mgr == null) return;
 
-            _hint.text = _mgr.NetMode ? NetHint : Hint;
+            bool pad = GameInput.UsingPad;
+            _hint.text = _mgr.NetMode ? (pad ? PadNetHint : NetHint) : (pad ? PadHint : Hint);
             var show = HudHidden ? DisplayStyle.None : DisplayStyle.Flex;
+            if (!HudHidden)
+            {
+                if (GameInput.PadPressed(UnityEngine.InputSystem.LowLevel.GamepadButton.DpadRight)) StepWatched(1);
+                if (GameInput.PadPressed(UnityEngine.InputSystem.LowLevel.GamepadButton.DpadLeft)) StepWatched(-1);
+            }
             _tiles.style.display = show;
             _status.parent.style.display = show;
 
@@ -183,16 +208,17 @@ namespace RubberbandRacing.UI
 
         string LocalStatus(BandController band)
         {
-            if (_mgr.ViewedBand != null && _mgr.ViewedBand != band) return $"Watching {_mgr.ViewedBand.displayName} · Esc to return";
+            bool pad = GameInput.UsingPad;
+            if (_mgr.ViewedBand != null && _mgr.ViewedBand != band) return $"Watching {_mgr.ViewedBand.displayName} · {(pad ? "B" : "Esc")} to return";
             return band.State switch
             {
-                BandState.InHand => "Hold left click, swing forward and release",
+                BandState.InHand => pad ? "Pull the right stick back, then flick it forward" : "Hold left click, swing forward and release",
                 BandState.InAir => "",
-                BandState.Ready => "Drag your band and release to tug",
+                BandState.Ready => pad ? "Move the hand onto your band, hold A and pull to tug" : "Drag your band and release to tug",
                 BandState.Pinching => "",
                 BandState.Recovering => "",
                 BandState.OffFloor => "Off the mat — free rethrow",
-                BandState.Done => "Done · click a tile to watch others",
+                BandState.Done => pad ? "Done · D-pad left / right to watch others" : "Done · click a tile to watch others",
                 _ => "",
             };
         }

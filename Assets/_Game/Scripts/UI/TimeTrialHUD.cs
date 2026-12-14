@@ -70,7 +70,7 @@ namespace RubberbandRacing.UI
             _view.SetWrongWay(tt.Tracker != null && tt.Tracker.WrongWay);
             _view.BigMessage(t.Running || (tt.Tracker != null && tt.Tracker.WrongWay) ? null : "CROSS THE LINE TO START THE CLOCK");
             _view.SetStatus(tt.Autopilot ? "AUTOPILOT" : car.WheelsOnGrass > 0 ? "GRASS" : "");
-            _view.SetHint("R reset · Backspace grid · P autopilot · Esc exit");
+            _view.SetHint(Core.GameInput.UsingPad ? "Y reset · View grid · X autopilot · B exit" : "R reset · Backspace grid · P autopilot · Esc exit");
 
             if (_mapTrack != tt.Samples)
             {

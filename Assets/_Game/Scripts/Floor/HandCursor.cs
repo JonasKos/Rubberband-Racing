@@ -1,14 +1,14 @@
 using RubberbandRacing.Band;
+using RubberbandRacing.Core;
 using RubberbandRacing.Race;
 using RubberbandRacing.UI;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace RubberbandRacing.Floor
 {
     /// <summary>
-    /// The floor cursor reaches down to the mouse and pinches the band for swings and tugs.
-    /// Over the UI and during the race the system cursor comes back.
+    /// The floor cursor reaches down to the mouse (or the gamepad's virtual cursor) and pinches the band for
+    /// swings and tugs. Over the UI and during the race the system cursor comes back (never while on the pad).
     /// </summary>
     [DefaultExecutionOrder(100)] // after the throw/tug controllers, which also set Cursor.visible
     public class HandCursor : MonoBehaviour
@@ -22,7 +22,7 @@ namespace RubberbandRacing.Floor
 
         const int Steps = 4; // openness 0, 0.25 … 1
         readonly Texture2D[] _tex = new Texture2D[Steps + 1];
-        bool _requested;
+        bool _requested, _hide;
         Vector3 _at;
         BandSimulation _held;
         float _wantOpen;
@@ -66,15 +66,18 @@ namespace RubberbandRacing.Floor
         /// <summary>Hold the band between the fingertips at <paramref name="at"/> this frame.</summary>
         public void Grip(Vector3 at) => Pinch(at, Vector3.forward, 0f);
 
+        /// <summary>No hand this frame (e.g. the gamepad start pick, where the stick moves the line).</summary>
+        public void HideThisFrame() => _hide = true;
+
         void LateUpdate()
         {
             var cam = Camera.main;
-            var mouse = Mouse.current;
             bool show = false;
             float want = 1f;
-            if (cam && mouse != null && !RaceView.FloorHidden)
+            bool padMenu = GameInput.UsingPad && GameInput.PadInMenu;
+            if (cam && !RaceView.FloorHidden && !padMenu && !_hide)
             {
-                Vector2 m = mouse.position.ReadValue();
+                Vector2 m = GameInput.PointerPosition;
                 bool inWindow = m.x >= 0f && m.y >= 0f && m.x <= Screen.width && m.y <= Screen.height;
                 if (_requested)
                 {
@@ -93,8 +96,9 @@ namespace RubberbandRacing.Floor
             _shownOpen = Mathf.MoveTowards(_shownOpen, want, snapSpeed * Time.unscaledDeltaTime);
             if (!show) _shownOpen = 1f;
             _visible = show;
-            Cursor.visible = !show;
+            Cursor.visible = !show && !GameInput.UsingPad;
             _requested = false;
+            _hide = false;
             _held = null;
         }
 

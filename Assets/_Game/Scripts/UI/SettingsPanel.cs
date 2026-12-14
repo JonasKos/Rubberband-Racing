@@ -27,7 +27,13 @@ namespace RubberbandRacing.UI
         const string Controls =
             "BAND  Hold left click, swing and release. Curve for spin. Drag the band to tug.\n" +
             "VIEW  Scroll to zoom, drag with the middle mouse button to pan.\n" +
-            "CAR  WASD / arrows or a gamepad · R reset to track · Tab spectate · Esc back to your car";
+            "CAR  WASD / arrows · R reset to track · Tab spectate · Esc back to your car";
+
+        const string PadControls =
+            "BAND  Pull the right stick back and flick it forward (curve it for spin). Left stick moves the hand, hold A to tug.\n" +
+            "VIEW  LB / RB zoom, right stick pans, D-pad left / right watches other bands, B back to yours.\n" +
+            "CAR  RT throttle, LT brake, left stick steers · Y reset · RB / LB spectate · B back to your car\n" +
+            "MENUS  D-pad or left stick to move, A to pick, B to go back, Start for settings";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void ApplySaved()
@@ -36,7 +42,8 @@ namespace RubberbandRacing.UI
             if (q >= 0) QualitySettings.SetQualityLevel(q, true);
         }
 
-        public SettingsPanel(System.Action close)
+        /// <param name="leave">Leaves the session (shown in a session, so a gamepad can leave mid-round).</param>
+        public SettingsPanel(System.Action close, System.Action leave = null)
         {
             AddToClassList("panel");
             AddToClassList("settings");
@@ -69,7 +76,7 @@ namespace RubberbandRacing.UI
             Add(full);
 
             Add(Heading("Controls"));
-            var controls = new Label(Controls);
+            var controls = new Label(Core.GameInput.UsingPad ? PadControls : Controls);
             controls.AddToClassList("controls");
             Add(controls);
 
@@ -78,6 +85,7 @@ namespace RubberbandRacing.UI
             var done = new Button(() => { PlayerPrefs.Save(); close?.Invoke(); }) { text = "Done" };
             done.AddToClassList("primary");
             row.Add(done);
+            if (leave != null) row.Add(new Button(leave) { text = "Leave session" });
             Add(row);
         }
 

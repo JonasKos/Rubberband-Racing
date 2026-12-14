@@ -1,11 +1,13 @@
 using RubberbandRacing.Band;
 using RubberbandRacing.CameraControl;
+using RubberbandRacing.Core;
 using RubberbandRacing.Look;
 using RubberbandRacing.Net;
 using RubberbandRacing.Track;
 using RubberbandRacing.Vehicle;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 
 namespace RubberbandRacing.Race
 {
@@ -246,14 +248,17 @@ namespace RubberbandRacing.Race
         {
             if (!_diveDone) return;
             if (Target == null || !Target.IsSpawned) Follow(PickTarget());
-            var kb = Keyboard.current;
-            if (kb == null || NetworkCar.All.Count == 0) return;
-            if (kb.tabKey.wasPressedThisFrame)
+            int n = NetworkCar.All.Count;
+            if (n == 0) return;
+            // Tab / RB / D-pad right: next car; LB / D-pad left: previous; Esc / B: back to your own.
+            int step = GameInput.KeyPressed(Key.Tab) || GameInput.PadPressed(GamepadButton.RightShoulder) || GameInput.PadPressed(GamepadButton.DpadRight) ? 1
+                : GameInput.PadPressed(GamepadButton.LeftShoulder) || GameInput.PadPressed(GamepadButton.DpadLeft) ? -1 : 0;
+            if (step != 0)
             {
                 int i = NetworkCar.All.IndexOf(Target);
-                Follow(NetworkCar.All[(i + 1) % NetworkCar.All.Count]);
+                Follow(NetworkCar.All[((i + step) % n + n) % n]);
             }
-            if (kb.escapeKey.wasPressedThisFrame) Follow(PickTarget());
+            if (GameInput.BackPressed) Follow(PickTarget());
         }
 
         // ── Floor ──────────────────────────────────────────────────────────────────────────

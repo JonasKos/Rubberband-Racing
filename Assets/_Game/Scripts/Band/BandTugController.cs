@@ -1,12 +1,13 @@
+using RubberbandRacing.Core;
 using RubberbandRacing.UI;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace RubberbandRacing.Band
 {
     /// <summary>
     /// Pinch-and-pull tugs on the local band: press on the band to pinch the nearest point, drag to pull it,
     /// release to let it spring back. The hand closes on the held node and opens on release.
+    /// With a gamepad the left stick moves the hand and A (or RT) pinches.
     /// </summary>
     public class BandTugController : MonoBehaviour
     {
@@ -15,6 +16,8 @@ namespace RubberbandRacing.Band
         public Color fingerColor = new Color(0.96f, 0.80f, 0.68f);
         [Tooltip("Pick radius in screen pixels.")]
         public float pickPixels = 28f;
+        [Tooltip("Pick radius with a gamepad's cursor (screen pixels): it's harder to aim than a mouse.")]
+        public float padPickPixels = 48f;
         [Tooltip("Smallest pick radius in metres.")]
         public float minPickRadius = 0.006f;
 
@@ -55,12 +58,11 @@ namespace RubberbandRacing.Band
         void Update()
         {
             var band = Manager ? Manager.LocalBand : null;
-            var mouse = Mouse.current;
-            if (band == null || mouse == null || cam == null) return;
+            if (band == null || cam == null) return;
 
             if (!Manager.LocalInputEnabled && band.State == BandState.Pinching) band.EndPinch();
             bool active = Manager.LocalInputEnabled && (band.CanTug || band.State == BandState.Pinching || band.State == BandState.Recovering);
-            Vector2 screen = mouse.position.ReadValue();
+            Vector2 screen = GameInput.PointerPosition;
             if (!active || !PlayArea.RaycastFloor(cam.ScreenPointToRay(screen), out Vector3 point))
             {
                 ShowFingers(false);
@@ -68,17 +70,17 @@ namespace RubberbandRacing.Band
                 return;
             }
 
-            float pickRadius = Mathf.Max(minPickRadius, WorldPerPixel(point) * pickPixels);
+            float pickRadius = Mathf.Max(minPickRadius, WorldPerPixel(point) * (GameInput.UsingPad ? padPickPixels : pickPixels));
             bool hover = band.CanTug && band.Sim.FindNearestNode(point, pickRadius) >= 0;
 
-            if (band.CanTug && mouse.leftButton.wasPressedThisFrame && !BandToyUI.IsPointerOverUI(screen))
+            if (band.CanTug && GameInput.PointerPressed && !BandToyUI.IsPointerOverUI(screen))
                 _ownsPinch = band.TryBeginPinch(point, pickRadius);
 
             // Only drive pinches this controller started (bots/tests may pinch too).
             if (_ownsPinch && band.State == BandState.Pinching)
             {
                 band.UpdatePinch(point);
-                if (!mouse.leftButton.isPressed) band.EndPinch();
+                if (!GameInput.PointerHeld) band.EndPinch();
             }
             if (band.State != BandState.Pinching) _ownsPinch = false;
             bool pinching = band.State == BandState.Pinching && band.Sim.IsPinched;

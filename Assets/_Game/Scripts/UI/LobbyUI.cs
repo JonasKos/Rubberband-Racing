@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using RubberbandRacing.Band;
+using RubberbandRacing.Core;
 using RubberbandRacing.Net;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -9,6 +10,8 @@ namespace RubberbandRacing.UI
     /// <summary>
     /// Session and round screens (UI Toolkit, built in code): host/join menu while offline, the lobby (join code,
     /// players, host controls), a phase banner with the timer, and the vote cards.
+    /// Everything here also works on a gamepad (<see cref="PadNav"/>, Start = settings, an on-screen keyboard
+    /// for the text fields).
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
     public class LobbyUI : MonoBehaviour
@@ -36,6 +39,11 @@ namespace RubberbandRacing.UI
         readonly List<(ulong id, VisualElement card, Label count, BandShapeGraphic graphic)> _cardList = new List<(ulong, VisualElement, Label, BandShapeGraphic)>();
         int _cardsRound = -1, _cardsCount = -1;
         float _playersTimer;
+        // Gamepad
+        PadNav _nav;
+        OnScreenKeyboard _keyboard;
+        VisualElement _reselect;
+        Button _hostButton, _startButton;
 
         SessionService Session => SessionService.Instance;
         GamePhaseManager Game => GamePhaseManager.Instance;
@@ -55,6 +63,8 @@ namespace RubberbandRacing.UI
             _root.AddToClassList("lobby-root");
             _root.pickingMode = PickingMode.Ignore;
             BandToyUI.RegisterRoot(_root);
+            _nav ??= new PadNav();
+            _nav.EditText = OpenKeyboard;
 
             // ── Menu ──
             _menu = Panel("menu");
@@ -62,7 +72,8 @@ namespace RubberbandRacing.UI
             _name = new TextField("Driver name") { maxLength = 16 };
             _name.RegisterValueChangedCallback(e => Session?.SaveName(e.newValue));
             _menu.Add(_name);
-            _menu.Add(Btn("Host online", () => _ = Session?.HostRelay(), "primary"));
+            _hostButton = Btn("Host online", () => _ = Session?.HostRelay(), "primary");
+            _menu.Add(_hostButton);
             _code = new TextField("Join code") { maxLength = 12 };
             _code.AddToClassList("grow");
             _menu.Add(Row(_code, Btn("Join", () => _ = Session?.JoinRelay(_code.value))));
@@ -89,7 +100,8 @@ namespace RubberbandRacing.UI
             _players.AddToClassList("players");
             _lobby.Add(_players);
             _hostControls = new VisualElement();
-            _hostControls.Add(Row(Btn("Start round", () => Game?.ServerStartRound(), "primary"),
+            _startButton = Btn("Start round", () => Game?.ServerStartRound(), "primary");
+            _hostControls.Add(Row(_startButton,
                 Btn("+ Bot", () => Game?.ServerAddBot()), Btn("− Bot", () => Game?.ServerRemoveBot())));
             _laps = Btn("Laps: 3", () => Game?.ServerCycleLaps());
             _hostControls.Add(Row(_laps));
@@ -142,9 +154,65 @@ namespace RubberbandRacing.UI
 
         void ToggleSettings()
         {
-            if (_settings != null) { _settings.RemoveFromHierarchy(); _settings = null; return; }
-            _settings = new SettingsPanel(ToggleSettings);
+            if (_settings != null) { _settings.RemoveFromHierarchy(); _settings = null; _reselect = _settingsButton; return; }
+            System.Action leave = Session != null && Session.InSession ? () => { ToggleSettings(); Session?.Leave(); } : null;
+            _settings = new SettingsPanel(ToggleSettings, leave);
             _root.Add(_settings);
+        }
+
+        // ── Gamepad ────────────────────────────────────────────────────────────────────────
+        void OpenKeyboard(TextField field)
+        {
+            CloseKeyboard();
+            _keyboard = new OnScreenKeyboard(field, () => CloseKeyboard());
+            _root.Add(_keyboard);
+        }
+
+        bool CloseKeyboard()
+        {
+            if (_keyboard == null) return false;
+            _reselect = _keyboard.Field;
+            _keyboard.RemoveFromHierarchy();
+            _keyboard = null;
+            return true;
+        }
+
+        static bool Shown(VisualElement e) => e != null && e.style.display != DisplayStyle.None;
+
+        /// <summary>Which screen the pad drives: keyboard, settings, vote cards, menu or lobby (in that order).</summary>
+        void UpdatePad()
+        {
+            var focused = _root.panel?.focusController?.focusedElement as VisualElement;
+            GameInput.Typing = focused is TextField || focused?.GetFirstAncestorOfType<TextField>() != null;
+
+            var pad = GameInput.Pad;
+            if (pad != null && pad.startButton.wasPressedThisFrame && _keyboard == null && Shown(_settingsButton)) ToggleSettings();
+            if (_keyboard != null && pad != null && pad.buttonWest.wasPressedThisFrame) _keyboard.Backspace();
+
+            var reselect = _reselect;
+            if (_keyboard != null)
+                _nav.Update(_keyboard, new VisualElement[] { _keyboard }, _keyboard.FirstKey, true, CloseKeyboard);
+            else if (_settings != null)
+                _nav.Update(_settings, new VisualElement[] { _settings }, null, true, () => { ToggleSettings(); return true; });
+            else if (Shown(_vote))
+                _nav.Update(("vote", _cardsRound), new[] { _cards, _leave, _settingsButton }, reselect ?? PreferredCard(), false, null);
+            else if (Shown(_menu))
+                _nav.Update(_menu, new[] { _menu, _settingsButton }, reselect ?? _hostButton, false, null);
+            else if (Shown(_lobby))
+                _nav.Update(_lobby, new[] { _lobby, _leave, _settingsButton }, reselect ?? (Session != null && Session.IsHost ? _startButton : null), false, null);
+            else
+                _nav.Update(null, null, null, false, null);
+            if (reselect == _reselect) _reselect = null;
+        }
+
+        VisualElement PreferredCard()
+        {
+            ulong? mine = Game != null && Game.Votes != null ? Game.Votes.MyVote : null;
+            foreach (var (id, card, _, _) in _cardList)
+                if (mine == id) return card;
+            foreach (var (_, card, _, _) in _cardList)
+                if (card.enabledSelf) return card;
+            return null;
         }
 
         // ── Helpers ────────────────────────────────────────────────────────────────────────
@@ -175,6 +243,18 @@ namespace RubberbandRacing.UI
 
         // ── Update ─────────────────────────────────────────────────────────────────────────
         void Update()
+        {
+            UpdateScreens();
+            UpdatePad();
+        }
+
+        void OnDisable()
+        {
+            _nav?.Exit();
+            GameInput.Typing = false;
+        }
+
+        void UpdateScreens()
         {
             if (Session == null) { Show(_menu, false); Show(_lobby, false); Show(_banner, false); Show(_leave, false); Show(_vote, false); return; }
 
@@ -254,7 +334,9 @@ namespace RubberbandRacing.UI
                     bool mine = winner && winner.IsLocalPlayerBand;
                     _bannerTitle.text = mine ? "You won! Pick the start" : $"{winnerName} is picking the start";
                     _bannerSub.text = mine
-                        ? "Click a spot on your band to put the start line there · races run clockwise"
+                        ? (Core.GameInput.UsingPad
+                            ? "Slide the start line along your band with the stick, A to confirm · races run clockwise"
+                            : "Click a spot on your band to put the start line there · races run clockwise")
                         : "Races run clockwise";
                     break;
             }
@@ -288,6 +370,7 @@ namespace RubberbandRacing.UI
                 if (band == null || band.Band == null) continue;
                 var card = new VisualElement();
                 card.AddToClassList("card");
+                card.AddToClassList(PadNav.ItemClass);
                 card.style.rotate = new Rotate(((_cards.childCount % 3) - 1) * 1.6f);
                 var g = new BandShapeGraphic { Band = band.Band, LineWidth = 3f };
                 g.AddToClassList("card-graphic");
@@ -309,6 +392,7 @@ namespace RubberbandRacing.UI
             var reroll = new VisualElement();
             reroll.AddToClassList("card");
             reroll.AddToClassList("card-reroll");
+            reroll.AddToClassList(PadNav.ItemClass);
             var icon = new Label("?");
             icon.AddToClassList("reroll-icon");
             reroll.Add(icon);

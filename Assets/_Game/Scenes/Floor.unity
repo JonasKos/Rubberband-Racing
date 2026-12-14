@@ -209,6 +209,8 @@ MonoBehaviour:
   minFocusRadius: 0.07
   framing: 1.35
   smoothTime: 0.35
+  padPanSpeed: 0.9
+  padZoomRate: 1.4
 --- !u!114 &100658806
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -574,6 +576,7 @@ MonoBehaviour:
   fingerMaterial: {fileID: 2100000, guid: b3401c3ea1c93d345a0ba9c4d6ebe329, type: 2}
   fingerColor: {r: 0.96, g: 0.8, b: 0.68, a: 1}
   pickPixels: 28
+  padPickPixels: 48
   minPickRadius: 0.006
 --- !u!114 &1240781827
 MonoBehaviour:
@@ -600,6 +603,9 @@ MonoBehaviour:
   releaseWindow: 0.07
   curveToSpin: 1.5
   maxSpin: 30
+  padSpeedPerUnit: 0.13
+  padGrab: 0.5
+  padRelease: 0.55
   trailMinSpeed: 0.35
   trailFullSpeed: 1.5
   trailTurnRate: 7

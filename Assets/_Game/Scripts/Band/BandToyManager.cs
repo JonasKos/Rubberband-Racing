@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using RubberbandRacing.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 
 namespace RubberbandRacing.Band
 {
@@ -202,24 +204,23 @@ namespace RubberbandRacing.Band
 
         void Update()
         {
-            var kb = Keyboard.current;
-            if (kb == null) return;
-            if (kb.f5Key.wasPressedThisFrame) SaveShapes();
-            if (kb.escapeKey.wasPressedThisFrame && LocalBand != null) SetViewedBand(LocalBand);
+            // Keyboard or gamepad (practice mode: Y rethrow, X new round, View add band, L3 switch band).
+            if (GameInput.KeyPressed(Key.F5)) SaveShapes();
+            if (GameInput.BackPressed && LocalBand != null) SetViewedBand(LocalBand);
             if (NetMode || LocalBand == null) return;
 
-            if (kb.tabKey.wasPressedThisFrame && _bands.Count > 1)
+            if ((GameInput.KeyPressed(Key.Tab) || GameInput.PadPressed(GamepadButton.LeftStick)) && _bands.Count > 1)
             {
                 int i = _bands.IndexOf(LocalBand);
                 SetLocalBand(_bands[(i + 1) % _bands.Count]);
                 Message?.Invoke($"Controlling {LocalBand.displayName}");
             }
-            if (kb.bKey.wasPressedThisFrame)
+            if (GameInput.KeyPressed(Key.B) || GameInput.PadPressed(GamepadButton.Select))
             {
                 if (AddBot() == null) Message?.Invoke("Floor is full (8 bands)");
             }
-            if (kb.rKey.wasPressedThisFrame && LocalBand.State != BandState.Pinching) LocalBand.ResetToHand();
-            if (kb.spaceKey.wasPressedThisFrame) NewRound();
+            if ((GameInput.KeyPressed(Key.R) || GameInput.PadPressed(GamepadButton.North)) && LocalBand.State != BandState.Pinching) LocalBand.ResetToHand();
+            if (GameInput.KeyPressed(Key.Space) || GameInput.PadPressed(GamepadButton.West)) NewRound();
         }
     }
 }

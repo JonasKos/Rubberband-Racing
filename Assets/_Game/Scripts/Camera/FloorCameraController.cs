@@ -1,4 +1,5 @@
 using RubberbandRacing.Band;
+using RubberbandRacing.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -6,7 +7,8 @@ namespace RubberbandRacing.CameraControl
 {
     /// <summary>
     /// Tabletop camera for the throw/tug phase: overview from behind the hand while aiming, follows the
-    /// band in flight, then frames the viewed band from above for tugging. Wheel zooms, MMB drag pans.
+    /// band in flight, then frames the viewed band from above for tugging. Wheel zooms, MMB drag pans;
+    /// on a gamepad LB/RB zoom and the right stick pans (except while the band is in hand: that stick throws).
     /// </summary>
     [RequireComponent(typeof(Camera))]
     public class FloorCameraController : MonoBehaviour
@@ -18,6 +20,10 @@ namespace RubberbandRacing.CameraControl
         public float minFocusRadius = 0.07f;
         public float framing = 1.35f;
         public float smoothTime = 0.35f;
+        [Tooltip("Gamepad pan speed at full stick (screen heights per second).")]
+        public float padPanSpeed = 0.9f;
+        [Tooltip("Gamepad zoom rate (zoom factor change per second, log scale).")]
+        public float padZoomRate = 1.4f;
 
         /// <summary>Set by the round flow: frame fixed bounds (vote overview, start pick) instead of the viewed band.</summary>
         public Bounds? FrameOverride { get; set; }
@@ -89,7 +95,6 @@ namespace RubberbandRacing.CameraControl
         void HandleUserInput(BandController band)
         {
             var mouse = Mouse.current;
-            if (mouse == null) return;
 
             // Reset pan/zoom when the subject or its phase changes.
             bool overrideNow = FrameOverride.HasValue;
@@ -102,18 +107,35 @@ namespace RubberbandRacing.CameraControl
             }
             if (band != null) _lastState = band.State;
 
+            if (GameInput.PadPlay)
+            {
+                var pad = GameInput.Pad;
+                float z = (pad.leftShoulder.isPressed ? 1f : 0f) - (pad.rightShoulder.isPressed ? 1f : 0f);
+                if (z != 0f) _zoom = Mathf.Clamp(_zoom * Mathf.Exp(z * padZoomRate * Time.unscaledDeltaTime), 0.35f, 4f);
+                // In hand, the right stick is the throwing hand.
+                Vector2 s = band != null && band.State == BandState.InHand ? Vector2.zero : GameInput.RightStick;
+                if (s != Vector2.zero)
+                {
+                    float px = padPanSpeed * Screen.height * Time.unscaledDeltaTime;
+                    Pan(-s * px);
+                }
+            }
+            if (mouse == null) return;
+
             float scroll = mouse.scroll.ReadValue().y;
             if (Mathf.Abs(scroll) > 0.01f) _zoom = Mathf.Clamp(_zoom * Mathf.Pow(0.9f, Mathf.Sign(scroll)), 0.35f, 4f);
 
-            if (mouse.middleButton.isPressed)
-            {
-                Vector2 d = mouse.delta.ReadValue();
-                float dist = Vector3.Distance(_pos, _look);
-                float wpp = 2f * dist * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Screen.height;
-                Vector3 right = Vector3.ProjectOnPlane(transform.right, Vector3.up).normalized;
-                Vector3 fwd = Vector3.ProjectOnPlane(transform.up + transform.forward, Vector3.up).normalized;
-                _pan -= (right * d.x + fwd * d.y) * wpp;
-            }
+            if (mouse.middleButton.isPressed) Pan(mouse.delta.ReadValue());
+        }
+
+        /// <summary>Drags the view by <paramref name="d"/> screen pixels (grab-the-floor direction).</summary>
+        void Pan(Vector2 d)
+        {
+            float dist = Vector3.Distance(_pos, _look);
+            float wpp = 2f * dist * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Screen.height;
+            Vector3 right = Vector3.ProjectOnPlane(transform.right, Vector3.up).normalized;
+            Vector3 fwd = Vector3.ProjectOnPlane(transform.up + transform.forward, Vector3.up).normalized;
+            _pan -= (right * d.x + fwd * d.y) * wpp;
         }
 
         static int Phase(BandState s) => s switch

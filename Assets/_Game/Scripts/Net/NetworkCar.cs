@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using RubberbandRacing.Band;
+using RubberbandRacing.Core;
 using RubberbandRacing.Race;
 using RubberbandRacing.Track;
 using RubberbandRacing.Vehicle;
@@ -210,8 +211,7 @@ namespace RubberbandRacing.Net
         {
             if (!IsSpawned || !Ready || !IsOwner) return;
             if (!RaceStarted) return;
-            var kb = Keyboard.current;
-            if (IsLocalPlayerCar && kb != null && kb.rKey.wasPressedThisFrame) { ResetToTrack(); return; }
+            if (IsLocalPlayerCar && (GameInput.KeyPressed(Key.R) || GameInput.PadPressed(UnityEngine.InputSystem.LowLevel.GamepadButton.North))) { ResetToTrack(); return; }
 
             // Auto reset: upside down, stuck, or fell off the world.
             Transform t = transform;
