@@ -37,6 +37,12 @@ namespace RubberbandRacing.Band
         float _accumulator;
         float _overTension;
 
+        // Seeded in-flight air chaos (set by Launch, cleared by ResetRuntimeState/PlaceRelaxedLoop).
+        struct AirMode { public int k; public float amp, phase, omega; public Vector3 dir, dirSpin; }
+        struct AirGust { public float centre, width, start, duration; public Vector3 accel; }
+        AirMode[] _airModes = Array.Empty<AirMode>();
+        AirGust[] _airGusts = Array.Empty<AirGust>();
+
         public BandSimulation(BandSimSettings settings)
         {
             Settings = settings ?? new BandSimSettings();
@@ -156,6 +162,8 @@ namespace RubberbandRacing.Band
 
         void ResetRuntimeState()
         {
+            _airModes = Array.Empty<AirMode>();
+            _airGusts = Array.Empty<AirGust>();
             SimTime = 0f;
             RestTime = 0f;
             MaxSpeed = 0f;
@@ -168,7 +176,7 @@ namespace RubberbandRacing.Band
         /// <summary>Builds the in-flight starting shape and velocities for a throw.</summary>
         public void Launch(BandLaunchParams p)
         {
-            var rng = new System.Random(p.seed);
+            var rng = new System.Random(MixSeed(p.seed));
             float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
 
             // 1. Stretched, wobbly ellipse in local XY (X = long axis, along the shot).
@@ -232,6 +240,88 @@ namespace RubberbandRacing.Band
                 _prev[i] = _pos[i] - v * dt;
             }
             ResetRuntimeState();
+            SetupAirChaos(rng);
+        }
+
+        /// <summary>
+        /// Seeded turbulence for the flight: a few travelling bend waves along the band plus sudden local
+        /// gusts. They bend the loop while it is airborne, so it doesn't just land as the oval it left as.
+        /// How chaotic a throw is varies a lot (some stay calm, some get thrashed).
+        /// </summary>
+        void SetupAirChaos(System.Random rng)
+        {
+            float Rand(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+            Vector3 RandDir(float up)
+            {
+                Vector3 d = new Vector3(Rand(-1f, 1f), Rand(-1f, 1f) * up, Rand(-1f, 1f));
+                return d.sqrMagnitude > 1e-4f ? d.normalized : Vector3.right;
+            }
+            // Throw-wide intensity, skewed so calm throws still happen but wild ones are common.
+            float intensity = Mathf.Lerp(0.6f, 1.6f, Mathf.Pow((float)rng.NextDouble(), 0.7f));
+
+            int modes = 2 + rng.Next(3);
+            _airModes = new AirMode[modes];
+            for (int m = 0; m < modes; m++)
+            {
+                _airModes[m] = new AirMode
+                {
+                    k = 2 + rng.Next(3),                          // 2..4 big lobes along the band
+                    amp = Settings.airChaos * intensity * Rand(0.4f, 1f),
+                    phase = Rand(0f, 2f * Mathf.PI),
+                    omega = Rand(-12f, 12f),                      // the wave travels round the band
+                    dir = RandDir(0.6f),
+                    dirSpin = RandDir(1f) * Rand(2f, 8f),          // and its direction swirls
+                };
+            }
+
+            int gusts = rng.Next(4);
+            _airGusts = new AirGust[gusts];
+            for (int g = 0; g < gusts; g++)
+            {
+                _airGusts[g] = new AirGust
+                {
+                    centre = Rand(0f, NodeCount),
+                    width = Rand(0.05f, 0.18f) * NodeCount,
+                    start = Rand(0.03f, 0.45f),
+                    duration = Rand(0.05f, 0.15f),
+                    accel = RandDir(0.5f) * Settings.airGust * intensity * Rand(0.5f, 1f),
+                };
+            }
+        }
+
+        /// <summary>Air-chaos acceleration (m/s²) on node <paramref name="i"/> at sim time <paramref name="t"/>.</summary>
+        Vector3 AirChaosAccel(int i, float t)
+        {
+            Vector3 acc = Vector3.zero;
+            float u = i * 2f * Mathf.PI / NodeCount;
+            foreach (var m in _airModes)
+            {
+                Vector3 dir = Quaternion.AngleAxis(m.dirSpin.magnitude * t * Mathf.Rad2Deg, m.dirSpin) * m.dir;
+                acc += dir * (m.amp * Mathf.Sin(m.k * u + m.phase + m.omega * t));
+            }
+            foreach (var g in _airGusts)
+            {
+                float local = t - g.start;
+                if (local < 0f || local > g.duration) continue;
+                float di = Mathf.Abs(i - g.centre);
+                di = Mathf.Min(di, NodeCount - di);
+                float fall = Mathf.Exp(-0.5f * (di / g.width) * (di / g.width));
+                acc += g.accel * (fall * Mathf.Sin(Mathf.PI * local / g.duration));
+            }
+            return acc;
+        }
+
+        /// <summary>Scrambles a seed: System.Random's first values from nearby seeds are strongly correlated.</summary>
+        static int MixSeed(int seed)
+        {
+            unchecked
+            {
+                uint x = (uint)seed;
+                x ^= x >> 16; x *= 0x7feb352d;
+                x ^= x >> 15; x *= 0x846ca68b;
+                x ^= x >> 16;
+                return (int)(x & 0x7fffffff);
+            }
         }
 
         /// <summary>Resamples a closed polyline to <paramref name="count"/> points evenly spaced by arc length.</summary>
@@ -334,12 +424,16 @@ namespace RubberbandRacing.Band
             Vector3 gravity = new Vector3(0f, -s.gravity * dt * dt, 0f);
             float r = s.tubeRadius;
 
+            // Air chaos only acts while the whole band is still in flight (cleared at first floor contact).
+            bool chaos = !GripMode && (_airModes.Length > 0 || _airGusts.Length > 0);
+
             // Integrate
             for (int i = 0; i < NodeCount; i++)
             {
                 Vector3 v = (_pos[i] - _prev[i]) * drag;
                 _prev[i] = _pos[i];
                 _pos[i] += v + gravity;
+                if (chaos) _pos[i] += AirChaosAccel(i, SimTime) * (dt * dt);
                 _impactVy[i] = v.y / dt;
                 _contact[i] = false;
             }
@@ -394,6 +488,12 @@ namespace RubberbandRacing.Band
                 float sq = (_pos[i] - _prev[i]).sqrMagnitude;
                 if (sq > maxSpeedSq) maxSpeedSq = sq;
             }
+
+            // Once any part touches the floor the air chaos is over for good: pushing the rest would
+            // drag the landed part along and the band would crawl over the floor.
+            if (chaos)
+                for (int i = 0; i < NodeCount; i++)
+                    if (_contact[i]) { _airModes = Array.Empty<AirMode>(); _airGusts = Array.Empty<AirGust>(); break; }
 
             MaxSpeed = Mathf.Sqrt(maxSpeedSq) / dt;
             SimTime += dt;

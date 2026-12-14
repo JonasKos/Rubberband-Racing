@@ -194,6 +194,8 @@ At release the band is a stretched (by throw speed), slightly wobbly ellipse wit
 - ~4 % full twist
 - otherwise a small twist
 
+**Air chaos** (2026-12-12, playtest: "way too often it lands as a boring circle or oval"). In flight, seeded turbulence bends the band: 2–4 travelling bend waves (2–4 lobes round the band, swirling direction, `airChaos` = 12 m/s²) plus 0–3 short local gusts (`airGust` = 25 m/s²). It switches off for the whole band at the first floor contact (playtest: while it kept pushing strands lying on other strands, the band crawled over the floor). Strength varies per throw (×0.6–1.6). The launch seed is now hashed first (`MixSeed`): nearby seeds gave correlated `System.Random` values. Measured over 200 throws by `BandVarietySweep.LogVariety` (Explicit; contact sheet in `Logs/BandVariety.png`): plain ovals (no crossing, < 1.8 % of the outline's Fourier energy beyond the best-fit ellipse) fell from 59 % to 24 %, and throws with a crossing rose from 23 % to 50 %. Stronger chaos (up to 25/50) gains little once it is limited to the flight. `FewThrowsAreBoringOvals` (100 throws, fails at ≥ 35 % ovals) guards this.
+
 **Tuning findings** (measured with headless sweeps):
 - *Smooth curves.* With a 60° max bend per node, landed shapes looked wiggly, like string. It is now 32° (min radius ≈ 7 mm at band scale, ≈ 130 m at track scale), with a stronger straighten (0.05) and less release wobble.
 - *Scene values override code defaults.* `BandSimSettings` is serialized on the `BandToy` object, so values in the Floor scene override the code defaults. After changing defaults in code, reset them in the inspector.

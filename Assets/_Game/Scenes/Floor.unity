@@ -634,6 +634,8 @@ MonoBehaviour:
     launchWobble: 0.15
     launchTilt: 30
     launchTumble: 4
+    airChaos: 12
+    airGust: 25
     stepDt: 0.0033333334
     iterations: 6
     maxStepsPerFrame: 40

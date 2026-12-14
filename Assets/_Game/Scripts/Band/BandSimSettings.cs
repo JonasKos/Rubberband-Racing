@@ -31,6 +31,12 @@ namespace RubberbandRacing.Band
         [Tooltip("Max random tumble spin about horizontal axes (rad/s).")]
         public float launchTumble = 4f;
 
+        [Header("Air chaos")]
+        [Tooltip("Strength of the seeded air turbulence that bends the band in flight (m/s², varies per throw). 0 = off.")]
+        public float airChaos = 12f;
+        [Tooltip("Strength of sudden local gusts that kick one stretch of the band in flight (m/s²).")]
+        public float airGust = 25f;
+
         [Header("Solver")]
         [Tooltip("Fixed simulation step (s).")]
         public float stepDt = 1f / 300f;
