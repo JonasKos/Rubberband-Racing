@@ -1,0 +1,3 @@
+# Keep README media in Git so relative image links serve the files directly.
+*.gif -lfs -filter binary
+*.jpg -lfs -filter binary
