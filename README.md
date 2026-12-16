@@ -37,6 +37,53 @@ Everyone throws at once. Curve your flick to put spin on the band, then use up t
 
 The lobby votes on the bands. The winner places the start line **right on the rubber**, and the camera dives into that spot. By the time the lights go out, everyone has seen the layout. Nobody has driven a lap.
 
+## Which one would you vote for?
+
+Count the crossings before the camera dives. Each clip ends with the circuit from above, lined up with the original throw. The band with the most twists gave us the longest straight.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="Docs/media/dive-loop.gif">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="Docs/media/dive-loop.jpg">
+          <img src="Docs/media/dive-loop.gif" width="100%" alt="A cyan band with a hook at the bottom becomes a circuit around a lake, with no crossings.">
+        </picture>
+      </a><br>
+      <strong>No bridges</strong> · 564&nbsp;m&nbsp;straight
+    </td>
+    <td align="center" width="50%">
+      <a href="Docs/media/dive-one-bridge.gif">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="Docs/media/dive-one-bridge.jpg">
+          <img src="Docs/media/dive-one-bridge.gif" width="100%" alt="The small loop at the top of the purple band becomes a single overpass above a sweeping bend.">
+        </picture>
+      </a><br>
+      <strong>One bridge</strong> · 336&nbsp;m&nbsp;straight
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="Docs/media/dive-two-bridges.gif">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="Docs/media/dive-two-bridges.jpg">
+          <img src="Docs/media/dive-two-bridges.gif" width="100%" alt="A yellow band crosses at both ends, forming two bridges on a long diagonal circuit.">
+        </picture>
+      </a><br>
+      <strong>Two bridges</strong> · 504&nbsp;m&nbsp;straight
+    </td>
+    <td align="center" width="50%">
+      <a href="Docs/media/dive-three-bridges.gif">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="Docs/media/dive-three-bridges.jpg">
+          <img src="Docs/media/dive-three-bridges.gif" width="100%" alt="A long yellow band with three twists becomes a circuit with three bridges, one just above the grid.">
+        </picture>
+      </a><br>
+      <strong>Three bridges</strong> · 772&nbsp;m&nbsp;straight
+    </td>
+  </tr>
+</table>
+
 ## One throw, three views
 
 <p align="center">
