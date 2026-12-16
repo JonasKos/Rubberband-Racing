@@ -45,7 +45,7 @@ namespace RubberbandRacing.Race
         float _savedFov, _savedNear, _savedFar;
         CameraClearFlags _savedClear;
         Color _savedBg;
-        bool _savedCam;
+        bool _savedCam, _primed;
 
         void Awake()
         {
@@ -68,10 +68,46 @@ namespace RubberbandRacing.Race
         void OnPhaseChanged(GamePhase from, GamePhase to)
         {
             if (to == GamePhase.Lobby || to == GamePhase.ThrowTug || to == GamePhase.Vote) Teardown();
+            if (to == GamePhase.Vote)
+            {
+                foreach (var band in NetworkBand.All)
+                    CarDecals.Prepare(CarDecals.NumberFor(band.ColorIndex.Value), band.DisplayName);
+                StartCoroutine(PrimeMeshes());
+            }
+        }
+
+        // Share the normal race caches. Spread their first use over the vote instead
+        // of building every car part and every kind of tree on the first visible frame.
+        static System.Collections.IEnumerator PrimeMeshes()
+        {
+            for (int lod = 0; lod < 2; lod++)
+            {
+                yield return null;
+                CarModelMeshes.Body(lod);
+                yield return null;
+                CarModelMeshes.Wheel(true, lod);
+                yield return null;
+                CarModelMeshes.Wheel(false, lod);
+                for (int kind = 0; kind < 4; kind++)
+                {
+                    yield return null;
+                    FoliageMeshes.Get((FoliageKind)kind, lod);
+                }
+            }
+            yield return null;
+            CarModelMeshes.Rod();
         }
 
         void Update()
         {
+            if (!_primed && GraphicsOptions.RayTracing == GraphicsOptions.RayMode.Full &&
+                CircuitLook.Instance && art && (!_gm || !_gm.IsSpawned || _gm.Phase.Value == GamePhase.Lobby))
+            {
+                _primed = true;
+                var prefab = SessionService.Instance ? SessionService.Instance.carPrefab : null;
+                var model = prefab ? prefab.GetComponent<CarModel>() : null;
+                CircuitLook.Instance.PrimeCircuit(art, model ? model.paint : null);
+            }
             if (!_attached) return;
             if (_gm == null || !_gm.IsSpawned)
             {
@@ -89,25 +125,30 @@ namespace RubberbandRacing.Race
             var track = RaceTrack.Current;
             if (track == null || !track.Valid) return;
             if (_world == null || _worldTrack != track) BuildWorld(track);
-            // It is built over several frames (M6l); nothing below needs it until it is ready.
-            if (!_world || !_world.Ready) return;
-            if (TrackWorld.Current != _world) TrackWorld.Current = _world;
-            if (!_startLineSet && _gm.StartChosen.Value)
+            if (!_world || !_gm.StartChosen.Value) return;
+            // The floor half of the path only needs the winning band. An early start
+            // selection must not hold the camera still while the hidden world finishes.
+            if (_world.Ready)
             {
-                _world.SetStartLine(track.grid, _gm.StartDistance.Value, _gm.StartReversed.Value);
-                _startLineSet = true;
+                if (TrackWorld.Current != _world) TrackWorld.Current = _world;
+                if (!_startLineSet)
+                    _startLineSet = _world.TrySetRaceStart(track.grid, _gm.StartDistance.Value, _gm.StartReversed.Value);
             }
-            if (!racePhase || !_startLineSet) return;
-
+            if (!racePhase) return;
             if (_dive == null && !_diveDone) BeginDive(track);
             if (_dive != null)
             {
                 // Same clock on every client: time since the transition began (late joiners skip ahead).
                 float t = phase == GamePhase.Transition ? (float)(_gm.ServerNow - _gm.PhaseStart.Value) : float.MaxValue;
                 t = Mathf.Min(t, _dive.duration + 1f);
+                if (!_startLineSet) t = Mathf.Min(t, _dive.swapTime - .001f);
+                // The track and cars exist before they are shown. Start the ray material
+                // job here and let it finish while the band is still morphing.
+                if (_startLineSet && t >= .25f && !_dive.Swapped && CircuitLook.Instance)
+                    CircuitLook.Instance.Rays.WarmUp(_world);
                 _dive.Step(t);
                 UpdateLook(t);
-                if (_world) _world.SetSwell(_dive.Swell, _dive.SwellPivot);
+                if (_startLineSet) _world.SetSwell(_dive.Swell, _dive.SwellPivot);
                 if (_dive.Done) EndDive();
             }
             else UpdateSpectate();
@@ -138,9 +179,14 @@ namespace RubberbandRacing.Race
 
             var go = new GameObject("Dive");
             _dive = go.AddComponent<ScaleSwapTransition>();
+            // Match the authoritative interval, even if the prefab has a shorter
+            // transition than the default camera path. Keep late-join skip behaviour.
+            double window = _gm.PhaseEnd.Value - _gm.PhaseStart.Value;
+            if (_gm.Phase.Value == GamePhase.Transition && window > 0)
+                _dive.duration = Mathf.Min(_dive.duration, (float)window);
             _dive.OnSwap += Swap;
             if (carCamera) _dive.endFov = carCamera.baseFov;
-            if (_world && _world.Ground != null) { var g = _world.Ground; _dive.SetGround(g.HeightAt); }
+            _dive.SetGround((x, z) => _world.Ground.HeightAt(x, z));
             _dive.Begin(_cam, track, nodes, winner ? winner.Color : Color.white, _gm.StartDistance.Value, _gm.StartReversed.Value,
                 () => ChasePose(track), art ? art.road : null, art ? art.grass : null);
         }
@@ -164,6 +210,7 @@ namespace RubberbandRacing.Race
             }
             Vector3 flat = Vector3.ProjectOnPlane(rot * Vector3.forward, Vector3.up);
             var yaw = Quaternion.LookRotation(flat.sqrMagnitude > 1e-4f ? flat : Vector3.forward, Vector3.up);
+            if (carCamera) yaw *= Quaternion.Euler(CarCamera.CarPitch(rot * Vector3.forward) * carCamera.pitchFollow, 0f, 0f);
             float dist = carCamera ? carCamera.distance : 6.15f, height = carCamera ? carCamera.height : 2.22f;
             float ahead = carCamera ? carCamera.lookAhead : 5.5f, lookH = carCamera ? carCamera.lookHeight : 0.58f;
             return new ScaleSwapTransition.Pose
@@ -194,13 +241,13 @@ namespace RubberbandRacing.Race
             if (CircuitLook.Instance && _cam)
             {
                 CircuitLook.Instance.Enter(_cam);
-                // A first capture right away (the world is still flat): until a probe is rendered, rough surfaces
-                // like the gravel pick up a stale default reflection and turn cyan. Captured again at the dive's end.
+                // The cached sky covers the flat lawn. A late join or a different preset
+                // may have skipped loading the sky, in which case capture it now.
                 var grid = RaceTrack.Current != null ? RaceTrack.Current.grid : null;
-                if (grid != null)
+                if (!CircuitLook.Instance.HasSky && grid != null)
                 {
                     var line = grid.StartLine(_gm.StartDistance.Value, _gm.StartReversed.Value);
-                    CircuitLook.Instance.RefreshReflections(line.position, line.rotation * Vector3.forward, true);
+                    CircuitLook.Instance.RefreshReflections(line.position, line.rotation * Vector3.forward);
                 }
             }
             else if (_cam && carCamera)
@@ -303,6 +350,7 @@ namespace RubberbandRacing.Race
 
         void Teardown()
         {
+            CarDecals.ClearPrepared();
             bool active = _world != null || _dive != null || _diveDone;
             if (_dive) Destroy(_dive.gameObject);
             _dive = null;

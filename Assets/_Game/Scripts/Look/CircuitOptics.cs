@@ -13,11 +13,13 @@ namespace RubberbandRacing.Look
         [SerializeField] Shader atmosphere;
         Material _material;
         OpticsPass _pass;
+        RayLightingPass _lighting;
 
         public override void Create()
         {
             CoreUtils.Destroy(_material);
             _material = atmosphere ? CoreUtils.CreateEngineMaterial(atmosphere) : null;
+            _lighting = new RayLightingPass(_material);
             _pass = new OpticsPass { renderPassEvent = RenderPassEvent.BeforeRenderingTransparents };
             _pass.ConfigureInput(ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Color);
         }
@@ -27,21 +29,26 @@ namespace RubberbandRacing.Look
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
             var look = CircuitLook.Instance;
-            if (!_material || !look || !look.Active || look.Haze <= 0f || look.Preset == null ||
-                look.Preset.sunlightSamples == 0) return;
+            if (!_material || !look || !look.Active || look.Haze <= 0f || look.Preset == null) return;
 
             // Exclude the reflection probe, sky cubemap, scene tools and UI.
             ref var camera = ref renderingData.cameraData;
             if (camera.cameraType != CameraType.Game || camera.renderType != CameraRenderType.Base ||
                 !camera.postProcessEnabled || camera.camera.orthographic || camera.camera.cullingMask == 0) return;
 
-            _pass.Setup(_material, look);
+            var mode = look.Rays.Prepare(camera.camera, look.Preset.foliageDensity)
+                ? GraphicsOptions.RayTracing : GraphicsOptions.RayMode.Off;
+            if (mode == GraphicsOptions.RayMode.Off && look.Preset.sunlightSamples == 0) return;
+            if (mode == GraphicsOptions.RayMode.Full) renderer.EnqueuePass(_lighting);
+            _pass.Setup(_material, look, mode);
             renderer.EnqueuePass(_pass);
         }
 
         sealed class OpticsPass : ScriptableRenderPass
         {
             static readonly ShaderTagId Coat = new ShaderTagId("CircuitReflection");
+            static readonly ShaderTagId RayCoat = new ShaderTagId("CircuitRayReflection");
+            static readonly ShaderTagId CarCoat = new ShaderTagId("CircuitCarReflection");
             static readonly int Sunlight = Shader.PropertyToID("_Sunlight");
             static readonly int Optics = Shader.PropertyToID("_Optics");
             static readonly int Clouds = Shader.PropertyToID("_CloudField");
@@ -50,9 +57,11 @@ namespace RubberbandRacing.Look
             Material _atmosphere;
             float _fade;
             Vector3 _clouds;
+            GraphicsOptions.RayMode _mode;
 
-            public void Setup(Material material, CircuitLook look)
+            public void Setup(Material material, CircuitLook look, GraphicsOptions.RayMode mode)
             {
+                _mode = mode;
                 _atmosphere = material;
                 _preset = look.Preset;
                 _fade = look.Haze;
@@ -78,16 +87,18 @@ namespace RubberbandRacing.Look
                 var res = frame.Get<UniversalResourceData>();
                 if (!res.cameraDepthTexture.IsValid() || !res.cameraOpaqueTexture.IsValid()) return;
 
-                // Reuse the road's original submesh, normals, UVs and material. Its depth-equal
-                // pass cannot touch any cars, paint or terrain in front of the road.
-                if (_preset.roadReflections)
+                // Draw only the visible coats. The car material masks its own finish.
+                bool trace = _mode != GraphicsOptions.RayMode.Off;
+                if (trace || _preset.roadReflections)
                 {
                     var scene = frame.Get<UniversalRenderingData>();
                     var camera = frame.Get<UniversalCameraData>();
-                    var drawing = RenderingUtils.CreateDrawingSettings(Coat, scene, camera,
+                    var drawing = RenderingUtils.CreateDrawingSettings(trace ? RayCoat : Coat, scene, camera,
                         frame.Get<UniversalLightData>(), camera.defaultOpaqueSortFlags);
+                    if (_mode == GraphicsOptions.RayMode.Full) drawing.SetShaderPassName(1, CarCoat);
                     var list = new RendererListParams(scene.cullResults, drawing, new FilteringSettings(RenderQueueRange.opaque));
-                    using var road = graph.AddRasterRenderPass<RoadData>("Circuit • road reflections", out var data);
+                    using var road = graph.AddRasterRenderPass<RoadData>(
+                        trace ? "Circuit • ray-traced reflections" : "Circuit • road reflections", out var data);
                     data.list = graph.CreateRendererList(list);
                     road.UseRendererList(data.list);
                     road.UseTexture(res.cameraDepthTexture);
@@ -97,6 +108,7 @@ namespace RubberbandRacing.Look
                     road.SetRenderFunc(static (RoadData d, RasterGraphContext ctx) => ctx.cmd.DrawRendererList(d.list));
                 }
 
+                if (_preset.sunlightSamples == 0) return;
                 var desc = res.activeColorTexture.GetDescriptor(graph);
                 desc.name = "Circuit • sunlight and depth";
                 desc.width = Mathf.Max(1, desc.width / _preset.sunlightDownsample);

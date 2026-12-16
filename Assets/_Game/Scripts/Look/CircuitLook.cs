@@ -56,6 +56,7 @@ namespace RubberbandRacing.Look
         public bool Active { get; private set; }
         internal float Haze => _haze;
         internal GraphicsQuality.Preset Preset { get; private set; }
+        internal readonly CircuitRayTracing Rays = new CircuitRayTracing();
         internal Vector3 CloudField { get; private set; }
         /// <summary>How far the lighting and post have blended from the floor's towards the circuit's (0..1).</summary>
         public float BlendAmount { get; private set; }
@@ -72,6 +73,7 @@ namespace RubberbandRacing.Look
         // Saved floor state
         Camera _cam;
         Material _savedSky;
+        Texture _savedReflection;
         bool _savedFog;
         FogMode _savedFogMode;
         Color _savedFogColor, _savedAmbSky, _savedAmbEq, _savedAmbGround, _savedSunColor;
@@ -207,7 +209,14 @@ namespace RubberbandRacing.Look
             RenderSettings.ambientSkyColor = ambientSky * ambientIntensity;
             RenderSettings.ambientEquatorColor = ambientEquator * ambientIntensity;
             RenderSettings.ambientGroundColor = ambientGround * ambientIntensity;
-            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
+            // The bare sky already matches the flat lawn at the swap. Keep it as the
+            // fallback while the full-height track's probe renders one face at a time.
+            if (_skyCube && _skyCube.IsCreated())
+            {
+                RenderSettings.customReflectionTexture = _skyCube;
+                RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+            }
+            else RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
             if (sun)
             {
                 sun.transform.rotation = SunRotation();
@@ -225,7 +234,7 @@ namespace RubberbandRacing.Look
                 ApplyAntialiasing(data);
             }
             if (_volume) _volume.weight = 1f;
-            DynamicGI.UpdateEnvironment();
+            if (!_skyCube) DynamicGI.UpdateEnvironment();
             EnsureSpeedLines();
             SetSpeed(0f);
         }
@@ -233,6 +242,7 @@ namespace RubberbandRacing.Look
         /// <summary>Back to the floor's environment (idempotent).</summary>
         public void Exit()
         {
+            Rays.Release();
             _haze = 1f;
             if (!Active && !_saved) return;
             Active = false;
@@ -282,6 +292,61 @@ namespace RubberbandRacing.Look
             RenderSkyCube();
         }
 
+        // Prime only the selected high-end path, before the first round. A separate
+        // untagged camera never participates in the player's DLAA history.
+        internal void PrimeCircuit(Track.TrackArt art, Material paint)
+        {
+            if (Active || _saved || !art || !art.road) return;
+            var root = new GameObject("Circuit shader warm-up");
+            var camera = root.AddComponent<Camera>();
+            camera.enabled = false;
+            var target = RenderTexture.GetTemporary(128, 128, 24, RenderTextureFormat.ARGBHalf);
+            camera.targetTexture = target;
+            camera.farClipPlane = 32f;
+            camera.transform.position = Vector3.up * 2000f;
+            try
+            {
+                var mesh = Vehicle.CarModelMeshes.Body(0);
+                Renderer Sample(Material material, float x)
+                {
+                    var go = new GameObject("Sample", typeof(MeshFilter), typeof(MeshRenderer));
+                    go.transform.SetParent(root.transform, false);
+                    go.transform.localPosition = new Vector3(x, -.5f, 10f);
+                    go.GetComponent<MeshFilter>().sharedMesh = mesh;
+                    var part = go.GetComponent<MeshRenderer>();
+                    part.sharedMaterial = material;
+                    return part;
+                }
+                var road = Sample(art.road, -3f);
+                if (paint) Sample(paint, 0f);
+                if (art.dressing) Sample(art.dressing, 3f);
+                Enter(camera);
+                RenderSkyCube();
+                if (art.foliage && art.foliage.enableInstancing && SystemInfo.supportsInstancing)
+                {
+                    // Warm the instanced depth, shadow and colour variants too. Otherwise
+                    // the first growing tree can trigger driver compilation during the dive.
+                    var tree = Track.FoliageMeshes.Get(Track.FoliageKind.Broadleaf, 0);
+                    var matrix = Matrix4x4.TRS(camera.transform.position + new Vector3(0f, -3f, 15f),
+                        Quaternion.identity, Vector3.one * .35f);
+                    var rp = new RenderParams(art.foliage) { camera = camera,
+                        shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
+                    Graphics.RenderMeshInstanced(rp, tree, 0, new[] { matrix });
+                }
+                Rays.Prime(camera, road);
+                camera.Render();
+            }
+            finally
+            {
+                Exit();
+                camera.targetTexture = null;
+                RenderTexture.ReleaseTemporary(target);
+                root.SetActive(false);
+                Destroy(root);
+            }
+        }
+
+        internal bool HasSky => _skyCube && _skyCube.IsCreated();
         RenderTexture _skyCube;
         static readonly int SkyCubeId = Shader.PropertyToID("_RbrSkyCube");
 
@@ -453,6 +518,7 @@ namespace RubberbandRacing.Look
             _savedAmbGround = RenderSettings.ambientGroundColor;
             _savedAmbIntensity = RenderSettings.ambientIntensity;
             _savedReflMode = RenderSettings.defaultReflectionMode;
+            _savedReflection = RenderSettings.customReflectionTexture;
             if (sun)
             {
                 _savedSunRot = sun.transform.rotation;
@@ -486,6 +552,7 @@ namespace RubberbandRacing.Look
             RenderSettings.ambientGroundColor = _savedAmbGround;
             RenderSettings.ambientIntensity = _savedAmbIntensity;
             RenderSettings.defaultReflectionMode = _savedReflMode;
+            RenderSettings.customReflectionTexture = _savedReflection;
             if (sun)
             {
                 sun.transform.rotation = _savedSunRot;

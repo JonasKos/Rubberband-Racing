@@ -99,6 +99,7 @@ Shader "RubberbandRacing/Dressing"
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "../Sky/CircuitLighting.hlsl"
             #include "../Sky/RidgeLight.hlsl"
 
             float _RbrDressFade;
@@ -207,7 +208,7 @@ Shader "RubberbandRacing/Dressing"
                 surf.normalTS = half3(0, 0, 1);
                 surf.emission = _GlowColor.rgb * tex * (max(0, i.glow) * fade);
 
-                half4 c = UniversalFragmentPBR(input, surf);
+                half4 c = CircuitPBR(input, surf);
                 c.rgb = lerp(c.rgb, ValleyLight(c.rgb, distance(_WorldSpaceCameraPos, i.positionWS), input.viewDirectionWS), fade);
                 c.rgb = MixFog(c.rgb, i.fog);
                 c.a = 1;

@@ -385,7 +385,50 @@
     left: auto;
     right: 24px;
     top: 24px;
-    width: 460px;
+    width: 496px;
+}
+
+.settings .settings-tabs {
+    margin: 2px 0 16px 0;
+}
+
+.settings .settings-tabs Button {
+    flex-grow: 1;
+    flex-basis: 0;
+    padding: 0 6px;
+}
+
+.settings .settings-tabs Button.selected {
+    background-color: var(--gold);
+    color: var(--ink);
+    text-shadow: 0 0 0 transparent;
+}
+
+.settings .settings-actions {
+    border-top-width: 2px;
+    border-top-color: #e7dac9;
+    padding-top: 12px;
+    margin-top: 10px;
+}
+
+.settings .settings-actions Button {
+    flex-grow: 1;
+}
+
+.settings .unity-base-field__label {
+    width: 136px;
+    margin-right: 0;
+}
+
+.settings .small-heading {
+    margin-bottom: 6px;
+}
+
+.settings .graphics-note {
+    margin: 1px 6px 9px 6px;
+    font-size: 16px;
+    color: #6c5879;
+    white-space: normal;
 }
 
 .settings .unity-slider {
@@ -422,6 +465,7 @@
     border-radius: 10px;
     color: rgb(52, 40, 70);
     min-height: 30px;
+    font-size: 17px;
 }
 
 .settings .controls {

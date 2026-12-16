@@ -22,16 +22,16 @@ namespace RubberbandRacing.Track
         const int MaxBatch = 1023;
         const int Kinds = 4;
 
-        class Cell
+        internal sealed class Cell
         {
             public Bounds localBounds;
-            public readonly List<FoliageInstance>[] items = new List<FoliageInstance>[Kinds];
-            public readonly float[][] startDistance = new float[Kinds][];
+            public readonly List<Matrix4x4>[] local = new List<Matrix4x4>[Kinds];
+            public int revision;
             public readonly Matrix4x4[][] matrices = new Matrix4x4[Kinds][];
             public readonly int[] count = new int[Kinds];
         }
 
-        readonly List<Cell> _cells = new List<Cell>();
+        List<Cell> _cells;
         // Per frame and camera: the visible instances per kind × LOD × shadow mode.
         const int Groups = Kinds * 2 * 2;
         readonly Matrix4x4[][] _groupMatrices = new Matrix4x4[Groups][];
@@ -43,7 +43,8 @@ namespace RubberbandRacing.Track
         Matrix4x4 _builtFor;
         float _grow = 1f, _builtGrow = -1f, _builtDensity = -1f;
         Vector2 _origin;
-        bool _dirty = true;
+        int _revision;
+        float _front, _width;
         readonly Plane[] _planes = new Plane[6];
 
         public int InstanceCount { get; private set; }
@@ -58,6 +59,11 @@ namespace RubberbandRacing.Track
 
         public static FoliageRenderer Create(Transform parent, List<FoliageInstance> plan, Material material, TrackWorld world)
         {
+            return Create(parent, Bin(plan), material, world);
+        }
+
+        internal static FoliageRenderer Create(Transform parent, List<Cell> cells, Material material, TrackWorld world)
+        {
             var go = new GameObject("Foliage");
             go.transform.SetParent(parent, false);
             var r = go.AddComponent<FoliageRenderer>();
@@ -65,13 +71,16 @@ namespace RubberbandRacing.Track
             // The near meshes' leaf cards (M6m round 8); a global so the shared material asset stays unchanged.
             Shader.SetGlobalTexture(LeafCardsId, FoliageMeshes.LeafTexture());
             r._world = world;
-            r.Bin(plan);
+            r._cells = cells;
+            foreach (var c in cells)
+                foreach (var group in c.local) r.InstanceCount += group.Count;
             return r;
         }
 
-        void Bin(List<FoliageInstance> plan)
+        // Run alongside procedural placement. No Unity objects are created on the worker.
+        internal static List<Cell> Bin(List<FoliageInstance> plan)
         {
-            InstanceCount = plan.Count;
+            var cells = new List<Cell>();
             var byKey = new Dictionary<long, Cell>();
             foreach (var f in plan)
             {
@@ -80,43 +89,27 @@ namespace RubberbandRacing.Track
                 if (!byKey.TryGetValue(key, out var cell))
                 {
                     cell = new Cell { localBounds = new Bounds(f.position, Vector3.zero) };
-                    for (int k = 0; k < Kinds; k++) cell.items[k] = new List<FoliageInstance>();
+                    for (int k = 0; k < Kinds; k++) cell.local[k] = new List<Matrix4x4>();
                     byKey[key] = cell;
-                    _cells.Add(cell);
+                    cells.Add(cell);
                 }
-                cell.items[(int)f.kind].Add(f);
+                float y = f.scale * (f.stretch > 0f ? f.stretch : 1f);
+                cell.local[(int)f.kind].Add(Matrix4x4.TRS(f.position, Quaternion.Euler(0f, f.yaw, 0f),
+                    new Vector3(f.scale, y, f.scale)));
                 float h = FoliagePlacer.Heights[(int)f.kind] * f.scale * Mathf.Max(1f, f.stretch) * 1.15f, r = FoliagePlacer.Radii[(int)f.kind] * f.scale;
                 cell.localBounds.Encapsulate(new Bounds(f.position + Vector3.up * (h * 0.5f - FoliageMeshes.Sink * 0.5f), new Vector3(2f * r, h + FoliageMeshes.Sink, 2f * r)));
             }
-            foreach (var c in _cells)
+            foreach (var c in cells)
                 for (int k = 0; k < Kinds; k++)
-                {
-                    c.matrices[k] = new Matrix4x4[c.items[k].Count];
-                    c.startDistance[k] = new float[c.items[k].Count];
-                }
+                    c.matrices[k] = new Matrix4x4[c.local[k].Count];
+            return cells;
         }
 
-        /// <summary>
-        /// Grow the trees: 0 = none yet, 1 = all full size. In between, a wave spreads outward from
-        /// <paramref name="origin"/> (the start point), exponentially like the dive's grass disc.
-        /// </summary>
         public void SetGrow(float amount, Vector3 origin)
         {
-            amount = Mathf.Clamp01(amount);
             var o = new Vector2(origin.x, origin.z);
-            if (o != _origin)
-            {
-                _origin = o;
-                foreach (var c in _cells)
-                    for (int k = 0; k < Kinds; k++)
-                        for (int i = 0; i < c.items[k].Count; i++)
-                        {
-                            var p = c.items[k][i].position;
-                            c.startDistance[k][i] = Vector2.Distance(o, new Vector2(p.x, p.z));
-                        }
-                _dirty = true;
-            }
-            _grow = amount;
+            if (o != _origin) { _origin = o; _builtGrow = -1f; }
+            _grow = Mathf.Clamp01(amount);
         }
 
         /// <summary>The wave's growth at a distance from the start point for a grow amount (0…1).</summary>
@@ -125,37 +118,133 @@ namespace RubberbandRacing.Track
             if (amount >= 1f) return 1f;
             if (amount <= 0f) return 0f;
             float front = 40f * Mathf.Pow(12000f / 40f, amount);
-            float width = 0.4f * front + 30f;
+            return Growth(front, .4f * front + 30f, distance);
+        }
+
+        static float Growth(float front, float width, float distance)
+        {
             float g = Mathf.Clamp01((front - distance) / width);
             return g * g * (3f - 2f * g);
         }
 
-        void Rebuild(Matrix4x4 toWorld, float density)
+        void BeginMatrices(Matrix4x4 toWorld, float density)
         {
-            bool waveOn = _grow < 1f;
-            foreach (var c in _cells)
-                for (int k = 0; k < Kinds; k++)
-                {
-                    var items = c.items[k];
-                    var m = c.matrices[k];
-                    int n = 0;
-                    for (int i = 0; i < items.Count; i++)
-                    {
-                        var f = items[i];
-                        if (density < 1f && Keep(f.position) >= density) continue;
-                        float g = waveOn ? GrowAt(_grow, c.startDistance[k][i]) : 1f;
-                        if (g <= 0.01f) continue;
-                        // The base follows the (possibly squashed) world; the tree keeps its own shape and just grows.
-                        Vector3 p = toWorld.MultiplyPoint3x4(f.position);
-                        float s = f.scale * g;
-                        m[n++] = Matrix4x4.TRS(p, Quaternion.Euler(0f, f.yaw, 0f), new Vector3(s, s * (f.stretch > 0f ? f.stretch : 1f), s));
-                    }
-                    c.count[k] = n;
-                }
+            if (toWorld == _builtFor && density == _builtDensity && _grow == _builtGrow) return;
             _builtFor = toWorld;
             _builtGrow = _grow;
             _builtDensity = density;
-            _dirty = false;
+            _front = 40f * Mathf.Pow(12000f / 40f, _grow);
+            _width = .4f * _front + 30f;
+            _revision++;
+        }
+
+        // During the swell, touch only cells needed by this view. Share the result with other
+        // cameras and ray queries, including off-camera shadow casters. Mature cells stay cached.
+        void EnsureMatrices(Cell c)
+        {
+            if (c.revision == _revision) return;
+            c.revision = _revision;
+            bool wave = _builtGrow < 1f;
+            for (int k = 0; k < Kinds; k++)
+            {
+                var items = c.local[k];
+                var output = c.matrices[k];
+                int n = 0;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var m = items[i];
+                    var pos = new Vector3(m.m03, m.m13, m.m23);
+                    if (_builtDensity < 1f && Keep(pos) >= _builtDensity) continue;
+                    if (wave)
+                    {
+                        float dx = pos.x - _origin.x, dz = pos.z - _origin.y;
+                        float g = Growth(_front, _width, Mathf.Sqrt(dx * dx + dz * dz));
+                        if (g <= .01f) continue;
+                        // Yaw only. Scale the tree, never its translation or the homogeneous row.
+                        m.m00 *= g; m.m02 *= g; m.m11 *= g; m.m20 *= g; m.m22 *= g;
+                    }
+                    var p = _builtFor.MultiplyPoint3x4(pos);
+                    m.m03 = p.x; m.m13 = p.y; m.m23 = p.z;
+                    output[n++] = m;
+                }
+                c.count[k] = n;
+            }
+        }
+
+        // Share the raster transforms, but only keep batches within reach of a lighting
+        // or reflection ray. Keep off-camera blockers and avoid a full scene rebuild
+        // when crossing a cell boundary. Handles belong to one acceleration structure.
+        internal sealed class RayCells
+        {
+            readonly FoliageRenderer _source;
+            readonly uint _firstId;
+            readonly List<int>[] _handles;
+            readonly Bounds[] _bounds;
+            Vector3 _centre;
+            float _radius;
+
+            internal RayCells(FoliageRenderer source, float density, uint firstId)
+            {
+                _source = source;
+                _firstId = firstId;
+                var toWorld = source.transform.localToWorldMatrix;
+                source.BeginMatrices(toWorld, density);
+                _handles = new List<int>[source._cells.Count];
+                _bounds = new Bounds[source._cells.Count];
+                for (int i = 0; i < _bounds.Length; i++)
+                    _bounds[i] = TransformBounds(toWorld, source._cells[i].localBounds);
+            }
+
+            internal void Update(RayTracingAccelerationStructure scene, Camera camera)
+            {
+                // Include the corners on ultrawide screens. TraceLighting uses 180 m
+                // of eye depth, the road 110 m plus a 130 m reflection, and both
+                // can launch a secondary 250 m sun ray from the hit.
+                float halfHeight = Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * .5f);
+                float corner = Mathf.Sqrt(1 + halfHeight * halfHeight * (1 + camera.aspect * camera.aspect));
+                float reach = Mathf.Max(180 * corner, 110 * corner + 130) + 250;
+                var position = camera.transform.position;
+                if ((position - _centre).magnitude + reach <= _radius) return;
+                _centre = position;
+                _radius = reach + 50;
+                float leave = _radius + 100;
+                for (int i = 0; i < _bounds.Length; i++)
+                {
+                    float d2 = _bounds[i].SqrDistance(position);
+                    var handles = _handles[i];
+                    if (handles != null && handles.Count != 0)
+                    {
+                        if (d2 <= leave * leave) continue;
+                        foreach (int handle in handles) scene.RemoveInstance(handle);
+                        handles.Clear();
+                    }
+                    else if (d2 <= _radius * _radius)
+                    {
+                        _handles[i] ??= new List<int>(Kinds);
+                        AddCell(scene, _source._cells[i], _handles[i]);
+                    }
+                }
+            }
+
+            void AddCell(RayTracingAccelerationStructure scene, Cell cell, List<int> handles)
+            {
+                _source.EnsureMatrices(cell);
+                for (int k = 0; k < Kinds; k++)
+                {
+                    if (cell.count[k] == 0) continue;
+                    var config = new RayTracingMeshInstanceConfig(FoliageMeshes.Get((FoliageKind)k, 1), 0, _source._material)
+                    {
+                        enableTriangleCulling = false
+                    };
+                    for (int start = 0; start < cell.count[k]; start += MaxBatch)
+                    {
+                        int count = Mathf.Min(MaxBatch, cell.count[k] - start);
+                        // IDs in the foliage range all resolve to the same canopy material.
+                        int handle = scene.AddInstances(config, cell.matrices[k], count, start, _firstId);
+                        if (handle != 0) handles.Add(handle);
+                    }
+                }
+            }
         }
 
         /// <summary>A fixed random number (0..1) per instance: those below the preset's density are drawn.</summary>
@@ -185,7 +274,7 @@ namespace RubberbandRacing.Track
             var toWorld = transform.localToWorldMatrix;
             var q = Look.GraphicsQuality.Current;
             float density = Mathf.Clamp01(q.foliageDensity);
-            if (_dirty || toWorld != _builtFor || !Mathf.Approximately(_grow, _builtGrow) || density != _builtDensity) Rebuild(toWorld, density);
+            BeginMatrices(toWorld, density);
             float shadowDistance = Mathf.Min(q.foliageShadowDistance, q.shadowDistance);
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -207,6 +296,7 @@ namespace RubberbandRacing.Track
                 bool inView = reflection || GeometryUtility.TestPlanesAABB(_planes, wb);
                 bool shadows = !reflection && dist < shadowDistance;
                 if (!inView && !shadows) continue;
+                EnsureMatrices(c);
                 int lod = dist < q.foliageNearLod && !reflection ? 0 : 1;
                 for (int k = 0; k < Kinds; k++)
                 {

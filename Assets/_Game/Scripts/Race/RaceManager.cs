@@ -43,8 +43,17 @@ namespace RubberbandRacing.Race
 
         public override void OnNetworkSpawn() => Instance = this;
 
+        Coroutine _spawning;
+
+        void StopSpawning()
+        {
+            if (_spawning != null) StopCoroutine(_spawning);
+            _spawning = null;
+        }
+
         public override void OnNetworkDespawn()
         {
+            StopSpawning();
             if (Instance == this) Instance = null;
         }
 
@@ -71,6 +80,14 @@ namespace RubberbandRacing.Race
             var prefab = SessionService.Instance ? SessionService.Instance.carPrefab : null;
             if (prefab == null || track == null || !track.Valid) { Debug.LogError("[Race] No car prefab or track"); return; }
 
+            _spawning = StartCoroutine(SpawnGrid(prefab, track, startDistance, reversed));
+        }
+
+        // Keep the shuffled slots and owners fixed. Give each car a frame to initialise
+        // while the floor is visible, bounded to the opening hold of the camera path.
+        System.Collections.IEnumerator SpawnGrid(NetworkObject prefab, RaceTrack track, float startDistance, bool reversed)
+        {
+            double deadline = Time.realtimeSinceStartupAsDouble + .15;
             var bands = new List<NetworkBand>(NetworkBand.All);
             for (int i = bands.Count - 1; i > 0; i--)
             {
@@ -80,7 +97,10 @@ namespace RubberbandRacing.Race
             var slots = track.grid.Slots(startDistance, reversed, Mathf.Max(1, bands.Count));
             for (int i = 0; i < bands.Count; i++)
             {
+                if (i > 0 && Time.realtimeSinceStartupAsDouble < deadline) yield return null;
+                if (!IsSpawned || !IsServer) yield break;
                 var band = bands[i];
+                if (!band || !band.IsSpawned) continue;
                 NetworkObject no;
                 using (s_instantiate.Auto()) no = Instantiate(prefab, slots[i].position + Vector3.up * 0.1f, slots[i].rotation);
                 var car = no.GetComponent<NetworkCar>();
@@ -90,7 +110,8 @@ namespace RubberbandRacing.Race
                 car.initSlot = i;
                 using (s_spawn.Auto()) no.SpawnWithOwnership(band.OwnerClientId);
             }
-            Debug.Log($"[Race] Spawned {bands.Count} cars, {Laps.Value} laps");
+            _spawning = null;
+            Debug.Log($"[Race] Spawned {NetworkCar.All.Count} cars, {Laps.Value} laps");
         }
 
         public void ServerBeginRace()
@@ -156,6 +177,7 @@ namespace RubberbandRacing.Race
         public void ServerCleanup()
         {
             if (!IsServer) return;
+            StopSpawning();
             for (int i = NetworkCar.All.Count - 1; i >= 0; i--)
             {
                 var c = NetworkCar.All[i];

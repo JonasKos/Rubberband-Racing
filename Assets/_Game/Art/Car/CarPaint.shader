@@ -72,6 +72,7 @@ Shader "RubberbandRacing/CarPaint"
             // M6m: a clear coat over the paint (a second, sharper specular and reflection layer, like real car paint).
             #define _CLEARCOAT 1
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "../Sky/CircuitLighting.hlsl"
 
             struct Attributes
             {
@@ -284,7 +285,7 @@ Shader "RubberbandRacing/CarPaint"
                 if (abs(kind - 6) < 0.5 && i.normalOS.z < -0.8)
                     surf.emission = half3(1.5, 2.15, 2.4) * SpeedBoard(i.positionOS);
 
-                half4 c = UniversalFragmentPBR(input, surf);
+                half4 c = CircuitPBR(input, surf);
                 // Keep each driver's band colour in the clear coat under a bright sky.
                 half3 tint = _PrimaryColor.rgb / max(.15, max(_PrimaryColor.r, max(_PrimaryColor.g, _PrimaryColor.b)));
                 c.rgb *= lerp(1, .54 + .46 * tint, painted * (1 - smoothstep(.60, .86, min(albedo.r, min(albedo.g, albedo.b)))));
@@ -298,6 +299,67 @@ Shader "RubberbandRacing/CarPaint"
                 c.rgb = MixFog(c.rgb, i.fog);
                 c.a = 1;
                 return c;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Car ray reflections"
+            Tags { "LightMode" = "CircuitCarReflection" }
+            ZTest LEqual ZWrite Off Cull Back
+            Offset -0.05, -4
+            Blend One OneMinusSrcAlpha
+            ColorMask RGB
+            HLSLPROGRAM
+            #pragma only_renderers d3d11
+            #pragma require inlineraytracing
+            #pragma use_dxc
+            #pragma vertex CarVertex
+            #pragma fragment CarReflection
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
+            #include "../Sky/ReflectionHit.hlsl"
+            TEXTURECUBE(_RbrSkyCube); SAMPLER(sampler_RbrSkyCube);
+
+            struct CarSample
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+                float3 normalWS : TEXCOORD1;
+                half finish : TEXCOORD2;
+            };
+
+            CarSample CarVertex(float4 p : POSITION, float3 n : NORMAL, half4 color : COLOR, float4 paint : TEXCOORD1)
+            {
+                CarSample o;
+                o.positionWS = TransformObjectToWorld(p.xyz);
+                o.positionCS = TransformWorldToHClip(o.positionWS);
+                o.normalWS = TransformObjectToWorldNormal(n);
+                // The body, helmet, painted wings and polished metal take the
+                // sharp reflection. Leave printed numbers and rubber readable.
+                float kind = paint.w;
+                half livery = step(3.5,kind) * step(kind,5.5);
+                half gloss = max(max(paint.x, paint.y), paint.z) * smoothstep(.48, .88, color.a);
+                o.finish = max(livery, gloss * (1 - step(.5, kind)));
+                return o;
+            }
+
+            half4 CarReflection(CarSample i) : SV_Target
+            {
+                float3 view = _WorldSpaceCameraPos - i.positionWS;
+                float fade = i.finish * (1 - smoothstep(38, 85, length(view)));
+                if (fade <= .001) return 0;
+                view = normalize(view);
+                float3 n = normalize(i.normalWS);
+                float3 ray = reflect(-view, n);
+                float3 color = min(2.2, SAMPLE_TEXTURECUBE_LOD(_RbrSkyCube, sampler_RbrSkyCube, ray, 1.2).rgb);
+                float4 hit = TraceWorld(i.positionWS + .005 * n, ray, 0xff, color);
+                if (hit.w > 0) color = lerp(color, SampleSceneColor(hit.xy), hit.w);
+                float grazing = 1 - saturate(dot(n, view));
+                float fresnel = .085 + .69 * Pow4(grazing);
+                float weight = fresnel * fade;
+                return half4(min(color, 3.5) * weight, weight);
             }
             ENDHLSL
         }
@@ -409,6 +471,7 @@ Shader "RubberbandRacing/CarPaint"
             }
             ENDHLSL
         }
+        UsePass "Universal Render Pipeline/Lit/MotionVectors"
     }
     FallBack Off
 }

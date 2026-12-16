@@ -16,6 +16,9 @@ float PoolNoise(float2 p)
                 lerp(PoolHash(q + float2(0,1)), PoolHash(q + 1), u.x), u.y);
 }
 
+#if defined(RBR_RAY_REFLECTIONS)
+#include "../Sky/ReflectionHit.hlsl"
+#else
 // Project a sample on the reflected ray. Interpolate homogeneous coordinates, so
 // the depth test follows the perspective of the chase camera even at wide FOV.
 float Difference(float3 raySample, out float2 uv)
@@ -66,6 +69,8 @@ float4 TraceCoat(float2 uv, float eye, float3 ray)
     return 0;
 }
 
+#endif
+
 half4 Coat(Interpolators i) : SV_Target
 {
     float eye = -TransformWorldToView(i.positionWS).z;
@@ -75,7 +80,6 @@ half4 Coat(Interpolators i) : SV_Target
     float3 view = GetWorldSpaceNormalizeViewDir(i.positionWS);
     float3 normal = normalize(i.normalWS);
     float grazing = 1 - saturate(dot(view,normal));
-    float2 uv = GetNormalizedScreenSpaceUV(i.positionCS);
 
     // A shallow film resting in depressions. Large shapes are anchored in world
     // metres, the finer streaks follow the rolling direction around each bend.
@@ -95,8 +99,12 @@ half4 Coat(Interpolators i) : SV_Target
     float grit = PoolNoise(ground * float2(14, 20)) - .5;
     float2 slope = rough * (relief * 2.6 + float2(grit, grain * 2.8 + brush * .36));
     float3 reflection = reflect(-view, normalize(normal + float3(slope.x,0,slope.y)));
-    float4 hit = TraceCoat(uv, eye, reflection);
     float3 color = min(1.4, SAMPLE_TEXTURECUBE_LOD(_RbrSkyCube, sampler_RbrSkyCube, reflection, 2.3).rgb);
+    #if defined(RBR_RAY_REFLECTIONS)
+        float4 hit = TraceWorld(i.positionWS + normal * .012, reflection, 1, color);
+    #else
+        float4 hit = TraceCoat(GetNormalizedScreenSpaceUV(i.positionCS), eye, reflection);
+    #endif
     if (hit.w > 0)
     {
         float spread = lerp(.009, .0015, wet) * saturate(hit.z / 2);

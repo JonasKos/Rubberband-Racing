@@ -75,7 +75,7 @@ namespace RubberbandRacing.Track
             public TrackDressing dressing;
             public bool[] deck;
             public StadiumPlan stadium;
-            public List<FoliageInstance> foliage;
+            public List<FoliageRenderer.Cell> foliage;
             public GroundBuilder.Plan groundPlan;
             public TrackMeshBuilder.RoadBuffers road;
             public TrackDetailBuilder.Buf runoff;
@@ -100,7 +100,11 @@ namespace RubberbandRacing.Track
                 t.Lap("surface");
                 var runoff = Task.Run(() => TrackDetailBuilder.RunoffBuf(d, p.ground, p.deck));
                 p.stadium = StadiumPlan.Plan(d, p.ground, p.deck);
-                var trees = foliage ? Task.Run(() => FoliagePlacer.Plan(p.ground, samples, p.stadium.Blocked)) : null;
+                var trees = foliage ? Task.Run(() =>
+                {
+                    FoliageMeshes.PrepareLeafPixels();
+                    return FoliageRenderer.Bin(FoliagePlacer.Plan(p.ground, samples, p.stadium.Blocked));
+                }) : null;
                 if (stadium)
                 {
                     (p.barriers, p.barrierCollider) = StadiumBuilder.BarrierBufs(p.stadium, p.accent);
@@ -434,6 +438,24 @@ namespace RubberbandRacing.Track
             }
         }
 
+        Task<(StadiumBuilder.Buf frame, StadiumBuilder.Buf net)> _fence;
+
+        // The race picks one start per world. Fit the steelwork to its three gates
+        // off-thread during the band morph. TrackLab still has a synchronous path.
+        internal bool TrySetRaceStart(StartGrid grid, float startDistance, bool reversed)
+        {
+            if (_archMaterial)
+            {
+                var plan = Stadium;
+                var accent = Accent;
+                _fence ??= Task.Run(() => TrackArches.PlanFence(plan, startDistance, reversed, accent));
+                if (!_fence.IsCompleted) return false;
+            }
+            SetStartLine(grid, startDistance, reversed);
+            _fence = null;
+            return true;
+        }
+
         /// <summary>The checkered start/finish line, grid boxes and sector lines (the start is picked after the world is built).</summary>
         public void SetStartLine(StartGrid grid, float startDistance, bool reversed)
         {
@@ -449,7 +471,7 @@ namespace RubberbandRacing.Track
             Arches = null;
             if (_archMaterial)
             {
-                Arches = TrackArches.Build(_overlays ? _overlays : transform, Stadium, startDistance, reversed, _archMaterial, Accent, Dressing.AccentIndex, _art.catchNet);
+                Arches = TrackArches.Build(_overlays ? _overlays : transform, Stadium, startDistance, reversed, _archMaterial, Accent, Dressing.AccentIndex, _art.catchNet, _fence?.GetAwaiter().GetResult());
                 foreach (var r in Arches.GetComponentsInChildren<Renderer>(true)) r.enabled = Visible;
             }
             _fades.RemoveAll(f => !f.r);

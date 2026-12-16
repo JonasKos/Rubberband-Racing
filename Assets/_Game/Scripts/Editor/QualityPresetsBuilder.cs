@@ -59,6 +59,12 @@ namespace RubberbandRacing.EditorTools
                 var so = new SerializedObject(a);
                 so.FindProperty("m_RenderScale").floatValue = p.renderScale;
                 so.FindProperty("m_UpscalingFilter").intValue = (int)(p.renderScale < 0.999f ? UpscalingFilterSelection.FSR : UpscalingFilterSelection.Auto);
+#if ENABLE_UPSCALER_FRAMEWORK && ENABLE_NVIDIA
+                // URP chooses the IUpscaler by name before rendering any cameras. Keep the
+                // normal filter selected until the player actually opts in on a supported GPU.
+                so.FindProperty("m_IUpscalerName").stringValue = DLSSIUpscaler.UPSCALER_NAME;
+                UpscalerOptions.ValidateSerializedUpscalerOptionReferencesWithinRPAsset(a, so.FindProperty("m_UpscalerOptions"));
+#endif
                 so.FindProperty("m_MainLightShadowmapResolution").intValue = p.shadowmapResolution;
                 so.FindProperty("m_SoftShadowsSupported").boolValue = p.softShadows;
                 so.FindProperty("m_SoftShadowQuality").intValue = p.softShadowQuality;
@@ -72,6 +78,14 @@ namespace RubberbandRacing.EditorTools
                 };
                 so.FindProperty("m_DefaultRendererIndex").intValue = 0;
                 so.ApplyModifiedPropertiesWithoutUndo();
+#if ENABLE_UPSCALER_FRAMEWORK && ENABLE_NVIDIA
+                foreach (var option in a.iUpscalerOptions)
+                {
+                    if (!string.IsNullOrEmpty(option.name)) continue;
+                    option.name = option.UpscalerName;
+                    EditorUtility.SetDirty(option);
+                }
+#endif
                 EditorUtility.SetDirty(a);
             }
 

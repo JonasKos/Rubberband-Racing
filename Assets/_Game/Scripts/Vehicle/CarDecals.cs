@@ -45,13 +45,27 @@ namespace RubberbandRacing.Vehicle
             return px;
         }
 
+        // While the vote runs, rasterise the known driver names off the main thread.
+        // Only the main thread touches this per-round cache or creates textures.
+        static readonly System.Collections.Generic.Dictionary<(int, string), System.Threading.Tasks.Task<Color32[]>> Prepared = new();
+
+        internal static void Prepare(int number, string name)
+        {
+            if (!Prepared.ContainsKey((number, name)))
+                Prepared.Add((number, name), System.Threading.Tasks.Task.Run(() => Pixels(number, name)));
+        }
+
+        internal static void ClearPrepared() => Prepared.Clear();
+
         public static Texture2D Create(int number, string name, Texture2D reuse = null)
         {
             var tex = reuse ? reuse : new Texture2D(Size, Size, TextureFormat.RGBA32, true, false)
             {
                 name = "CarDecals", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4,
             };
-            tex.SetPixels32(Pixels(number, name));
+            var ready = Prepared.TryGetValue((number, name), out var task) && task.IsCompletedSuccessfully;
+            tex.SetPixels32(ready ? task.Result : Pixels(number, name));
+            Prepared.Remove((number, name));
             tex.Apply(true, false);
             return tex;
         }

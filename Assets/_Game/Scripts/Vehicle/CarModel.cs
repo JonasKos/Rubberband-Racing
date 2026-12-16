@@ -21,6 +21,13 @@ namespace RubberbandRacing.Vehicle
         public Color defaultColor = new Color(0.85f, 0.12f, 0.08f);
 
         public Color PrimaryColor { get; private set; }
+        // Reflections alone use the far LOD. Full lighting needs the near mesh for self-shadowing.
+        internal Renderer[] ReflectionParts { get; private set; }
+        internal Renderer[] LightingParts { get; private set; }
+        internal Color AccentColor => _accent;
+        internal static int ReflectionVersion { get; private set; }
+        void OnEnable() => ReflectionVersion++;
+        void OnDisable() => ReflectionVersion++;
         /// <summary>0..1 brake disc heat (glow), for effects.</summary>
         public float BrakeHeat => _heat;
 
@@ -103,7 +110,9 @@ namespace RubberbandRacing.Vehicle
 
             var group = GetComponent<LODGroup>();
             if (!group) group = gameObject.AddComponent<LODGroup>();
-            group.SetLODs(new[] { new LOD(lod0Height, lod0.ToArray()), new LOD(lod1Height, lod1.ToArray()) });
+            ReflectionParts = lod1.ToArray();
+            LightingParts = lod0.ToArray();
+            group.SetLODs(new[] { new LOD(lod0Height, LightingParts), new LOD(lod1Height, ReflectionParts) });
             group.RecalculateBounds();
         }
 
@@ -130,6 +139,7 @@ namespace RubberbandRacing.Vehicle
         public void SetLivery(Color primary, int number, string driver)
         {
             PrimaryColor = primary;
+            ReflectionVersion++;
             float lum = 0.2126f * primary.r + 0.7152f * primary.g + 0.0722f * primary.b;
             _accent = lum > 0.62f ? new Color(0.1f, 0.1f, 0.12f) : new Color(0.96f, 0.96f, 0.95f);
             _decals = CarDecals.Create(number, driver, _decals);

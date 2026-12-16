@@ -148,6 +148,11 @@ namespace RubberbandRacing.Track
         }
 
         static Texture2D _leafTex;
+        const int LeafSize = 256;
+        // Bake the deterministic card and its alpha-preserving mip chain with the park plan.
+        // Only the final upload uses a Unity texture and has to run on the main thread.
+        static readonly System.Lazy<Color32[][]> LeafPixels = new System.Lazy<Color32[][]>(BakeLeaf);
+        internal static void PrepareLeafPixels() => _ = LeafPixels.Value;
 
         /// <summary>
         /// A spray of paired leaves along an upright stem and its lateral twigs. RGB is the
@@ -157,7 +162,20 @@ namespace RubberbandRacing.Track
         public static Texture2D LeafTexture()
         {
             if (_leafTex) return _leafTex;
-            const int N = 256;
+            var levels = LeafPixels.Value;
+            var tex = new Texture2D(LeafSize, LeafSize, TextureFormat.RGBA32, true, true)
+            {
+                name = "LeafCards", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 2,
+            };
+            for (int mip = 0; mip < levels.Length; mip++) tex.SetPixels32(levels[mip], mip);
+            tex.Apply(false, true);
+            _leafTex = tex;
+            return tex;
+        }
+
+        static Color32[][] BakeLeaf()
+        {
+            const int N = LeafSize;
             var shade = new float[N * N];
             var alpha = new float[N * N];
             var rng = new System.Random(4242);
@@ -212,16 +230,13 @@ namespace RubberbandRacing.Track
                     alpha[i] = Mathf.Max(alpha[i], cov);
                 }
             }
-            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true, true)
-            {
-                name = "LeafCards", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 2,
-            };
+            var levels = new List<Color32[]>();
             float coverage = 0f;
             foreach (var a0 in alpha) if (a0 >= 0.5f) coverage++;
             coverage /= alpha.Length;
             int size = N;
             float[] sh = shade, al = alpha;
-            for (int mip = 0; mip < tex.mipmapCount; mip++)
+            for (int mip = 0; ; mip++)
             {
                 if (mip > 0)
                 {
@@ -261,11 +276,9 @@ namespace RubberbandRacing.Track
                     byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp(sh[i] * 0.8f, 0f, 1f) * 255f), 0, 255);
                     px[i] = new Color32(g, g, g, (byte)Mathf.RoundToInt(Mathf.Clamp01(al[i] * scale) * 255f));
                 }
-                tex.SetPixels32(px, mip);
+                levels.Add(px);
+                if (size == 1) return levels.ToArray();
             }
-            tex.Apply(false, true);
-            _leafTex = tex;
-            return tex;
         }
 
         /// <summary>Accumulates triangles with normals and vertex colours.</summary>

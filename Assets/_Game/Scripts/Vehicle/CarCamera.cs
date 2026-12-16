@@ -63,7 +63,7 @@ namespace RubberbandRacing.Vehicle
             if (!target) return;
             _yaw = target.transform.eulerAngles.y;
             _y = target.transform.position.y;
-            _pitch = CarPitch(target.transform);
+            _pitch = CarPitch(target.transform.forward);
             _yawVel = _yVel = _pitchVel = 0f;
             if (!_cam) _cam = GetComponent<Camera>();
             _cam.orthographic = false;
@@ -73,7 +73,8 @@ namespace RubberbandRacing.Vehicle
         }
 
         /// <summary>Nose-down pitch in degrees (Unity's x rotation sign), clamped to ±25°.</summary>
-        static float CarPitch(Transform t) => Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(t.forward.y, -1f, 1f)) * Mathf.Rad2Deg, -25f, 25f);
+        internal static float CarPitch(Vector3 forward) =>
+            Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(forward.y, -1f, 1f)) * Mathf.Rad2Deg, -25f, 25f);
 
         void LateUpdate()
         {
@@ -85,7 +86,7 @@ namespace RubberbandRacing.Vehicle
             if (target.ForwardSpeed < -3f) carYaw += 180f;
             _yaw = Mathf.SmoothDampAngle(_yaw, carYaw, ref _yawVel, yawLag);
             _y = Mathf.SmoothDamp(_y, t.position.y, ref _yVel, heightLag);
-            float pitch = CarPitch(t) * (target.ForwardSpeed < -3f ? -1f : 1f);
+            float pitch = CarPitch(t.forward) * (target.ForwardSpeed < -3f ? -1f : 1f);
             _pitch = Mathf.SmoothDampAngle(_pitch, pitch, ref _pitchVel, pitchLag);
 
             Quaternion rig = Quaternion.Euler(_pitch * pitchFollow, _yaw, 0f);

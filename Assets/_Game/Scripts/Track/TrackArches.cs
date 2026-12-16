@@ -28,7 +28,17 @@ namespace RubberbandRacing.Track
         static readonly int ExciteId = Shader.PropertyToID("_RbrCrowdExcite");
         static readonly Color LampRed = new Color(1f, 0.06f, 0.03f) * 9f;
 
-        public static TrackArches Build(Transform parent, StadiumPlan plan, float startDistance, bool reversed, Material material, Color accent, int brand, Material catchNet = null)
+        internal static (StadiumBuilder.Buf frame, StadiumBuilder.Buf net) PlanFence(
+            StadiumPlan plan, float start, bool reversed, Color accent)
+        {
+            var gates = new StadiumPlan.ArchPose[3];
+            for (int k = 0; k < gates.Length; k++)
+                gates[k] = plan.Arch(start + (reversed ? -1f : 1f) * plan.Samples.length * k / 3f, reversed);
+            return CatchFence.Build(plan, gates, accent);
+        }
+
+        public static TrackArches Build(Transform parent, StadiumPlan plan, float startDistance, bool reversed, Material material, Color accent, int brand, Material catchNet = null,
+            (StadiumBuilder.Buf frame, StadiumBuilder.Buf net)? preparedFence = null)
         {
             var root = new GameObject("Arches");
             root.transform.SetParent(parent, false);
@@ -65,7 +75,7 @@ namespace RubberbandRacing.Track
                 }
             }
             // Fences belong to this start selection, including both sector gates.
-            var fence = CatchFence.Build(plan, gates, accent);
+            var fence = preparedFence ?? CatchFence.Build(plan, gates, accent);
             if (fence.frame.VertexCount > 0)
             {
                 Part(root.transform, "Catch fence", fence.frame.ToMesh("TrackFence"), material, ShadowCastingMode.On);

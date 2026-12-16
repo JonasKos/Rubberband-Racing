@@ -28,6 +28,7 @@ Shader "RubberbandRacing/Runoff"
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "../Sky/CircuitLighting.hlsl"
             #include "../Sky/RidgeLight.hlsl"
 
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
@@ -121,7 +122,7 @@ Shader "RubberbandRacing/Runoff"
                 surf.alpha = 1;
                 surf.occlusion = 1;
                 surf.normalTS = half3(0,0,1);
-                half3 rgb = UniversalFragmentPBR(input,surf).rgb;
+                half3 rgb = CircuitPBR(input,surf).rgb;
                 rgb = lerp(rgb,ValleyLight(rgb,distance(i.ws,_WorldSpaceCameraPos),input.viewDirectionWS),detail);
                 return half4(MixFog(rgb,i.fog),1);
             }

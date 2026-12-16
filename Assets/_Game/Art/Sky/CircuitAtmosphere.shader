@@ -185,5 +185,28 @@ Shader "Hidden/RubberbandRacing/CircuitAtmosphere"
             }
             ENDHLSL
         }
+        Pass
+        {
+            Name "Trace circuit lighting"
+            HLSLPROGRAM
+            #pragma only_renderers d3d11
+            #pragma require inlineraytracing
+            #pragma use_dxc
+            #pragma vertex Vert
+            #pragma fragment TraceLighting
+            #define RBR_TRACE_LIGHTING
+            #include "TraceLighting.hlsl"
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "Filter circuit lighting"
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex Vert
+            #pragma fragment FilterLighting
+            #include "TraceLighting.hlsl"
+            ENDHLSL
+        }
     }
 }

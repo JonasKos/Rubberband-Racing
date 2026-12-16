@@ -69,6 +69,7 @@ Shader "RubberbandRacing/CircuitSurface"
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "../Sky/CircuitLighting.hlsl"
 
             // Thin features fade into their area average instead of flickering at grazing angles.
             float Pin(float coord, float width)
@@ -129,7 +130,7 @@ Shader "RubberbandRacing/CircuitSurface"
                     (grain - 0.69) * 0.46 - 0.22 * joint - 0.15 * contact));
                 surf.occlusion = 1;
                 surf.alpha = 1;
-                half3 rgb = UniversalFragmentPBR(input, surf).rgb;
+                half3 rgb = CircuitPBR(input, surf).rgb;
                 // Preserve the road markings through the bright solar reflection.
                 half peak = max(rgb.r, max(rgb.g, rgb.b));
                 rgb *= rcp(1 + .92 * max(peak - .44, 0));
@@ -157,6 +158,26 @@ Shader "RubberbandRacing/CircuitSurface"
             #pragma target 4.5
             #pragma vertex vert
             #pragma fragment Coat
+            #include "RoadReflection.hlsl"
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "Ray traced road clear coat"
+            Tags { "LightMode"="CircuitRayReflection" }
+            // DXC and the opaque pass can round jittered clip depth differently.
+            // Allow a small subpixel bias without writing depth over road markings.
+            ZTest LEqual ZWrite Off
+            Offset -0.05, -4
+            Blend One OneMinusSrcAlpha
+            ColorMask RGB
+            HLSLPROGRAM
+            #pragma only_renderers d3d11
+            #pragma require inlineraytracing
+            #pragma use_dxc
+            #pragma vertex vert
+            #pragma fragment Coat
+            #define RBR_RAY_REFLECTIONS
             #include "RoadReflection.hlsl"
             ENDHLSL
         }

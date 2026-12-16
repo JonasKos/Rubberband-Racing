@@ -10,6 +10,7 @@ using RubberbandRacing.Net;
 using RubberbandRacing.Track;
 using Unity.Profiling;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace RubberbandRacing.Dev
 {
@@ -34,6 +35,7 @@ namespace RubberbandRacing.Dev
 
         public static event Action<string> Finished;
         Options _o;
+        bool _rayCheck;
         readonly StringBuilder _report = new StringBuilder();
 
         public static PerfProbe Arm(Options o = null)
@@ -50,6 +52,12 @@ namespace RubberbandRacing.Dev
         static void FromCommandLine()
         {
             var args = Environment.GetCommandLineArgs();
+            if (!Application.isEditor && Array.IndexOf(args, "-rbr-raycheck") >= 0)
+            {
+                string dir = Path.Combine("Logs", "RayCheck", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+                Arm(new Options { quit = true, outDir = dir })._rayCheck = true;
+                return;
+            }
             int i = Array.IndexOf(args, "-rbr-perfcheck");
             if (i < 0) return;
             var o = new Options { quit = true };
@@ -60,8 +68,13 @@ namespace RubberbandRacing.Dev
         IEnumerator Start()
         {
             string dir = Path.GetFullPath(_o.outDir);
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            if (!_rayCheck && Directory.Exists(dir)) Directory.Delete(dir, true);
             Directory.CreateDirectory(dir);
+            if (_rayCheck && !GraphicsOptions.RayTracingSupported)
+            {
+                Finish(dir, "Inline ray tracing unavailable");
+                yield break;
+            }
             float started = Time.realtimeSinceStartup;
 
             // A quick round with bots, the start lights held off so everyone stays on the grid.
@@ -94,9 +107,16 @@ namespace RubberbandRacing.Dev
             _report.AppendLine($"Perf check {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
             _report.AppendLine($"Screen {Screen.width}×{Screen.height} ({Screen.width * Screen.height / (1920f * 1080f):0.00}× the pixels of 1080p), " +
                 $"{SystemInfo.graphicsDeviceName}, {SystemInfo.processorType}");
-            _report.AppendLine($"Shot: the grid, {NetworkCar.All.Count} cars, chase cam. Times in ms: median / 95th percentile.");
+            _report.AppendLine($"Grid with {NetworkCar.All.Count} cars, chase cam.");
             if (Application.isEditor) _report.AppendLine("Editor numbers: the CPU times include editor overhead; GPU time is the useful one.");
             else _report.AppendLine($"Player build ({(Debug.isDebugBuild ? "development" : "release")}).");
+            if (_rayCheck)
+            {
+                yield return CheckReflections(dir, gm);
+                Finish(dir, null);
+                yield break;
+            }
+            _report.AppendLine("Times in ms, median / 95th percentile.");
             _report.AppendLine();
             _report.AppendLine("Preset   CPU main      CPU render    GPU           setpass  tris(k)  shadow casters  trees drawn  tree tris(k)");
             for (int i = 0; i < QualitySettings.names.Length; i++)
@@ -124,6 +144,69 @@ namespace RubberbandRacing.Dev
             }
             QualitySettings.SetQualityLevel(original, true);
             Finish(dir, null);
+        }
+
+        // A single screenshot can miss a whole triangle disappearing on one projection jitter.
+        // Hold the same grid for both modes, then release the field for the moving check.
+        IEnumerator CheckReflections(string dir, GamePhaseManager gm)
+        {
+            foreach (var mode in new[] { GraphicsOptions.RayMode.RoadReflections, GraphicsOptions.RayMode.Full })
+            {
+                GraphicsOptions.ApplyForSession(mode, GraphicsOptions.DlssMode.DLAA);
+                yield return new WaitForSeconds(_o.settle);
+                _report.AppendLine($"{GraphicsOptions.RayTracing}, {GraphicsOptions.Dlss}, {QualitySettings.names[QualitySettings.GetQualityLevel()]}");
+                yield return CaptureFrames(dir, mode.ToString());
+            }
+            gm.Race.firstLightDelay = .1f;
+            gm.Race.ServerBeginRace();
+            yield return new WaitForSeconds(gm.Race.lightCount * gm.Race.lightInterval + gm.Race.holdRange.y + 1f);
+            yield return CaptureFrames(dir, "Driving");
+        }
+
+        IEnumerator CaptureFrames(string dir, string shot)
+        {
+            string path = Directory.CreateDirectory(Path.Combine(dir, shot)).FullName;
+            // A hidden player can skip presenting the swap chain. Read the actual chase
+            // camera instead, keeping its post processing, temporal jitter and ray passes.
+            Camera camera = Camera.main;
+            var saved = camera.targetTexture;
+            int w = camera.pixelWidth, h = camera.pixelHeight;
+            var target = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var image = new Texture2D(w, h, TextureFormat.RGB24, false);
+            int lastRender = -1;
+            void AfterCamera(ScriptableRenderContext context, Camera cam)
+            {
+                if (cam == camera) lastRender = Time.frameCount;
+            }
+            RenderPipelineManager.endCameraRendering += AfterCamera;
+            camera.targetTexture = target;
+            float previous = Time.captureDeltaTime;
+            Time.captureDeltaTime = 1f / 60f;
+            var end = new WaitForEndOfFrame();
+            try
+            {
+                // Warm the temporal history after changing targets.
+                for (int i = -12; i < 16; i++)
+                {
+                    yield return end;
+                    if (lastRender != Time.frameCount) camera.Render();
+                    if (i < 0) continue;
+                    var active = RenderTexture.active;
+                    RenderTexture.active = target;
+                    image.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);
+                    RenderTexture.active = active;
+                    File.WriteAllBytes(Path.Combine(path, $"{i:D2}.png"), image.EncodeToPNG());
+                }
+                _report.AppendLine($"{shot} captured at {w} × {h}, 16 consecutive frames.");
+            }
+            finally
+            {
+                Time.captureDeltaTime = previous;
+                RenderPipelineManager.endCameraRendering -= AfterCamera;
+                camera.targetTexture = saved;
+                RenderTexture.ReleaseTemporary(target);
+                Destroy(image);
+            }
         }
 
         IEnumerator Sample(string name)

@@ -49,7 +49,7 @@ namespace RubberbandRacing.Look
             public float foliageShadowDistance = 220f; // was 300
             public bool floorDepthOfField = true;
             public int reflectionResolution = 128;
-            // Circuit optics. Zero samples skips the entire pass, including lens effects.
+            // Zero samples skips sunlight and lens effects. Ray-traced reflections are a separate override.
             public int sunlightSamples = 24;
             public int sunlightDownsample = 3;
             public bool roadReflections = true;

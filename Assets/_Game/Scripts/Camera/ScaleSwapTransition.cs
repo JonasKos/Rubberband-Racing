@@ -254,7 +254,7 @@ namespace RubberbandRacing.CameraControl
             float u = Mathf.Clamp01(time / duration);
             Swell = Smooth(Mathf.InverseLerp(swapTime, swapTime + swellDuration, time));
 
-            if (_ribbon != null) UpdateMorph(Smooth(Mathf.InverseLerp(morphStart, morphEnd, time)));
+            if (!Swapped && _ribbon != null && _lastTime < morphEnd) UpdateMorph(Smooth(Mathf.InverseLerp(morphStart, morphEnd, time)));
             {
                 // Exponential growth reads as spreading out at a steady pace.
                 float g = Mathf.InverseLerp(grassStart, grassEnd, time);
@@ -275,7 +275,10 @@ namespace RubberbandRacing.CameraControl
             // Camera path in track space.
             var end = _endPose();
             Vector3 o1 = end.position - end.look;
-            float a = Smooth(Mathf.InverseLerp(0.05f, 0.7f, u));
+            // Centre the winning ribbon on the grid before it becomes a road. With a
+            // distant start, aiming at the middle of the loop until late in the dive
+            // can leave only empty lawn in view on both sides of the scale change.
+            float a = Smooth(Mathf.InverseLerp(.05f * duration, swapTime, time));
             float b = Smooth(Mathf.InverseLerp(0.25f, 0.95f, u));
             float c = Smooth(u);
             Vector3 look = Vector3.Lerp(_l0, end.look, a);
@@ -289,11 +292,15 @@ namespace RubberbandRacing.CameraControl
             {
                 if (_groundAt != null)
                 {
+                    // The look point sweeps across the rising terrain. Lift the whole rig:
+                    // raising just the eye amplifies a bump near the target by up to 12.5x.
                     float need = SightLift(pos, look);
                     float dt = Mathf.Max(0f, time - _lastTime);
                     _lift = Mathf.Max(need, Mathf.MoveTowards(_lift, need, 15f * dt));
-                    pos.y += _lift;
-                    rot = Quaternion.LookRotation(look - pos, Vector3.up);
+                    // Ease away residual clearance on the final approach.
+                    // Never let an old hillside offset survive the handoff to the chase rig.
+                    float settle = Smooth(Mathf.InverseLerp(.7f, 1f, u));
+                    pos.y += Mathf.Max(need, _lift * (1f - settle));
                 }
                 _cam.transform.SetPositionAndRotation(pos, rot);
                 _cam.nearClipPlane = Mathf.Clamp(dist * 0.01f, 0.1f, 50f);
@@ -321,7 +328,7 @@ namespace RubberbandRacing.CameraControl
                 float f = i / (float)steps * 0.92f;
                 Vector3 p = Vector3.Lerp(pos, look, f);
                 float g = _pivot + (_groundAt(p.x, p.z) - _pivot) * Swell + 2f * (1f - f) + 0.3f;
-                if (p.y < g) lift = Mathf.Max(lift, (g - p.y) / (1f - f));
+                if (p.y < g) lift = Mathf.Max(lift, g - p.y);
             }
             return lift;
         }

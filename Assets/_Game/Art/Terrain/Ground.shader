@@ -62,6 +62,7 @@ Shader "RubberbandRacing/Ground"
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "../Sky/CircuitLighting.hlsl"
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; half4 color : COLOR; };
             struct Varyings
@@ -148,7 +149,7 @@ Shader "RubberbandRacing/Ground"
                 surf.alpha = 1;
                 surf.normalTS = half3(0, 0, 1);
 
-                half4 c = UniversalFragmentPBR(input, surf);
+                half4 c = CircuitPBR(input, surf);
                 // Broad, sunlit swaths across the slopes, with cooler hollows between.
                 half opening = smoothstep(.29, .62, .72 * n1 + .28 * n2);
                 half3 meadow = lerp(half3(.79, 1.03, 1.24), half3(1.44, 1.53, .91), opening);

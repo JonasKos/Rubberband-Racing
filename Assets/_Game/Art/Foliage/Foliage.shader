@@ -134,6 +134,7 @@ Shader "RubberbandRacing/Foliage"
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "../Sky/CircuitLighting.hlsl"
 
             struct Attributes
             {
@@ -245,7 +246,7 @@ Shader "RubberbandRacing/Foliage"
                 surf.alpha = 1;
                 surf.normalTS = half3(0, 0, 1);
 
-                half4 c = UniversalFragmentPBR(input, surf);
+                half4 c = CircuitPBR(input, surf);
                 // Soft back-light: leaves glow a little when the sun is behind them.
                 Light sun = GetMainLight(input.shadowCoord);
                 half back = saturate(dot(-input.viewDirectionWS, sun.direction));
